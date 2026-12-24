@@ -125,7 +125,7 @@ fun UpdateDetails(state: UpdateState, updates: Updates) {
         UpdateState.Checking -> "Checking…"
         UpdateState.UpToDate -> "You're up to date (${BuildConfig.VERSION_NAME})"
         is UpdateState.Available -> "Version ${state.update.version} is available"
-        is UpdateState.NeedsPermission -> "Allow MaterialBox Music to install apps, then come back here."
+        is UpdateState.NeedsPermission -> "Allow MB Music to install apps, then come back here."
         is UpdateState.Downloading -> "Downloading ${state.update.version}… ${(state.progress * 100).toInt()}%"
         is UpdateState.Installing -> "Installing ${state.update.version}…"
         is UpdateState.Failed -> state.message

@@ -98,6 +98,20 @@ class AddonsTest {
         a.remove(shelf.key); assertEquals("The addon this came from was removed.", said { a.stream(rain.id) })
     }
 
+    @Test fun anAddonThatIsOffIsLeftAlone() = runBlocking {
+        var now = 1_800_000_000_000L; var asked = 0
+        val url = serve { path, _, _ -> asked++; 200 to if (path.endsWith("manifest.json")) manifest else if (path == "/catalog") """{"tracks":[{"id":"1","title":"Rain"}]}""" else """{"url":"https://cdn.example/a.mp3"}""" }
+        val a = addons { now }; val shelf = a.install("$url/manifest.json")
+        assertNull(a.browsed(shelf))
+        val page = a.browse(shelf); assertEquals(page, a.browsed(shelf))
+        now += 31 * 60_000; assertNull("Not shown for ever", a.browsed(shelf)); a.browse(shelf)
+        a.stream(page.songs[0].id); val before = asked
+        a.turn(shelf.key, false)
+        assertNull(a.browsed(shelf)); assertEquals("\"Open Shelf\" is turned off in Settings.", said { a.stream(page.songs[0].id) }); assertEquals(before, asked)
+        val again = addons { now }; again.load(); assertFalse("Stays off after a restart", again.installed.value.single().on)
+        again.turn(shelf.key, true); assertEquals("https://cdn.example/a.mp3", again.stream(page.songs[0].id).url)
+    }
+
     @Test fun rememberedSongsSurviveARestart() = runBlocking {
         val url = serve { path, _, _ -> 200 to if (path.endsWith("manifest.json")) manifest else """{"tracks":[{"id":"1","title":"Rain"}]}""" }
         val a = addons(); val song = a.search(a.install("$url/manifest.json"), "x").songs.single()

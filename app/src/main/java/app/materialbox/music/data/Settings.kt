@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.stateIn
 
 private val Context.store by preferencesDataStore("settings")
 
-data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true)
+data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, /** The addon Home opens with; null for your own library. */ val home: String? = null)
 
 /** Everything the app remembers besides the library. Android's backup is off, so the sign-in never leaves the phone. */
 class Settings(private val context: Context, scope: CoroutineScope) {
@@ -23,12 +23,13 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     private val wifi = booleanPreferencesKey("wifi_only")
     private val covers = booleanPreferencesKey("find_covers")
     private val recent = stringPreferencesKey("recent_albums")
+    private val home = stringPreferencesKey("home_addon")
 
     /** Null until it was read from storage. */
     val prefs: StateFlow<Prefs?> = context.store.data.map { p ->
         Prefs(
             p[token], ThemeMode.entries.firstOrNull { it.name == p[theme] } ?: ThemeMode.SYSTEM, p[black] ?: false,
-            p[recent]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(), p[wifi] ?: true, p[covers] ?: true,
+            p[recent]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(), p[wifi] ?: true, p[covers] ?: true, p[home],
         )
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -37,6 +38,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     suspend fun setPureBlack(value: Boolean) { context.store.edit { it[black] = value } }
 
     suspend fun setWifiOnly(value: Boolean) { context.store.edit { it[wifi] = value } }
+    suspend fun setHome(addon: String?) { context.store.edit { if (addon == null) it.remove(home) else it[home] = addon } }
     suspend fun setFindCovers(value: Boolean) { context.store.edit { it[covers] = value } }
 
     suspend fun playedAlbum(id: String) {

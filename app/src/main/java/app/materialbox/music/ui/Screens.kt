@@ -55,6 +55,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.music.data.AddonAlbum
 import app.materialbox.music.data.Album
+import app.materialbox.music.data.attempt
 import app.materialbox.music.data.Artist
 import app.materialbox.music.data.LibraryState
 import app.materialbox.music.data.MusicParser
@@ -84,10 +86,15 @@ class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Refreshable(state: LibraryState, content: @Composable () -> Unit) {
+private fun Refreshable(state: LibraryState, instead: (suspend () -> Unit)? = null, content: @Composable () -> Unit) {
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
-    PullToRefreshBox(state.refreshing && state.loaded, { scope.launch { container.library.refresh(thorough = true) } }, Modifier.fillMaxSize()) { content() }
+    var busy by remember { mutableStateOf(false) }
+    PullToRefreshBox(
+        busy || instead == null && state.refreshing && state.loaded,
+        { scope.launch { if (instead == null) container.library.refresh(thorough = true) else { busy = true; try { instead() } finally { busy = false } } } },
+        Modifier.fillMaxSize(),
+    ) { content() }
 }
 
 /** What to show instead of the library while there isn't one. */
@@ -103,14 +110,23 @@ private fun NoLibrary(state: LibraryState, actions: Actions) {
 }
 
 @Composable
-fun HomeScreen(padding: PaddingValues, actions: Actions) {
+internal fun HomeScreen(padding: PaddingValues, actions: Actions, onAddonAlbum: (AddonAlbum) -> Unit = {}) {
     val container = LocalAppContainer.current
     val state by container.library.state.collectAsStateWithLifecycle()
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
     val recent = remember(state.albums, prefs?.recent) { prefs?.recent.orEmpty().mapNotNull(state::album) }
     val added = remember(state.albums) { state.albums.filter { it.id != MusicParser.LOOSE }.take(20) }
-    val haze = rememberCover(recent.firstOrNull() ?: added.firstOrNull())
-    Refreshable(state) {
+    val installed by container.addons.installed.collectAsStateWithLifecycle()
+    val addons = installed.filter { it.on && it.browsable }
+    // Opens with the one picked in Settings. Picking another here is just for now, and until that setting changes.
+    var forNow by rememberSaveable { mutableStateOf<Pair<String?, String?>?>(null) }
+    val source = forNow.let { if (it != null && it.first == prefs?.home) it.second else prefs?.home }
+    val addon = addons.firstOrNull { it.key == source }
+    var again by remember { mutableIntStateOf(0) }
+    val answer by rememberAddonPage(addon, "", again)
+    val offered = answer?.getOrNull()?.albums.orEmpty()
+    val haze = rememberCover(recent.firstOrNull() ?: added.firstOrNull()).let { if (addon == null) it else offered.firstOrNull()?.coverUrl }
+    Refreshable(state, addon?.let { a -> suspend { attempt { container.addons.browse(a) }.onSuccess { again++ }; Unit } }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
             item {
                 Box {
@@ -119,7 +135,9 @@ fun HomeScreen(padding: PaddingValues, actions: Actions) {
                         ScreenTitle("Home", Modifier.padding(horizontal = 16.dp)) { AddButton(actions) }
                         UpdateNotice()
                         Arrivals(state.arriving, Modifier.padding(horizontal = 16.dp))
-                        if (state.albums.isEmpty()) NoLibrary(state, actions)
+                        SourceChips(addons, addon, Modifier.padding(bottom = 8.dp)) { forNow = prefs?.home to it?.key }
+                        if (addon != null) { if (offered.isNotEmpty()) AddonAlbums(offered, onAddonAlbum) }
+                        else if (state.albums.isEmpty()) NoLibrary(state, actions)
                         else {
                             Button(
                                 { actions.play(state.albums.flatMap { it.songs }, 0, true) },
@@ -133,6 +151,7 @@ fun HomeScreen(padding: PaddingValues, actions: Actions) {
                     }
                 }
             }
+            if (addon != null) return@LazyColumn addonResults(addon, "", answer, actions, null)
             if (recent.isNotEmpty() && added.isNotEmpty()) item { AlbumRow("New in your TorBox", added, actions) }
             state.album(MusicParser.LOOSE)?.let { singles ->
                 item { RowTitle("Singles") }
@@ -324,7 +343,8 @@ internal fun AlbumPage(album: Album, padding: PaddingValues, actions: Actions, o
 
 @Composable
 internal fun SearchScreen(padding: PaddingValues, actions: Actions, onAddonAlbum: (AddonAlbum) -> Unit = {}) {
-    val addons by LocalAppContainer.current.addons.installed.collectAsStateWithLifecycle()
+    val installed by LocalAppContainer.current.addons.installed.collectAsStateWithLifecycle()
+    val addons = installed.filter { it.on }
     var source by rememberSaveable { mutableStateOf<String?>(null) }
     val addon = addons.firstOrNull { it.key == source }
     val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
@@ -344,10 +364,7 @@ internal fun SearchScreen(padding: PaddingValues, actions: Actions, onAddonAlbum
             )
             Spacer(Modifier.height(12.dp))
             // Asking an addon tells it what you're looking for, so that only happens once you pick it.
-            if (addons.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(addon == null, { source = null }, { Text("Your library") }, shape = CircleShape)
-                addons.forEach { a -> FilterChip(a == addon, { source = a.key }, { Text(a.name) }, shape = CircleShape) }
-            }
+            SourceChips(addons, addon, Modifier.padding(bottom = 4.dp)) { source = it?.key }
         }
         if (addon != null) return@LazyColumn addonResults(addon, query, answer, Actions(actions.album, actions.artist, { songs, i, shuffled -> focus.clearFocus(); actions.play(songs, i, shuffled) })) { focus.clearFocus(); onAddonAlbum(it) }
         val r = found ?: return@LazyColumn

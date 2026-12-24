@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** A music source on the web that you added by its link. The link can hold a private key, so only [host] is ever shown. */
 @Serializable
-data class Addon(val key: String, val name: String, val manifest: String, val description: String? = null, val browsable: Boolean = false) {
+data class Addon(val key: String, val name: String, val manifest: String, val description: String? = null, val browsable: Boolean = false, val on: Boolean = true) {
     val host: String get() = manifest.toHttpUrlOrNull()?.host.orEmpty()
 }
 
@@ -63,6 +63,7 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
     private val songsFile = File(dir, "addon-songs.json")
     private val oneAtATime = Dispatchers.IO.limitedParallelism(1)
     private val streams = ConcurrentHashMap<String, AddonStream>()
+    private val pages = ConcurrentHashMap<String, Pair<Long, AddonPage>>()
 
     suspend fun load() = withContext(Dispatchers.IO) {
         dir.mkdirs()
@@ -95,8 +96,20 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
 
     suspend fun remove(key: String) {
         _installed.update { all -> all.filter { it.key != key } }
-        streams.keys.removeAll { it.startsWith("$PREFIX$key:") }
+        forget(key)
         saveAddons()
+    }
+
+    /** An addon that's off stays in the list, but isn't asked for anything. */
+    suspend fun turn(key: String, on: Boolean) {
+        _installed.update { all -> all.map { if (it.key == key) it.copy(on = on) else it } }
+        if (!on) forget(key)
+        saveAddons()
+    }
+
+    private fun forget(key: String) {
+        streams.keys.removeAll { it.startsWith("$PREFIX$key:") }
+        pages.remove(key)
     }
 
     private suspend fun saveAddons() = withContext(oneAtATime) { listFile.writeWhole(json.encodeToString(ListSerializer(Addon.serializer()), _installed.value).toByteArray()) }
@@ -112,7 +125,11 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
     suspend fun search(addon: Addon, query: String): AddonPage = page(addon, ask(address(addon, "search").addQueryParameter("q", query).build()))
 
     /** What the addon shows without a search, if it has something. */
-    suspend fun browse(addon: Addon): AddonPage = if (addon.browsable) page(addon, ask(address(addon, "catalog").build())) else AddonPage()
+    suspend fun browse(addon: Addon): AddonPage =
+        if (addon.browsable) page(addon, ask(address(addon, "catalog").build())).also { pages[addon.key] = now() to it } else AddonPage()
+
+    /** The same from a little while ago, so going back to a page doesn't ask again. */
+    fun browsed(addon: Addon): AddonPage? = pages[addon.key]?.takeIf { now() - it.first < GOOD_FOR_MS }?.second
 
     suspend fun album(of: AddonAlbum): Album {
         val addon = addon(of.addon)
@@ -144,7 +161,10 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         return AddonStream(url, headers, minOf(ends?.minus(60_000) ?: Long.MAX_VALUE, now() + GOOD_FOR_MS)).also { streams[songId] = it }
     }
 
-    private fun addon(key: String) = _installed.value.firstOrNull { it.key == key } ?: throw AddonException("The addon this came from was removed.")
+    private fun addon(key: String): Addon {
+        val a = _installed.value.firstOrNull { it.key == key } ?: throw AddonException("The addon this came from was removed.")
+        return if (a.on) a else throw AddonException("\"${a.name}\" is turned off in Settings.")
+    }
 
     /** The addon's address with [path] in place of "manifest.json". A key after the question mark stays. */
     private fun address(addon: Addon, vararg path: String): HttpUrl.Builder {

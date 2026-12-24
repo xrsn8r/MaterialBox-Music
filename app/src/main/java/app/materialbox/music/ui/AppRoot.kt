@@ -107,6 +107,8 @@ private fun Player() {
         launchSingleTop = true; restoreState = true
     }
 
+    fun open(a: AddonAlbum) = nav.navigate(AddonAlbumRoute(a.addon, a.kind, a.id, a.title, a.artist, a.year ?: 0, a.coverUrl)) { launchSingleTop = true }
+
     val haze = rememberHazeState()
     val sheet = rememberPlayerSheet()
     val now by container.player.now.collectAsStateWithLifecycle()
@@ -145,10 +147,10 @@ private fun Player() {
             popEnterTransition = { fadeIn() },
             popExitTransition = { if (initialState.destination.isPage()) slideOutHorizontally { it / 6 } + fadeOut() else fadeOut() },
         ) {
-            composable<HomeRoute> { HomeScreen(padding, actions) }
+            composable<HomeRoute> { HomeScreen(padding, actions, ::open) }
             composable<LibraryRoute> { LibraryScreen(padding, actions) }
             composable<SettingsRoute> { SettingsScreen(padding) }
-            composable<SearchRoute> { SearchScreen(padding, actions) { a -> nav.navigate(AddonAlbumRoute(a.addon, a.kind, a.id, a.title, a.artist, a.year ?: 0, a.coverUrl)) { launchSingleTop = true } } }
+            composable<SearchRoute> { SearchScreen(padding, actions, ::open) }
             composable<AlbumRoute> { AlbumScreen(it.toRoute<AlbumRoute>().id, padding, actions) { nav.popBackStack() } }
             composable<AddonAlbumRoute> { val r = it.toRoute<AddonAlbumRoute>(); AddonAlbumScreen(AddonAlbum(r.addon, r.kind, r.id, r.title, r.artist, r.year.takeIf { y -> y > 0 }, r.cover), padding, actions) { nav.popBackStack() } }
             composable<ArtistRoute> { ArtistScreen(it.toRoute<ArtistRoute>().name, padding, actions) { nav.popBackStack() } }

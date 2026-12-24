@@ -81,6 +81,7 @@ class ScreensTest {
                 """{"id":${i + 1},"name":"$n","download_type":"torrent","created_at":"2026-01-0${9 - i}","cached":true,"files":[${(songs + if (art(i) != null) listOf("""{"id":50,"name":"$n/cover.jpg","size":9000}""") else emptyList()).joinToString(",")}]}"""
             } )
             path == "/shelf/manifest.json" -> 200 to """{"name":"Open Shelf","resources":["search","stream","catalog"]}"""
+            path == "/other/manifest.json" -> 200 to """{"name":"Second Shelf","resources":["search","stream"]}"""
             path == "/shelf/catalog" || path == "/shelf/search" -> 200 to """{"tracks":[${tracks.take(6).mapIndexed { i, t -> """{"id":"$i","title":"$t","artist":"Wren Hollow","duration":${200 + i},"artworkURL":"${self()}/cdn/${i % 4 + 2}/50"}""" }.joinToString(",")}],"albums":[{"id":"1","title":"Lanterns","artist":"Wren Hollow","image":"${self()}/cdn/4/50"},{"id":"2","title":"Far Field","artist":"Wren Hollow","image":"${self()}/cdn/6/50"}]}"""
             path == "/shelf/album/1" -> 200 to """{"title":"Lanterns","artist":"Wren Hollow","year":2020,"tracks":[${tracks.mapIndexed { i, t -> """{"id":"$i","title":"$t","duration":${200 + i}}""" }.joinToString(",")}]}"""
             path.endsWith("/createtorrent") -> ok("""{"torrent_id":90}""")
@@ -224,7 +225,7 @@ class ScreensTest {
         compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle()
         compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("${torbox.url}/shelf/manifest.json")
         compose.onNodeWithText("Add addon").performScrollTo().performClick()
-        shows("Open Shelf"); settle(); shot("addon-settings")
+        shows("Home opens with"); settle(); shot("addon-settings")
         compose.onNodeWithContentDescription("Search").performClick(); compose.waitForIdle()
         assertTrue("Nothing is asked before you pick it", torbox.asked.none { "/shelf/catalog" in it || "/shelf/search" in it })
         compose.onNodeWithText("Open Shelf").performClick(); shows("Lanterns"); settle(); shot("addon-search")
@@ -232,6 +233,24 @@ class ScreensTest {
         assertTrue(compose.onAllNodes(hasContentDescription("Download album")).fetchSemanticsNodes().isEmpty())
         compose.onNodeWithText("Play").performClick()
         until { container.addons.songs.value.size == 9 }
+    }
+
+    @Test fun choosingWhatHomeOpensWith() {
+        show { AppRoot(signedIn = true) }
+        signIn()
+        var ready = false
+        container.scope.launch { container.addons.install("${torbox.url}/shelf/manifest.json"); container.addons.install("${torbox.url}/other/manifest.json"); ready = true }
+        until { ready }; settle()
+        // Offered on Home, but not asked until it's picked. The one without a page of its own isn't offered.
+        shows("Open Shelf"); assertTrue(torbox.asked.none { "/shelf/catalog" in it }); assertTrue(compose.onAllNodesWithText("Second Shelf").fetchSemanticsNodes().isEmpty())
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle()
+        compose.onAllNodesWithText("Open Shelf").let { it[it.fetchSemanticsNodes().size - 1] }.performScrollTo().performClick(); until { container.settings.prefs.value?.home != null }; settle(); shot("addon-manage")
+        compose.onNode(hasContentDescription("Home") or hasText("Home")).performClick(); shows("Lanterns"); compose.mainClock.advanceTimeBy(1_500); settle(); shot("addon-home")
+        compose.onNodeWithText("Your library").performClick(); shows("Shuffle everything"); settle(); shot("home-chips")
+        val key = container.settings.prefs.value!!.home!!
+        container.scope.launch { container.addons.turn(key, false) }
+        until { container.addons.installed.value.any { !it.on } }; settle()
+        assertTrue("Off: gone from Home", compose.onAllNodesWithText("Open Shelf").fetchSemanticsNodes().isEmpty()); shows("Shuffle everything")
     }
 
     @Test fun searching() {

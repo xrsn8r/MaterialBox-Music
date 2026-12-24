@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The note on its own, for themed icons and notifications. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:pathData="M48.2,62.5 V44.6 L65.2,41 V58.9" android:strokeColor="#FFFFFF" android:strokeWidth="4.6" android:strokeLineJoin="round" android:strokeLineCap="round" />
-    <path android:fillColor="#FFFFFF" android:pathData="M48.2,45.6 L65.2,42 V46.2 L48.2,49.8 Z" android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeLineJoin="round" />
-    <path android:fillColor="#FFFFFF" android:pathData="M38.8,62.9 a5.8,5.1 0 1 0 11.6,0 a5.8,5.1 0 1 0 -11.6,0 M55.8,59.3 a5.8,5.1 0 1 0 11.6,0 a5.8,5.1 0 1 0 -11.6,0" />
-</vector>
