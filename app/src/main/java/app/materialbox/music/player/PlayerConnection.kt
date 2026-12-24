@@ -42,7 +42,8 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
     private val waiting = ArrayList<(MediaController) -> Unit>()
     private var connecting = false
 
-    val positionMs: Long get() = controller?.currentPosition?.coerceAtLeast(0) ?: 0
+    val positionMs: Long get() = controller?.currentPosition?.coerceAtLeast(0) ?: pretended
+    private var pretended = 0L
 
     /** Connects to the player, and puts back the songs from last time (paused) if it has none. */
     fun connect() {
@@ -127,7 +128,7 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
     private fun queueChanged(p: Player, before: NowPlaying) = before.queue.indices.any { p.getMediaItemAt(it).mediaId != before.queue[it] }
 
     /** For rendering screens without a player. */
-    @VisibleForTesting fun pretend(now: NowPlaying) { _now.value = now }
+    @VisibleForTesting fun pretend(now: NowPlaying, positionMs: Long = 0) { _now.value = now; pretended = positionMs }
 
     private var lastSaved: SavedQueue? = null
     private fun save(p: Player) {

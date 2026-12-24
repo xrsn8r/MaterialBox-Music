@@ -31,7 +31,7 @@ import java.time.Duration
 class PlaybackTest {
     class App : MusicApp() {
         lateinit var url: String
-        override val container by lazy { AppContainer(this, url, connectPlayer = false, coverUrl = url) }
+        override val container by lazy { AppContainer(this, url, connectPlayer = false, coverUrl = url, lyricsUrl = url) }
     }
 
     @get:Rule val codecs: ShadowMediaCodecConfig = ShadowMediaCodecConfig.withAllDefaultSupportedCodecs()

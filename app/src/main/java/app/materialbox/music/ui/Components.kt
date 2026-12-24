@@ -29,6 +29,8 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -149,13 +151,14 @@ fun AlbumCard(album: Album, onClick: () -> Unit, modifier: Modifier = Modifier) 
 @Composable
 fun SongRow(
     song: Song, onClick: () -> Unit, modifier: Modifier = Modifier, subtitle: String? = song.artist,
-    onAlbum: (() -> Unit)? = null, inset: Dp = 16.dp, leading: @Composable (current: Boolean) -> Unit,
+    onAlbum: (() -> Unit)? = null, inset: Dp = 16.dp, playable: Boolean = true, leading: @Composable (current: Boolean) -> Unit,
 ) {
     val addons = LocalAppContainer.current.addons
     val player = LocalAppContainer.current.player
     val now by player.now.collectAsStateWithLifecycle()
     val current = now.songId == song.id
     val offline = LocalAppContainer.current.offline
+    val stars = LocalAppContainer.current.liked
     val saved = offline.songs.collectAsStateWithLifecycle().value[song.id]
     var menu by remember { mutableStateOf(false) }
     Row(
@@ -172,6 +175,9 @@ fun SongRow(
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Options for ${song.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.large) {
+                val liked = isLiked(song)
+                DropdownMenuItem({ Text(if (liked) "Remove star" else "Add star") }, { menu = false; stars.toggle(song) }, leadingIcon = { Icon(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, null) })
+                if (!playable) return@DropdownMenu
                 DropdownMenuItem({ Text("Play next") }, { menu = false; addons.remember(listOf(song)); player.playNext(listOf(song.id)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) })
                 DropdownMenuItem({ Text("Add to queue") }, { menu = false; addons.remember(listOf(song)); player.addToQueue(listOf(song.id)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) })
                 // Songs from addons are only streamed.

@@ -25,6 +25,8 @@ import app.materialbox.music.data.Addition
 import app.materialbox.music.data.Addons
 import app.materialbox.music.data.CoverSearch
 import app.materialbox.music.data.FileRef
+import app.materialbox.music.data.Liked
+import app.materialbox.music.data.LyricsFinder
 import app.materialbox.music.data.MusicLibrary
 import app.materialbox.music.data.ReadTags
 import app.materialbox.music.data.Settings
@@ -61,7 +63,7 @@ open class MusicApp : Application() {
 
 /** Everything the app is made of, created once. */
 @OptIn(UnstableApi::class)
-class AppContainer(private val app: Application, torboxUrl: String = "https://api.torbox.app/v1/api", connectPlayer: Boolean = true, coverUrl: String = "https://api.deezer.com") {
+class AppContainer(private val app: Application, torboxUrl: String = "https://api.torbox.app/v1/api", connectPlayer: Boolean = true, coverUrl: String = "https://api.deezer.com", lyricsUrl: String = "https://lrclib.net/api") {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     val settings = Settings(app, scope)
@@ -87,7 +89,9 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
     /** Where songs play from: downloaded, played before, TorBox, or the addon they came from. */
     val audio: DataSource.Factory by lazy { AddonSource.Factory(OkHttpDataSource.Factory(http), offline.over(streaming()), addons) }
 
+    val liked = Liked(File(app.filesDir, "liked.json"), scope)
     private val covers = CoverSearch(http, coverUrl)
+    val lyrics = LyricsFinder(http, File(app.filesDir, "lyrics"), lyricsUrl)
     val library = MusicLibrary(File(app.filesDir, "library"), torbox, scope, ::tagsOf, ::fetch, ::shrink,
         saved = { offline.songs.value.filterValues { it.done }.keys },
         lookup = { artist, title, single -> if (settings.prefs.value?.findCovers == true) covers.find(artist, title, single) else null })
@@ -100,6 +104,7 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
 
     init {
         scope.launch {
+            liked.load()
             library.load()
             addons.load()
             offline.load()

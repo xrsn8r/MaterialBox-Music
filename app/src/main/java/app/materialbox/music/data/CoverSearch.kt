@@ -56,7 +56,7 @@ class CoverSearch(private val http: OkHttpClient, private val base: String = "ht
         fun core(title: String) = title.replace(EXTRA, "").replace(TAIL, "").trim().ifEmpty { title }
         fun plain(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(MARKS, "").lowercase().replace("&", "and").filter(Char::isLetterOrDigit)
 
-        private fun same(a: String, b: String): Boolean {
+        internal fun same(a: String, b: String): Boolean {
             val x = plain(a).removePrefix("the"); val y = plain(b).removePrefix("the")
             if (x.isEmpty() || y.isEmpty()) return a.trim().equals(b.trim(), ignoreCase = true)
             // "Ivy Lane feat. Saltwind" is still Ivy Lane.

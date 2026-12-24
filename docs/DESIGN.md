@@ -14,4 +14,10 @@
 
 **Addons** (`Addons.kt`, `AddonSource`) answer `/search?q=`, `/album/ID` and `/stream/ID` with JSON. Their songs have ids starting with `addon:` and addresses like `addon://key/id`, and skip both caches. An addon is asked only when it's picked on the Search page or on Home, and never while it's off. Home opens with the source chosen in Settings; its chips only switch for now. What an addon offers on Home is kept in memory for half an hour. Its link can hold a private key, so messages and settings show only the host. Plugins that run their own code aren't supported.
 
+**The player** (`ui/PlayerPage.kt`) is dark in light mode too, with the cover blurred behind it. That blur is a tiny picture stretched large, drawn once per song, and `shadeFor` darkens bright covers more so white text stays readable. Lyrics and the queue take the cover's place on the same page. Landscape has the controls beside them.
+
+**Liked Songs** (`Liked.kt`) are kept whole on the phone, because music leaves TorBox and comes back with new ids. A song is the same when its id or its title, artist and album match. Ones that can't play now stay in the list, greyed out.
+
+**Lyrics** (`Lyrics.kt`) are looked up on LRCLIB when they're opened, and kept on the phone. An answer counts only when artist and title match. Timed lines are used only from a recording within three seconds of the same length; otherwise just the words are shown. "No lyrics" is remembered for a week, trouble with the connection isn't.
+
 **The TorBox token** goes into link requests as part of the address, because the API wants it there. So network errors are never passed on as they are, and `TorBoxSource` reports only the lasting address.

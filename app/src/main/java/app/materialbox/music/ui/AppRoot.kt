@@ -64,6 +64,7 @@ import kotlinx.serialization.Serializable
 @Serializable internal data object LibraryRoute
 @Serializable internal data object SettingsRoute
 @Serializable internal data object SearchRoute
+@Serializable internal data object LikedRoute
 @Serializable internal data class AlbumRoute(val id: String)
 @Serializable internal data class ArtistRoute(val name: String)
 @Serializable internal data class AddonAlbumRoute(val addon: String, val kind: String, val id: String, val title: String, val artist: String? = null, val year: Int = 0, val cover: String? = null)
@@ -133,6 +134,7 @@ private fun Player() {
                 songs.map { it.albumId }.distinct().singleOrNull()?.takeIf { it != MusicParser.LOOSE && !songs.first().fromAddon }?.let { id -> container.scope.launch { container.settings.playedAlbum(id) } }
             },
             add = { adding = true },
+            liked = { nav.navigate(LikedRoute) { launchSingleTop = true } },
         )
     }
 
@@ -152,6 +154,7 @@ private fun Player() {
             composable<SettingsRoute> { SettingsScreen(padding) }
             composable<SearchRoute> { SearchScreen(padding, actions, ::open) }
             composable<AlbumRoute> { AlbumScreen(it.toRoute<AlbumRoute>().id, padding, actions) { nav.popBackStack() } }
+            composable<LikedRoute> { LikedScreen(padding, actions) { nav.popBackStack() } }
             composable<AddonAlbumRoute> { val r = it.toRoute<AddonAlbumRoute>(); AddonAlbumScreen(AddonAlbum(r.addon, r.kind, r.id, r.title, r.artist, r.year.takeIf { y -> y > 0 }, r.cover), padding, actions) { nav.popBackStack() } }
             composable<ArtistRoute> { ArtistScreen(it.toRoute<ArtistRoute>().name, padding, actions) { nav.popBackStack() } }
         }
@@ -185,4 +188,4 @@ private fun AskToNotify() {
     }
 }
 
-private fun androidx.navigation.NavDestination.isPage() = hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)
+private fun androidx.navigation.NavDestination.isPage() = hasRoute(LikedRoute::class) || hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)

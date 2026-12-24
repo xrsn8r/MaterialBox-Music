@@ -82,7 +82,7 @@ import app.materialbox.music.update.UpdateState
 import kotlinx.coroutines.launch
 
 /** What tapping things does, the same on every screen. */
-class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play: (songs: List<Song>, start: Int, shuffle: Boolean) -> Unit, val add: () -> Unit = {})
+class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play: (songs: List<Song>, start: Int, shuffle: Boolean) -> Unit, val add: () -> Unit = {}, val liked: () -> Unit = {})
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -221,6 +221,7 @@ private fun OrderButton(order: Order, onPick: (Order) -> Unit) = Box {
 @Composable
 fun LibraryScreen(padding: PaddingValues, actions: Actions) {
     val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
+    val liked by LocalAppContainer.current.liked.songs.collectAsStateWithLifecycle()
     var shelf by rememberSaveable { mutableStateOf(Shelf.ALBUMS) }
     var order by rememberSaveable { mutableStateOf(Order.TITLE) }
     val saved by LocalAppContainer.current.offline.songs.collectAsStateWithLifecycle()
@@ -236,6 +237,7 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions) {
             fun line(key: Any, content: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) { content() }
             line("title") { ScreenTitle("Library", Modifier.padding(horizontal = GridEdge)) { AddButton(actions) } }
             if (state.arriving.isNotEmpty()) line("arriving") { Arrivals(state.arriving, Modifier.padding(horizontal = GridEdge)) }
+            if (liked.isNotEmpty()) line("liked") { LikedRow(liked.size, GridEdge, actions.liked) }
             if (state.albums.isEmpty()) { line("none") { NoLibrary(state, actions) }; return@LazyVerticalGrid }
             line("shelves") {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = GridEdge, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -291,7 +293,7 @@ fun ArtistScreen(name: String, padding: PaddingValues, actions: Actions, onBack:
 }
 
 @Composable
-private fun PlayButtons(songs: List<Song>, actions: Actions, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+internal fun PlayButtons(songs: List<Song>, actions: Actions, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     Button({ actions.play(songs, 0, false) }, Modifier.weight(1f).height(56.dp), contentPadding = ButtonDefaults.ButtonWithIconContentPadding) { Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Play") }
     FilledTonalButton({ actions.play(songs, 0, true) }, Modifier.weight(1f).height(56.dp), contentPadding = ButtonDefaults.ButtonWithIconContentPadding) { Icon(Icons.Rounded.Shuffle, null); Spacer(Modifier.width(8.dp)); Text("Shuffle") }
 }

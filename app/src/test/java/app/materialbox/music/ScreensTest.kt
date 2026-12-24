@@ -10,6 +10,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -84,6 +86,8 @@ class ScreensTest {
             path == "/other/manifest.json" -> 200 to """{"name":"Second Shelf","resources":["search","stream"]}"""
             path == "/shelf/catalog" || path == "/shelf/search" -> 200 to """{"tracks":[${tracks.take(6).mapIndexed { i, t -> """{"id":"$i","title":"$t","artist":"Wren Hollow","duration":${200 + i},"artworkURL":"${self()}/cdn/${i % 4 + 2}/50"}""" }.joinToString(",")}],"albums":[{"id":"1","title":"Lanterns","artist":"Wren Hollow","image":"${self()}/cdn/4/50"},{"id":"2","title":"Far Field","artist":"Wren Hollow","image":"${self()}/cdn/6/50"}]}"""
             path == "/shelf/album/1" -> 200 to """{"title":"Lanterns","artist":"Wren Hollow","year":2020,"tracks":[${tracks.mapIndexed { i, t -> """{"id":"$i","title":"$t","duration":${200 + i}}""" }.joinToString(",")}]}"""
+            path == "/get" -> if (q["track_name"] == "Last Stop") 404 to "{}" else 200 to """{"syncedLyrics":"${words.withIndex().joinToString("\\n") { (i, w) -> "[00:%02d.00] %s".format(8 + i * 5, w) }}"}"""
+            path == "/search" -> 200 to "[]"
             path.endsWith("/createtorrent") -> ok("""{"torrent_id":90}""")
             path.endsWith("/checkcached") -> ok("""[{"hash":"x"}]""")
             path.endsWith("/requestdl") -> ok("\"${self()}/cdn/${q["torrent_id"]}/${q["file_id"]}\"")
@@ -92,11 +96,12 @@ class ScreensTest {
         }
     }
     private fun self(): String = torbox.url
+    private val words = listOf("Streetlights hum on the empty road", "I count the windows going by", "Somebody left a paper crown", "", "And the rain came down on the depot", "The rain came down on me", "Nobody waits for the last one home", "But I will, but I will", "Oh, I will")
     /** The covers of albums 1 to 5. Album 0's is inside its songs, and album 6 has none of its own. */
     private fun art(i: Int): ByteArray? = if (i !in 1..5) null else System.getenv("MB_ART")?.let { File(it, "c$i.jpg").readBytes() } ?: plainCover
     private lateinit var plainCover: ByteArray
 
-    private val container by lazy { AppContainer(RuntimeEnvironment.getApplication(), torbox.url, connectPlayer = false, coverUrl = torbox.url) }
+    private val container by lazy { AppContainer(RuntimeEnvironment.getApplication(), torbox.url, connectPlayer = false, coverUrl = torbox.url, lyricsUrl = torbox.url) }
     /** The first use of pictures has to be on the main thread, or Robolectric's graphics abort the process. */
     @Before fun warmUp() {
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocateDirect(4))
@@ -263,24 +268,67 @@ class ScreensTest {
         settle(); shot("search")
     }
 
+    @Test fun starringSongs() {
+        show { AppRoot(signedIn = true) }
+        signIn()
+        val songs = container.library.state.value.albums[1].songs
+        container.player.pretend(NowPlaying(songs.map { it.id }, 1, durationMs = 224_000)); settle()
+        compose.onNodeWithText("Rain on the Depot").performClick(); compose.mainClock.advanceTimeBy(1_000); settle()
+        compose.onNodeWithContentDescription("Star").performClick(); settle(); shot("starred")
+        assertEquals(listOf("Rain on the Depot"), container.liked.songs.value.map { it.title })
+        container.liked.toggle(songs[4]); container.liked.toggle(container.library.state.value.albums[3].songs[0])
+        container.liked.toggle(songs[2].copy(id = "torrent/999/1", title = "Gone Now"))
+        container.liked.toggle(songs[3].copy(id = "addon:zz:QQ", title = "Elsewhere"))
+        compose.onNodeWithContentDescription("Close player").performClick(); compose.mainClock.advanceTimeBy(1_500); settle()
+        compose.onNode(hasContentDescription("Library") or hasText("Library")).performClick(); settle(); shot("library-liked")
+        compose.onNodeWithText("Liked Songs").performClick(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("liked")
+        shows("5 songs"); shows("Not in your TorBox any more"); shows("Its addon is off or removed")
+        compose.onNodeWithContentDescription("Options for Transfer").performClick(); compose.waitForIdle()
+        compose.onNodeWithText("Remove star").performClick(); shows("4 songs")
+    }
+
     @Test fun nowPlaying() = playing(ThemeMode.DARK, "playing-dark")
     @Test fun nowPlayingLight() = playing(ThemeMode.LIGHT, "playing-light")
+
+    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    @Test fun nowPlayingSideways() = playing(ThemeMode.DARK, "playing-wide")
 
     private fun playing(mode: ThemeMode, name: String) {
         container.scope.launch { container.signIn("tok") }
         until { container.library.state.value.albums.size == names.size }
         val state = container.library.state.value
         val album = state.albums[1]
+        container.player.pretend(NowPlaying(album.songs.map { it.id }, 1, durationMs = 224_000, playing = true, shuffle = true), positionMs = 29_000)
         show(mode) {
             val sheet = rememberPlayerSheet()
             LaunchedEffect(Unit) { sheet.open.snapTo(1f) }
-            Box { NowPlayingPage(NowPlaying(album.songs.map { it.id }, 1, durationMs = 224_000, shuffle = true), album.songs[1], sheet, 2673f, Actions({}, {}, { _, _, _ -> })) }
+            val now by container.player.now.collectAsState()
+            Box { NowPlayingPage(now, container.library.state.collectAsState().value.songs.getValue(now.queue[now.index]), sheet, 2673f, Actions({}, {}, { _, _, _ -> })) }
         }
-        until { compose.waitForIdle(); container.library.coverFile(album.id).exists() }
-        settle(); compose.mainClock.advanceTimeBy(2_000); settle()
-        compose.onNodeWithContentDescription("Play").assertIsDisplayed(); compose.onNodeWithText("Rain on the Depot").assertIsDisplayed()
-        shot(name)
-        compose.onNodeWithContentDescription("Queue").performClick(); compose.waitForIdle()
-        assertTrue(compose.onAllNodesWithText("Last Stop").fetchSemanticsNodes().isNotEmpty())
+        // The page keeps moving while something plays, so the clock is turned by hand.
+        fun look(shot: String) { repeat(6) { compose.mainClock.advanceTimeBy(400); Thread.sleep(60); shadowOf(android.os.Looper.getMainLooper()).idle() }; shot(shot) }
+        until { compose.mainClock.advanceTimeBy(100); container.library.coverFile(album.id).exists() }
+        look(name)
+        compose.onNodeWithContentDescription("Pause").assertIsDisplayed(); compose.onNodeWithText("Rain on the Depot").assertIsDisplayed()
+
+        compose.onNodeWithText("Lyrics").performClick()
+        until { compose.mainClock.advanceTimeBy(100); compose.onAllNodesWithText("And the rain came down on the depot").fetchSemanticsNodes().isNotEmpty() }
+        look("$name-lyrics")
+        assertTrue("The line being sung stands out", compose.onNodeWithText("And the rain came down on the depot").fetchSemanticsNode().config[SemanticsProperties.Selected])
+        compose.onNodeWithText("Rain on the Depot").assertIsDisplayed()
+
+        compose.onNodeWithText("Queue").performClick(); look("$name-queue")
+        compose.onNodeWithText("Yellow Coat").assertIsDisplayed()
+
+        // A song without lyrics says so.
+        compose.onNodeWithText("Lyrics").performClick()
+        container.player.pretend(container.player.now.value.copy(index = 2, playing = false))
+        until { compose.mainClock.advanceTimeBy(100); compose.onAllNodesWithText("No lyrics for this song").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Lyrics").performClick(); look("$name-paused")
+        compose.onNodeWithContentDescription("Play").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("More").performClick(); repeat(4) { compose.mainClock.advanceTimeBy(200) }
+        for (item in listOf("Shuffle", "Repeat", "Go to album", "Go to artist", "Download")) assertTrue(item, compose.onAllNodesWithText(item).fetchSemanticsNodes().isNotEmpty())
+        look("$name-menu")
     }
 }
