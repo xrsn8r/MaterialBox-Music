@@ -17,7 +17,7 @@ class FakeTorBox(private val answer: FakeTorBox.(path: String, query: Map<String
         server.executor = pool
         server.createContext("/") { ex ->
             val path = ex.requestURI.path
-            val query = ex.requestURI.query.orEmpty().split('&').filter { '=' in it }.associate { it.substringBefore('=') to it.substringAfter('=') }
+            val query = ex.requestURI.rawQuery.orEmpty().split('&').filter { '=' in it }.associate { it.substringBefore('=') to java.net.URLDecoder.decode(it.substringAfter('='), "UTF-8") }
             asked += "${ex.requestMethod} ${ex.requestURI}"
             val (status, body) = answer(path, query, ex)
             val bytes = body as? ByteArray ?: body.toString().toByteArray()

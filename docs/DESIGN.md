@@ -12,4 +12,6 @@
 
 **Downloads** (`Offline.kt`) use media3's download manager and a cache of their own that's never cleaned up by itself. The player looks there first, then in the cache of played songs, then at TorBox. Downloaded songs stay in the library even when TorBox no longer has them.
 
+**Addons** (`Addons.kt`, `AddonSource`) answer `/search?q=`, `/album/ID` and `/stream/ID` with JSON. Their songs have ids starting with `addon:` and addresses like `addon://key/id`, and skip both caches. An addon is asked only when it's picked on the Search page. Its link can hold a private key, so messages and settings show only the host. Plugins that run their own code aren't supported.
+
 **The TorBox token** goes into link requests as part of the address, because the API wants it there. So network errors are never passed on as they are, and `TorBoxSource` reports only the lasting address.

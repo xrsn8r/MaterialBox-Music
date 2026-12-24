@@ -70,6 +70,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.materialbox.music.data.AddonAlbum
 import app.materialbox.music.data.Album
 import app.materialbox.music.data.Artist
 import app.materialbox.music.data.LibraryState
@@ -281,6 +282,11 @@ fun AlbumScreen(id: String, padding: PaddingValues, actions: Actions, onBack: ()
     val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
     val album = state.album(id)
     if (album == null) { Column(Modifier.statusBarsPadding().padding(horizontal = 16.dp)) { ScreenTitle("Album", onBack = onBack); if (state.loaded) Message("Not in your TorBox any more", "It may have expired or been removed there.") }; return }
+    AlbumPage(album, padding, actions, onBack)
+}
+
+@Composable
+internal fun AlbumPage(album: Album, padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
     val cover = rememberCover(album)
     ArtworkTheme(rememberArtworkSeed(cover)) {
         val discs = remember(album) { album.songs.groupBy { it.disc ?: 1 } }
@@ -295,14 +301,14 @@ fun AlbumScreen(id: String, padding: PaddingValues, actions: Actions, onBack: ()
                         Spacer(Modifier.height(20.dp))
                         Text(album.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         album.artist?.let { a ->
-                            Text(a, Modifier.padding(4.dp).clickableRow { actions.artist(a) }.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
+                            Text(a, Modifier.padding(4.dp).then(if (album.fromAddon) Modifier else Modifier.clickableRow { actions.artist(a) }).padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
                         }
                         Text(
-                            listOfNotNull(album.year?.toString(), songCount(album.songs.size), album.songs.map { it.format }.distinct().singleOrNull()).joinToString("  ·  "),
+                            listOfNotNull(album.year?.toString(), songCount(album.songs.size), album.songs.map { it.format }.distinct().singleOrNull()?.ifEmpty { null }).joinToString("  ·  "),
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(20.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { PlayButtons(album.songs, actions, Modifier.weight(1f)); DownloadButton(album.songs, Modifier.size(56.dp)) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { PlayButtons(album.songs, actions, Modifier.weight(1f)); if (!album.fromAddon) DownloadButton(album.songs, Modifier.size(56.dp)) }
                     }
                 }
             }
@@ -317,11 +323,15 @@ fun AlbumScreen(id: String, padding: PaddingValues, actions: Actions, onBack: ()
 }
 
 @Composable
-fun SearchScreen(padding: PaddingValues, actions: Actions) {
+internal fun SearchScreen(padding: PaddingValues, actions: Actions, onAddonAlbum: (AddonAlbum) -> Unit = {}) {
+    val addons by LocalAppContainer.current.addons.installed.collectAsStateWithLifecycle()
+    var source by rememberSaveable { mutableStateOf<String?>(null) }
+    val addon = addons.firstOrNull { it.key == source }
     val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
     val found by remember { derivedStateOf { search(state, query) } }
+    val answer by rememberAddonPage(addon, query)
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = padding) {
         item { ScreenTitle("Search", Modifier.padding(horizontal = 16.dp)) }
         item {
@@ -333,7 +343,13 @@ fun SearchScreen(padding: PaddingValues, actions: Actions) {
                 colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
             )
             Spacer(Modifier.height(12.dp))
+            // Asking an addon tells it what you're looking for, so that only happens once you pick it.
+            if (addons.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(addon == null, { source = null }, { Text("Your library") }, shape = CircleShape)
+                addons.forEach { a -> FilterChip(a == addon, { source = a.key }, { Text(a.name) }, shape = CircleShape) }
+            }
         }
+        if (addon != null) return@LazyColumn addonResults(addon, query, answer, Actions(actions.album, actions.artist, { songs, i, shuffled -> focus.clearFocus(); actions.play(songs, i, shuffled) })) { focus.clearFocus(); onAddonAlbum(it) }
         val r = found ?: return@LazyColumn
         if (r.albums.isEmpty() && r.artists.isEmpty() && r.songs.isEmpty()) item { Message("Nothing found", "Search looks through the music in your TorBox.") }
         items(r.artists, key = { "artist:${it.name}" }) { a -> ArtistRow(a) { focus.clearFocus(); actions.artist(a.name) } }

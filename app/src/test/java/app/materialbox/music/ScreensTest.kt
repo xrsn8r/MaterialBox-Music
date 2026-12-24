@@ -31,6 +31,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
@@ -79,6 +80,9 @@ class ScreensTest {
                 val songs = tracks.mapIndexed { t, s -> """{"id":$t,"name":"$n/0${t + 1} - $s.flac","size":${flac.size}}""" }
                 """{"id":${i + 1},"name":"$n","download_type":"torrent","created_at":"2026-01-0${9 - i}","cached":true,"files":[${(songs + if (art(i) != null) listOf("""{"id":50,"name":"$n/cover.jpg","size":9000}""") else emptyList()).joinToString(",")}]}"""
             } )
+            path == "/shelf/manifest.json" -> 200 to """{"name":"Open Shelf","resources":["search","stream","catalog"]}"""
+            path == "/shelf/catalog" || path == "/shelf/search" -> 200 to """{"tracks":[${tracks.take(6).mapIndexed { i, t -> """{"id":"$i","title":"$t","artist":"Wren Hollow","duration":${200 + i},"artworkURL":"${self()}/cdn/${i % 4 + 2}/50"}""" }.joinToString(",")}],"albums":[{"id":"1","title":"Lanterns","artist":"Wren Hollow","image":"${self()}/cdn/4/50"},{"id":"2","title":"Far Field","artist":"Wren Hollow","image":"${self()}/cdn/6/50"}]}"""
+            path == "/shelf/album/1" -> 200 to """{"title":"Lanterns","artist":"Wren Hollow","year":2020,"tracks":[${tracks.mapIndexed { i, t -> """{"id":"$i","title":"$t","duration":${200 + i}}""" }.joinToString(",")}]}"""
             path.endsWith("/createtorrent") -> ok("""{"torrent_id":90}""")
             path.endsWith("/checkcached") -> ok("""[{"hash":"x"}]""")
             path.endsWith("/requestdl") -> ok("\"${self()}/cdn/${q["torrent_id"]}/${q["file_id"]}\"")
@@ -212,6 +216,22 @@ class ScreensTest {
         compose.onNodeWithText("Downloaded").performClick(); compose.waitForIdle(); shows("3 songs"); shot("downloaded")
         compose.onNodeWithText("Paper Boats").performClick(); compose.waitForIdle(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("album-downloading")
         compose.onNodeWithContentDescription("Downloading album", useUnmergedTree = true).performClick(); shows("Stop downloading?")
+    }
+
+    @Test fun addingAndUsingAnAddon() {
+        show { AppRoot(signedIn = true) }
+        signIn()
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle()
+        compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("${torbox.url}/shelf/manifest.json")
+        compose.onNodeWithText("Add addon").performScrollTo().performClick()
+        shows("Open Shelf"); settle(); shot("addon-settings")
+        compose.onNodeWithContentDescription("Search").performClick(); compose.waitForIdle()
+        assertTrue("Nothing is asked before you pick it", torbox.asked.none { "/shelf/catalog" in it || "/shelf/search" in it })
+        compose.onNodeWithText("Open Shelf").performClick(); shows("Lanterns"); settle(); shot("addon-search")
+        compose.onNodeWithText("Lanterns").performClick(); shows("2020  ·  9 songs"); compose.mainClock.advanceTimeBy(1_500); settle(); shot("addon-album")
+        assertTrue(compose.onAllNodes(hasContentDescription("Download album")).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("Play").performClick()
+        until { container.addons.songs.value.size == 9 }
     }
 
     @Test fun searching() {

@@ -6,6 +6,7 @@ An Android music player for the music in your own [TorBox](https://torbox.app) a
 
 - **Your library, sorted out:** folders and files become artists, albums and songs. Titles, covers and years are read from the songs themselves where possible. Albums without a cover get one from Deezer: the app sends it the artist and title, which you can turn off in Settings.
 - **Add music from the app:** paste a magnet or web link, choose a torrent file, or open one from another app. TorBox fetches it, and it shows up in your library.
+- **Addons:** paste an addon's `manifest.json` link in Settings to search and stream from other places. Works with web addons in the format BeatBoss and Eclipse Music use. The app comes with none, and their songs are only streamed: never saved to TorBox or the phone.
 - **Offline:** download albums or songs to your phone, on Wi-Fi only unless you say otherwise.
 - **Plays in the background**, with controls on the lock screen, headphones and watches.
 - **Keeps what you've played** for a while (up to 2 GB), so hearing it again uses no data.

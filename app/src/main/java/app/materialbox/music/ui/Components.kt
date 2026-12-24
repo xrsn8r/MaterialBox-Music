@@ -103,6 +103,8 @@ fun Message(title: String, body: String, modifier: Modifier = Modifier, action: 
 /** The saved cover's path once there is one. Looks for it (in TorBox, then inside the songs) the first time. */
 @Composable
 fun rememberCover(album: Album?, song: Song? = null): String? {
+    if (song?.fromAddon == true) return song.coverUrl
+    if (album?.fromAddon == true) return album.coverUrl
     val library = LocalAppContainer.current.library
     val saved by library.covers.collectAsStateWithLifecycle()
     // Singles don't share a cover: each has its own.
@@ -117,7 +119,7 @@ fun rememberCover(album: Album?, song: Song? = null): String? {
 @Composable
 fun Cover(album: Album?, modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.large, song: Song? = null) {
     val path = rememberCover(album, song)
-    Box(modifier.aspectRatio(1f).clip(shape).background(standIn(song?.takeIf { it.albumId == MusicParser.LOOSE }?.title ?: album?.title.orEmpty())), contentAlignment = Alignment.Center) {
+    Box(modifier.aspectRatio(1f).clip(shape).background(standIn(song?.takeIf { it.fromAddon || it.albumId == MusicParser.LOOSE }?.title ?: album?.title.orEmpty())), contentAlignment = Alignment.Center) {
         if (path != null) AsyncImage(path, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Icon(Icons.Rounded.MusicNote, null, Modifier.fillMaxSize(0.34f), tint = Color.White.copy(alpha = 0.35f))
     }
@@ -149,6 +151,7 @@ fun SongRow(
     song: Song, onClick: () -> Unit, modifier: Modifier = Modifier, subtitle: String? = song.artist,
     onAlbum: (() -> Unit)? = null, inset: Dp = 16.dp, leading: @Composable (current: Boolean) -> Unit,
 ) {
+    val addons = LocalAppContainer.current.addons
     val player = LocalAppContainer.current.player
     val now by player.now.collectAsStateWithLifecycle()
     val current = now.songId == song.id
@@ -169,9 +172,11 @@ fun SongRow(
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Options for ${song.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.large) {
-                DropdownMenuItem({ Text("Play next") }, { menu = false; player.playNext(listOf(song.id)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) })
-                DropdownMenuItem({ Text("Add to queue") }, { menu = false; player.addToQueue(listOf(song.id)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) })
-                if (saved == null || saved.failed) DropdownMenuItem({ Text(if (saved == null) "Download" else "Try download again") }, { menu = false; offline.download(listOf(song.id)) }, leadingIcon = { Icon(Icons.Rounded.Download, null) })
+                DropdownMenuItem({ Text("Play next") }, { menu = false; addons.remember(listOf(song)); player.playNext(listOf(song.id)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) })
+                DropdownMenuItem({ Text("Add to queue") }, { menu = false; addons.remember(listOf(song)); player.addToQueue(listOf(song.id)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) })
+                // Songs from addons are only streamed.
+                if (song.fromAddon) Unit
+                else if (saved == null || saved.failed) DropdownMenuItem({ Text(if (saved == null) "Download" else "Try download again") }, { menu = false; offline.download(listOf(song.id)) }, leadingIcon = { Icon(Icons.Rounded.Download, null) })
                 else DropdownMenuItem({ Text(if (saved.done) "Remove download" else "Cancel download") }, { menu = false; offline.remove(listOf(song.id)) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
                 if (onAlbum != null) DropdownMenuItem({ Text("Go to album") }, { menu = false; onAlbum() }, leadingIcon = { Icon(Icons.Rounded.Album, null) })
             }

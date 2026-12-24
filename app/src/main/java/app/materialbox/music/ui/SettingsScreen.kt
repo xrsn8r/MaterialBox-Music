@@ -68,6 +68,7 @@ fun SettingsScreen(padding: PaddingValues) {
                 TextButton({ signOut = true }) { Text("Sign out") }
             }
         }
+        Card("Addons") { AddonSettings() }
         Card("Look") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeMode.entries.forEach { m ->

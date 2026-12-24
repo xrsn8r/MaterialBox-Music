@@ -1,0 +1,214 @@
+package app.materialbox.music.data
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+
+/** A music source on the web that you added by its link. The link can hold a private key, so only [host] is ever shown. */
+@Serializable
+data class Addon(val key: String, val name: String, val manifest: String, val description: String? = null, val browsable: Boolean = false) {
+    val host: String get() = manifest.toHttpUrlOrNull()?.host.orEmpty()
+}
+
+class AddonException(message: String) : IOException(message)
+
+/** What an addon found, or what's in one of its albums. */
+data class AddonPage(val songs: List<Song> = emptyList(), val albums: List<AddonAlbum> = emptyList()) {
+    val isEmpty get() = songs.isEmpty() && albums.isEmpty()
+}
+
+/** An album or playlist whose songs still have to be asked for. */
+data class AddonAlbum(val addon: String, val kind: String, val id: String, val title: String, val artist: String?, val year: Int?, val coverUrl: String?)
+
+/** Where an addon's song can be played from just now. */
+class AddonStream(val url: String, val headers: Map<String, String>, val until: Long)
+
+/**
+ * Addons are web servers that answer three questions with JSON: /search?q=, /album/ID and /stream/ID.
+ * The format is the one BeatBoss and Eclipse Music describe. Their songs are only streamed: they're
+ * never added to TorBox or downloaded.
+ */
+class Addons(private val http: OkHttpClient, private val dir: File, private val scope: CoroutineScope, private val now: () -> Long = System::currentTimeMillis) {
+    private val json = Json { ignoreUnknownKeys = true }
+    private val _installed = MutableStateFlow<List<Addon>>(emptyList())
+    val installed: StateFlow<List<Addon>> = _installed
+
+    /** Songs from addons that were played or queued, so the queue still knows them after a restart. */
+    private val _songs = MutableStateFlow<Map<String, Song>>(emptyMap())
+    val songs: StateFlow<Map<String, Song>> = _songs
+
+    private val listFile = File(dir, "addons.json")
+    private val songsFile = File(dir, "addon-songs.json")
+    private val oneAtATime = Dispatchers.IO.limitedParallelism(1)
+    private val streams = ConcurrentHashMap<String, AddonStream>()
+
+    suspend fun load() = withContext(Dispatchers.IO) {
+        dir.mkdirs()
+        _installed.value = read(listFile, ListSerializer(Addon.serializer()))
+        _songs.value = read(songsFile, ListSerializer(Song.serializer())).associateBy { it.id }
+    }
+
+    private fun <T> read(file: File, of: kotlinx.serialization.KSerializer<List<T>>): List<T> =
+        if (file.exists()) runCatching { json.decodeFromString(of, file.readText()) }.getOrDefault(emptyList()) else emptyList()
+
+    /** Checks the link and adds what's behind it. The same link again updates that addon. */
+    suspend fun install(link: String): Addon {
+        var text = link.trim()
+        if ("://" !in text) text = "https://$text"
+        var url = text.toHttpUrlOrNull() ?: throw AddonException("That doesn't look like a link.")
+        if (url.pathSegments.last() == "plugins.json" || url.encodedPath.endsWith(".js") || url.encodedPath.endsWith(".bbplugin")) throw AddonException(PLUGIN)
+        if (!url.encodedPath.endsWith("manifest.json")) url = url.newBuilder().addPathSegment("").build().resolve("manifest.json")!!.newBuilder().encodedQuery(url.encodedQuery).build()
+        if (!url.isHttps && url.host != "127.0.0.1") throw AddonException("Addon links have to start with https.")
+        val m = ask(url) as? JsonObject ?: throw AddonException("There's no addon at that link.")
+        val name = m.text("name") ?: throw AddonException("There's no addon at that link.")
+        val types = m.names("types"); val can = m.names("resources")
+        if (m.text("main") != null) throw AddonException(PLUGIN)
+        if (types.any { it in VIDEO } && "track" !in types) throw AddonException("\"$name\" is an addon for films and series. Add it in MaterialBox instead.")
+        if (can.isNotEmpty() && ("stream" !in can || "search" !in can && "catalog" !in can)) throw AddonException("\"$name\" doesn't offer music to play.")
+        val addon = Addon(hash(url.toString()).take(12), name.take(60), url.toString(), m.text("description")?.take(200), "catalog" in can)
+        _installed.update { all -> if (all.any { it.key == addon.key }) all.map { if (it.key == addon.key) addon else it } else all + addon }
+        saveAddons()
+        return addon
+    }
+
+    suspend fun remove(key: String) {
+        _installed.update { all -> all.filter { it.key != key } }
+        streams.keys.removeAll { it.startsWith("$PREFIX$key:") }
+        saveAddons()
+    }
+
+    private suspend fun saveAddons() = withContext(oneAtATime) { listFile.writeWhole(json.encodeToString(ListSerializer(Addon.serializer()), _installed.value).toByteArray()) }
+
+    /** Called with whatever is about to be played or queued; songs from TorBox are left alone. */
+    fun remember(songs: List<Song>) {
+        val mine = songs.filter { it.id.startsWith(PREFIX) }.ifEmpty { return }
+        // The newest go last, and the oldest are forgotten first.
+        _songs.update { before -> (before - mine.map { it.id }.toSet() + mine.associateBy { it.id }).entries.toList().takeLast(MAX_SONGS).associate { it.toPair() } }
+        scope.launch(oneAtATime) { runCatching { songsFile.writeWhole(json.encodeToString(ListSerializer(Song.serializer()), _songs.value.values.toList()).toByteArray()) } }
+    }
+
+    suspend fun search(addon: Addon, query: String): AddonPage = page(addon, ask(address(addon, "search").addQueryParameter("q", query).build()))
+
+    /** What the addon shows without a search, if it has something. */
+    suspend fun browse(addon: Addon): AddonPage = if (addon.browsable) page(addon, ask(address(addon, "catalog").build())) else AddonPage()
+
+    suspend fun album(of: AddonAlbum): Album {
+        val addon = addon(of.addon)
+        val answer = ask(address(addon, of.kind, of.id).build()) as? JsonObject ?: throw AddonException(ODD)
+        val a = answer[of.kind] as? JsonObject ?: answer
+        val id = "$PREFIX${addon.key}:${of.kind}:${pack(of.id)}"
+        val title = a.text("title", "name") ?: of.title
+        val cover = a.picture() ?: of.coverUrl
+        val artist = a.text("artist") ?: of.artist
+        val songs = a.list("tracks").mapIndexedNotNull { i, t -> song(addon, t, id, title, cover, i + 1) }.distinctBy { it.id }
+        return Album(id, title, artist, a.text("year", "releaseDate")?.take(4)?.toIntOrNull() ?: of.year, songs, coverUrl = cover)
+    }
+
+    /** Blocks; for the player's own thread. [fresh] asks again after an address was refused. */
+    fun stream(songId: String, fresh: Boolean = false): AddonStream {
+        if (!fresh) streams[songId]?.takeIf { it.until > now() }?.let { return it }
+        val (key, id) = songId.removePrefix(PREFIX).split(':').takeIf { it.size == 2 } ?: throw AddonException(ODD)
+        val addon = addon(key)
+        val direct = _songs.value[songId]?.streamUrl
+        if (!fresh && direct != null) return AddonStream(direct, emptyMap(), now() + GOOD_FOR_MS)
+        val s = askNow(address(addon, "stream", unpack(id)).build()) as? JsonObject ?: throw AddonException(ODD)
+        val url = web(s.text("url")) ?: throw AddonException("\"${addon.name}\" doesn't have this song right now.")
+        if (s.text("decryptionKey", "decryption_key") != null) throw AddonException("This song is copy-protected.")
+        if (s.text("manifest").let { it != null && it != "none" }) throw AddonException("\"${addon.name}\" sent a kind of stream this app can't play.")
+        val headers = (s["headers"] as? JsonObject).orEmpty().mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }
+            .filter { (k, v) -> k.isNotEmpty() && k.all { it in '!'..'~' && it != ':' } && v.all { it in ' '..'~' } }.toMap()
+        // Seconds or milliseconds: both are around.
+        val ends = s.number("expiresAt")?.toLong()?.let { if (it < 100_000_000_000L) it * 1000 else it }
+        return AddonStream(url, headers, minOf(ends?.minus(60_000) ?: Long.MAX_VALUE, now() + GOOD_FOR_MS)).also { streams[songId] = it }
+    }
+
+    private fun addon(key: String) = _installed.value.firstOrNull { it.key == key } ?: throw AddonException("The addon this came from was removed.")
+
+    /** The addon's address with [path] in place of "manifest.json". A key after the question mark stays. */
+    private fun address(addon: Addon, vararg path: String): HttpUrl.Builder {
+        val m = addon.manifest.toHttpUrlOrNull() ?: throw AddonException(ODD)
+        return m.newBuilder().removePathSegment(m.pathSize - 1).apply { path.forEach(::addPathSegment) }
+    }
+
+    private fun page(addon: Addon, answer: Any?): AddonPage {
+        val a = answer as? JsonObject ?: throw AddonException(ODD)
+        fun albums(field: String, kind: String) = a.list(field).mapNotNull { o ->
+            AddonAlbum(addon.key, kind, o.text("id") ?: return@mapNotNull null, o.text("title", "name") ?: return@mapNotNull null, o.text("artist", "creator"), o.text("year", "releaseDate")?.take(4)?.toIntOrNull(), o.picture())
+        }
+        return AddonPage(
+            a.list("tracks").mapNotNull { song(addon, it, "$PREFIX${addon.key}", it.text("album").orEmpty(), it.picture(), null) }.distinctBy { it.id }.take(MAX_FOUND),
+            (albums("albums", "album") + albums("playlists", "playlist")).distinctBy { it.kind to it.id }.take(MAX_FOUND),
+        )
+    }
+
+    private fun song(addon: Addon, t: JsonObject, albumId: String, album: String, cover: String?, track: Int?): Song? {
+        val id = t.text("id") ?: return null
+        return Song(
+            "$PREFIX${addon.key}:${pack(id)}", t.text("title", "name") ?: return null, t.text("artist"), albumId, t.text("album") ?: album, null, track,
+            t.text("format")?.uppercase().orEmpty(), 0, ((t.number("duration") ?: 0.0) * 1000).toLong().coerceIn(0, 86_400_000), t.picture() ?: cover, web(t.text("streamURL", "streamUrl")),
+        )
+    }
+
+    private suspend fun ask(url: HttpUrl) = runInterruptible(Dispatchers.IO) { askNow(url) }
+
+    /** Errors never include the address: it can hold the addon's key. */
+    private fun askNow(url: HttpUrl): Any? {
+        val text = try {
+            http.newCall(Request.Builder().url(url).header("Accept", "application/json").build()).execute().use { a ->
+                if (a.code == 404) throw AddonException("The addon at ${url.host} doesn't have this.")
+                if (a.code == 429) throw AddonException("The addon at ${url.host} is getting too many requests. Try again in a minute.")
+                if (!a.isSuccessful) throw AddonException("The addon at ${url.host} isn't working right now (error ${a.code}).")
+                val source = a.body.source()
+                if (source.request(MAX_ANSWER + 1)) throw AddonException(ODD)
+                source.readUtf8()
+            }
+        } catch (e: AddonException) { throw e } catch (e: IOException) { throw AddonException("Can't reach the addon at ${url.host}.") }
+        return runCatching { json.parseToJsonElement(text) }.getOrNull()
+    }
+
+    companion object {
+        const val PREFIX = "addon:"
+        private const val PLUGIN = "That's a plugin that runs its own code. Only web addons work here for now."
+        private const val ODD = "The addon sent an answer this app doesn't understand."
+        private const val GOOD_FOR_MS = 30 * 60_000L
+        private const val MAX_ANSWER = 4L * 1024 * 1024
+        private const val MAX_SONGS = 1_000
+        private const val MAX_FOUND = 100
+        private val VIDEO = setOf("movie", "series", "channel", "tv")
+
+        /** An addon's ids can hold any character; a song's id here can't. */
+        private fun pack(id: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(id.toByteArray())
+        private fun unpack(id: String) = String(Base64.getUrlDecoder().decode(id))
+        private fun hash(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+        /** Only web addresses: an addon has no business pointing at files on the phone. */
+        private fun web(url: String?) = url?.takeIf { it.toHttpUrlOrNull() != null }
+
+        private fun JsonObject.text(vararg names: String) = names.firstNotNullOfOrNull { (this[it] as? JsonPrimitive)?.contentOrNull?.trim()?.ifEmpty { null } }
+        private fun JsonObject.number(name: String) = (this[name] as? JsonPrimitive)?.let { it.doubleOrNull ?: it.contentOrNull?.toDoubleOrNull() }
+        private fun JsonObject.list(name: String) = (this[name] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+        private fun JsonObject.names(name: String) = (this[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull ?: (it as? JsonObject)?.text("name") }.orEmpty()
+        private fun JsonObject.picture() = web(text("artworkURL", "artworkUrl", "image", "cover", "albumCover", "coverUrl"))
+    }
+}

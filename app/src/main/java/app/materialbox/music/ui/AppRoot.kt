@@ -52,6 +52,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import app.materialbox.music.data.AddonAlbum
 import app.materialbox.music.data.MusicParser
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -65,6 +66,7 @@ import kotlinx.serialization.Serializable
 @Serializable internal data object SearchRoute
 @Serializable internal data class AlbumRoute(val id: String)
 @Serializable internal data class ArtistRoute(val name: String)
+@Serializable internal data class AddonAlbumRoute(val addon: String, val kind: String, val id: String, val title: String, val artist: String? = null, val year: Int = 0, val cover: String? = null)
 
 private val tabs = listOf(
     HomeRoute to NavBarItem("Home", Icons.Outlined.Home, Icons.Rounded.Home),
@@ -109,7 +111,8 @@ private fun Player() {
     val sheet = rememberPlayerSheet()
     val now by container.player.now.collectAsStateWithLifecycle()
     val library by container.library.state.collectAsStateWithLifecycle()
-    val song = now.songId?.let(library.songs::get)
+    val added by container.addons.songs.collectAsStateWithLifecycle()
+    val song = now.songId?.let { library.songs[it] ?: added[it] }
     LaunchedEffect(now.songId, library.loaded) { if (now.songId == null) sheet.close() }
 
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -123,8 +126,9 @@ private fun Player() {
             play = { songs, start, shuffled ->
                 val chosen = songs.getOrNull(start)
                 val list = container.playable(songs)
+                container.addons.remember(list)
                 container.player.play(list.map { it.id }, list.indexOf(chosen).coerceAtLeast(0), shuffled)
-                songs.map { it.albumId }.distinct().singleOrNull()?.takeIf { it != MusicParser.LOOSE }?.let { id -> container.scope.launch { container.settings.playedAlbum(id) } }
+                songs.map { it.albumId }.distinct().singleOrNull()?.takeIf { it != MusicParser.LOOSE && !songs.first().fromAddon }?.let { id -> container.scope.launch { container.settings.playedAlbum(id) } }
             },
             add = { adding = true },
         )
@@ -144,8 +148,9 @@ private fun Player() {
             composable<HomeRoute> { HomeScreen(padding, actions) }
             composable<LibraryRoute> { LibraryScreen(padding, actions) }
             composable<SettingsRoute> { SettingsScreen(padding) }
-            composable<SearchRoute> { SearchScreen(padding, actions) }
+            composable<SearchRoute> { SearchScreen(padding, actions) { a -> nav.navigate(AddonAlbumRoute(a.addon, a.kind, a.id, a.title, a.artist, a.year ?: 0, a.coverUrl)) { launchSingleTop = true } } }
             composable<AlbumRoute> { AlbumScreen(it.toRoute<AlbumRoute>().id, padding, actions) { nav.popBackStack() } }
+            composable<AddonAlbumRoute> { val r = it.toRoute<AddonAlbumRoute>(); AddonAlbumScreen(AddonAlbum(r.addon, r.kind, r.id, r.title, r.artist, r.year.takeIf { y -> y > 0 }, r.cover), padding, actions) { nav.popBackStack() } }
             composable<ArtistRoute> { ArtistScreen(it.toRoute<ArtistRoute>().name, padding, actions) { nav.popBackStack() } }
         }
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
@@ -178,4 +183,4 @@ private fun AskToNotify() {
     }
 }
 
-private fun androidx.navigation.NavDestination.isPage() = hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class)
+private fun androidx.navigation.NavDestination.isPage() = hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)

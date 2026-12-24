@@ -218,7 +218,7 @@ private fun Controls(now: NowPlaying, song: Song, sheet: PlayerSheet, actions: A
         Text(song.title, Modifier.basicMarquee(), style = MaterialTheme.typography.headlineMedium, maxLines = 1)
         val artist = song.artist
         if (error != null) Text(error!!, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error, maxLines = 2)
-        else if (artist != null) Text(artist, Modifier.clip(MaterialTheme.shapes.small).clickable { sheet.close(); actions.artist(container.library.state.value.album(song.albumId)?.artist ?: artist) }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        else if (artist != null) Text(artist, Modifier.clip(MaterialTheme.shapes.small).clickable(!song.fromAddon) { sheet.close(); actions.artist(container.library.state.value.album(song.albumId)?.artist ?: artist) }, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Slider(
             dragged ?: if (length > 0) (at.toFloat() / length).coerceIn(0f, 1f) else 0f, { dragged = it },
             Modifier.padding(top = 8.dp).semantics { contentDescription = "Position"; stateDescription = time(at) }, enabled = length > 0,
@@ -255,16 +255,17 @@ private fun QueueSheet(now: NowPlaying, onDismiss: () -> Unit) {
     val list = rememberLazyListState((now.index - 1).coerceAtLeast(0))
     GlassSheet(onDismiss) {
         Text("Queue", Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+        val added by container.addons.songs.collectAsStateWithLifecycle()
         LazyColumn(Modifier.fillMaxWidth(), list) {
             itemsIndexed(now.queue) { i, id ->
-                val song = state.songs[id]
+                val song = state.songs[id] ?: added[id]
                 Row(
                     Modifier.fillMaxWidth().clickable { container.player.skipTo(i) }.padding(start = 24.dp, end = 12.dp).height(64.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Cover(state.album(song?.albumId), Modifier.size(44.dp), MaterialTheme.shapes.small, song)
                     Column(Modifier.weight(1f)) {
-                        Text(song?.title ?: "No longer in your TorBox", style = MaterialTheme.typography.bodyLarge, color = if (i == now.index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(song?.title ?: "No longer available", style = MaterialTheme.typography.bodyLarge, color = if (i == now.index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         song?.artist?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                     if (i != now.index) IconButton({ container.player.remove(i) }) { Icon(Icons.Rounded.Close, "Remove from queue", tint = MaterialTheme.colorScheme.onSurfaceVariant) }

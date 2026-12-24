@@ -22,6 +22,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.inspector.MetadataRetriever
 import app.materialbox.music.data.Addition
+import app.materialbox.music.data.Addons
 import app.materialbox.music.data.CoverSearch
 import app.materialbox.music.data.FileRef
 import app.materialbox.music.data.MusicLibrary
@@ -30,10 +31,12 @@ import app.materialbox.music.data.Settings
 import app.materialbox.music.data.Song
 import app.materialbox.music.data.TorBox
 import app.materialbox.music.data.TorBoxException
+import app.materialbox.music.player.AddonSource
 import app.materialbox.music.player.Links
 import app.materialbox.music.player.Offline
 import app.materialbox.music.player.PlayerConnection
 import app.materialbox.music.player.TorBoxSource
+import app.materialbox.music.player.addonUri
 import app.materialbox.music.player.readTags
 import app.materialbox.music.player.songUri
 import app.materialbox.music.update.Updates
@@ -79,8 +82,10 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
     /** Downloads use what was already streamed, but don't push other songs out of that cache. */
     val offline = Offline(app, database, File(app.filesDir, "offline"), DataSource.Factory { streaming().setCacheWriteDataSinkFactory(null).createDataSource() }, scope, settings.prefs.filterNotNull().map { it.wifiOnly })
 
-    /** Where songs play from: downloaded, played before, or TorBox. */
-    val audio: DataSource.Factory by lazy { offline.over(streaming()) }
+    val addons = Addons(http, File(app.filesDir, "addons"), scope)
+
+    /** Where songs play from: downloaded, played before, TorBox, or the addon they came from. */
+    val audio: DataSource.Factory by lazy { AddonSource.Factory(OkHttpDataSource.Factory(http), offline.over(streaming()), addons) }
 
     private val covers = CoverSearch(http, coverUrl)
     val library = MusicLibrary(File(app.filesDir, "library"), torbox, scope, ::tagsOf, ::fetch, ::shrink,
@@ -96,6 +101,7 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
     init {
         scope.launch {
             library.load()
+            addons.load()
             offline.load()
             if (connectPlayer) player.connect()
             if (settings.prefs.first { it != null }?.token != null) library.refresh()
@@ -118,12 +124,12 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
     }
 
     fun mediaItem(id: String): MediaItem? {
-        if (FileRef.parse(id) == null) return null
-        val song = library.state.value.songs[id]
+        val song = library.state.value.songs[id] ?: addons.songs.value[id]
+        if (FileRef.parse(id) == null && song?.fromAddon != true) return null
         val cover = song?.let { library.coverFile(MusicLibrary.coverKey(it)) }?.takeIf { it.exists() }
-        return MediaItem.Builder().setMediaId(id).setUri(songUri(id)).setMediaMetadata(
+        return MediaItem.Builder().setMediaId(id).setUri(if (song?.fromAddon == true) addonUri(id) else songUri(id)).setMediaMetadata(
             MediaMetadata.Builder().setTitle(song?.title).setArtist(song?.artist).setAlbumTitle(song?.album)
-                .setArtworkUri(cover?.toUri()).setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).setIsPlayable(true).setIsBrowsable(false).build(),
+                .setArtworkUri(cover?.toUri() ?: song?.coverUrl?.toUri()).setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).setIsPlayable(true).setIsBrowsable(false).build(),
         ).build()
     }
 

@@ -20,6 +20,7 @@ import androidx.media3.session.MediaSessionService
 import app.materialbox.music.MainActivity
 import app.materialbox.music.MusicApp
 import app.materialbox.music.R
+import app.materialbox.music.data.AddonException
 import app.materialbox.music.data.ReadTags
 import app.materialbox.music.data.TorBoxException
 import com.google.common.util.concurrent.Futures
@@ -91,8 +92,8 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            val torbox = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<TorBoxException>().firstOrNull()
-            container.playbackError.value = torbox?.message ?: when (error.errorCode) {
+            val said = generateSequence<Throwable>(error) { it.cause }.firstOrNull { it is TorBoxException || it is AddonException }
+            container.playbackError.value = said?.message ?: when (error.errorCode) {
                 in 2000..2999 -> "Couldn't load this song. Check your connection."
                 in 3000..4999 -> "This phone can't play this file."
                 else -> "This song stopped unexpectedly."

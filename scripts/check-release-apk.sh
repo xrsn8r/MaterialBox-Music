@@ -13,6 +13,11 @@ for route in HomeRoute LibraryRoute SettingsRoute SearchRoute; do
   if [ -n "$short" ] && grep -qE "[[:space:]]${short//./\\.} .*INSTANCE" <<< "$DEX" && grep -qE "[[:space:]]${short//./\\.} .*serializer\(\)" <<< "$DEX"; then echo "route kept: $route"
   else echo "::error::R8 removed parts of $route; the app would crash at launch"; status=1; fi
 done
+# Pages that take details have their serializer in a companion instead.
+for route in AlbumRoute ArtistRoute AddonAlbumRoute; do
+  if grep -qE "app\.materialbox\.music\.ui\.$route\\\$Companion .*serializer\(\)" <<< "$DEX"; then echo "route kept: $route"
+  else echo "::error::R8 removed parts of $route; the app would crash at launch"; status=1; fi
+done
 # Android creates these by the name in the manifest.
 for cls in MusicApp MainActivity player.PlaybackService player.OfflineService update.InstallResult; do
   if grep -qE "^C .*app\.materialbox\.music\.${cls//./\\.}$" <<< "$DEX"; then echo "class kept: $cls"

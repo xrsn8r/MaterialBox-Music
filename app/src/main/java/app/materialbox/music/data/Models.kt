@@ -31,6 +31,7 @@ data class FileRef(val type: String, val download: Long, val file: Long) {
     }
 }
 
+@Serializable
 data class Song(
     val id: String,
     val title: String,
@@ -42,7 +43,12 @@ data class Song(
     val format: String,
     val size: Long,
     val durationMs: Long = 0,
-)
+    /** Only for songs from addons, whose covers and sometimes files have a plain web address. */
+    val coverUrl: String? = null,
+    val streamUrl: String? = null,
+) {
+    val fromAddon get() = id.startsWith(Addons.PREFIX)
+}
 
 data class Album(
     val id: String,
@@ -53,7 +59,10 @@ data class Album(
     /** The picture that came with the album, as a TorBox file. */
     val coverFile: String? = null,
     val addedAt: String = "",
-)
+    val coverUrl: String? = null,
+) {
+    val fromAddon get() = id.startsWith(Addons.PREFIX)
+}
 
 /** What a song's own tags say. They win over anything guessed from file names. */
 @Serializable
