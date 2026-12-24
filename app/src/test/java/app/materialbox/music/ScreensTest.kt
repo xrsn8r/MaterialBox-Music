@@ -238,6 +238,9 @@ class ScreensTest {
         compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("${torbox.url}/shelf/manifest.json")
         compose.onNodeWithText("Add addon").performScrollTo().performClick()
         until { compose.waitForIdle(); compose.onAllNodesWithText("Open Shelf").fetchSemanticsNodes().isNotEmpty() }; settle(); shot("addon-settings")
+        compose.onNodeWithContentDescription("More for Open Shelf").performScrollTo().performClick(); compose.waitForIdle(); compose.onNodeWithText("Copy link").performClick(); compose.waitForIdle()
+        val clip = RuntimeEnvironment.getApplication().getSystemService(android.content.ClipboardManager::class.java).primaryClip!!
+        assertEquals("${torbox.url}/shelf/manifest.json", clip.getItemAt(0).text.toString()); assertTrue(clip.description.extras.getBoolean("android.content.extra.IS_SENSITIVE"))
         compose.onNodeWithContentDescription("Search").performClick(); compose.waitForIdle()
         compose.onNode(hasSetTextAction()).performTextInput("boats"); compose.waitForIdle()
         until { compose.mainClock.advanceTimeBy(100); compose.waitForIdle(); compose.onAllNodesWithText("Lanterns").fetchSemanticsNodes().isNotEmpty() }

@@ -1,9 +1,11 @@
 package app.materialbox.music.ui
 
-import androidx.compose.runtime.LaunchedEffect
-import app.materialbox.music.data.merged
-import app.materialbox.music.data.Song
-import app.materialbox.music.data.Owned
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.Build
+import android.os.PersistableBundle
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,9 +23,13 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -36,6 +42,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -57,7 +65,10 @@ import app.materialbox.music.data.AddonAlbum
 import app.materialbox.music.data.AddonPage
 import app.materialbox.music.data.Addons
 import app.materialbox.music.data.Album
+import app.materialbox.music.data.Owned
+import app.materialbox.music.data.Song
 import app.materialbox.music.data.attempt
+import app.materialbox.music.data.merged
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -119,9 +130,20 @@ internal fun AddonAlbumScreen(of: AddonAlbum, padding: PaddingValues, actions: A
     }
 }
 
+/** An addon's link can hold a private key, so Android is told not to show it in its "copied" preview. */
+private fun copyPrivately(context: Context, link: String) {
+    val clip = ClipData.newPlainText("Addon link", link)
+    // The name of ClipDescription.EXTRA_IS_SENSITIVE, which Android 12 doesn't have yet.
+    clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+    // Newer versions of Android say so themselves.
+    if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+}
+
 /** The box for an addon's link, and the ones that are already here. */
 @Composable
 fun AddonSettings() {
+    val context = LocalContext.current
     val container = LocalAppContainer.current
     val installed by container.addons.installed.collectAsStateWithLifecycle()
     var link by remember { mutableStateOf("") }
@@ -144,7 +166,14 @@ fun AddonSettings() {
                     Text(a.name, style = MaterialTheme.typography.bodyLarge, color = if (a.on) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(if (a.on) a.host else "Off", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                IconButton({ removing = a }) { Icon(Icons.Rounded.Delete, "Remove ${a.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Box {
+                    var menu by remember { mutableStateOf(false) }
+                    IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More for ${a.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.large) {
+                        DropdownMenuItem({ Text("Copy link") }, { menu = false; copyPrivately(context, a.manifest) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) })
+                        DropdownMenuItem({ Text("Remove") }, { menu = false; removing = a }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
+                    }
+                }
                 Switch(a.on, { on -> container.scope.launch { container.addons.turn(a.key, on) } }, Modifier.padding(start = 4.dp).semantics { contentDescription = "Use ${a.name}" })
             }
         }
