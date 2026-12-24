@@ -23,17 +23,22 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.filterToOne
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.dp
@@ -105,6 +110,8 @@ class ScreensTest {
     /** The first use of pictures has to be on the main thread, or Robolectric's graphics abort the process. */
     @Before fun warmUp() {
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocateDirect(4))
+        // There's no service here to play with.
+        shadowOf(RuntimeEnvironment.getApplication()).declareComponentUnbindable(android.content.ComponentName(RuntimeEnvironment.getApplication(), app.materialbox.music.player.PlaybackService::class.java))
         plainCover = ByteArrayOutputStream().also { Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF336699.toInt()) }.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
     }
     @After fun stop() = torbox.close()
@@ -230,32 +237,38 @@ class ScreensTest {
         compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle()
         compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("${torbox.url}/shelf/manifest.json")
         compose.onNodeWithText("Add addon").performScrollTo().performClick()
-        shows("Home opens with"); settle(); shot("addon-settings")
+        until { compose.waitForIdle(); compose.onAllNodesWithText("Open Shelf").fetchSemanticsNodes().isNotEmpty() }; settle(); shot("addon-settings")
         compose.onNodeWithContentDescription("Search").performClick(); compose.waitForIdle()
-        assertTrue("Nothing is asked before you pick it", torbox.asked.none { "/shelf/catalog" in it || "/shelf/search" in it })
-        compose.onNodeWithText("Open Shelf").performClick(); shows("Lanterns"); settle(); shot("addon-search")
+        compose.onNode(hasSetTextAction()).performTextInput("boats"); compose.waitForIdle()
+        until { compose.mainClock.advanceTimeBy(100); compose.waitForIdle(); compose.onAllNodesWithText("Lanterns").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Albums from your addons").assertIsDisplayed(); compose.onNodeWithText("Paper Boats").assertIsDisplayed(); settle(); shot("addon-search")
         compose.onNodeWithText("Lanterns").performClick(); shows("2020  ·  9 songs"); compose.mainClock.advanceTimeBy(1_500); settle(); shot("addon-album")
-        assertTrue(compose.onAllNodes(hasContentDescription("Download album")).fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithContentDescription("Download album", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Play").performClick()
         until { container.addons.songs.value.size == 9 }
+        container.offline.pretend(container.addons.songs.value.keys.associateWith { app.materialbox.music.player.Saved(true) }); settle()
+        assertTrue(compose.onAllNodesWithContentDescription("Downloaded", useUnmergedTree = true).fetchSemanticsNodes().size > 3)
+        compose.onNodeWithContentDescription("Back").performClick(); compose.mainClock.advanceTimeBy(1_500); settle()
+        compose.onNode(hasContentDescription("Library") or hasText("Library")).performClick(); settle()
+        compose.onNodeWithText("Downloaded").performClick(); shows("9 songs"); shows("Wren Hollow"); settle(); shot("downloaded-addon")
+        val asked = torbox.asked.size
+        compose.onNodeWithText("Lanterns").performClick(); compose.mainClock.advanceTimeBy(1_500); shows("Transfer")
+        assertEquals("The addon isn't needed for this", asked, torbox.asked.size)
     }
 
-    @Test fun choosingWhatHomeOpensWith() {
+    @Test fun discoveringOnHome() {
         show { AppRoot(signedIn = true) }
         signIn()
         var ready = false
         container.scope.launch { container.addons.install("${torbox.url}/shelf/manifest.json"); container.addons.install("${torbox.url}/other/manifest.json"); ready = true }
-        until { ready }; settle()
-        // Offered on Home, but not asked until it's picked. The one without a page of its own isn't offered.
-        shows("Open Shelf"); assertTrue(torbox.asked.none { "/shelf/catalog" in it }); assertTrue(compose.onAllNodesWithText("Second Shelf").fetchSemanticsNodes().isEmpty())
-        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle()
-        compose.onAllNodesWithText("Open Shelf").let { it[it.fetchSemanticsNodes().size - 1] }.performScrollTo().performClick(); until { container.settings.prefs.value?.home != null }; settle(); shot("addon-manage")
-        compose.onNode(hasContentDescription("Home") or hasText("Home")).performClick(); shows("Lanterns"); compose.mainClock.advanceTimeBy(1_500); settle(); shot("addon-home")
-        compose.onNodeWithText("Your library").performClick(); shows("Shuffle everything"); settle(); shot("home-chips")
-        val key = container.settings.prefs.value!!.home!!
-        container.scope.launch { container.addons.turn(key, false) }
-        until { container.addons.installed.value.any { !it.on } }; settle()
-        assertTrue("Off: gone from Home", compose.onAllNodesWithText("Open Shelf").fetchSemanticsNodes().isEmpty()); shows("Shuffle everything")
+        until { compose.waitForIdle(); ready && container.discovery.found.value.at > 0 }; settle()
+        compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText("Shuffle everything"))).performScrollToNode(hasText("Discover")); settle(); shot("discover")
+        compose.onNodeWithText("Lanterns").assertIsDisplayed(); compose.onNodeWithText("Far Field").assertIsDisplayed()
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); shot("addon-manage")
+        container.addons.installed.value.forEach { a -> container.scope.launch { container.addons.turn(a.key, false) } }
+        until { container.addons.installed.value.none { it.on } }
+        compose.onNode(hasContentDescription("Home") or hasText("Home")).performClick(); settle()
+        assertTrue("Off: gone from Home", compose.onAllNodesWithText("Discover").fetchSemanticsNodes().isEmpty()); shows("Shuffle everything")
     }
 
     @Test fun searching() {
@@ -266,6 +279,28 @@ class ScreensTest {
         compose.waitForIdle()
         shows("Paper Boats")
         settle(); shot("search")
+    }
+
+    @Test fun albumsOpenFromTheirCoverAndCloseIntoIt() {
+        lateinit var back: androidx.activity.OnBackPressedDispatcher
+        show { back = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current!!.onBackPressedDispatcher; AppRoot(signedIn = true) }
+        signIn()
+        compose.onNode(hasContentDescription("Library") or hasText("Library")).performClick(); settle()
+        compose.mainClock.autoAdvance = false
+        fun wait(ms: Long) { compose.mainClock.advanceTimeBy(ms); shadowOf(Looper.getMainLooper()).idle() }
+        fun event(p: Float) = androidx.activity.BackEventCompat(0f, 1_000f, p, androidx.activity.BackEventCompat.EDGE_LEFT)
+        compose.onNodeWithText("Paper Boats").performClick(); wait(32); wait(150); shot("fold-open"); wait(1_000)
+        repeat(10) { Thread.sleep(40); wait(50) }
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+        // A swipe that's let go of comes back.
+        back.dispatchOnBackStarted(event(0f)); wait(32)
+        for (p in listOf(0.2f, 0.4f, 0.6f)) { back.dispatchOnBackProgressed(event(p)); wait(64); shot("fold-swipe-${(p * 10).toInt()}") }
+        back.dispatchOnBackCancelled(); wait(1_000)
+        compose.onNodeWithContentDescription("Back").assertIsDisplayed()
+        back.dispatchOnBackStarted(event(0f)); wait(32); back.dispatchOnBackProgressed(event(0.5f)); wait(32)
+        back.onBackPressed(); wait(32); wait(96); shot("fold-late"); wait(1_000)
+        assertTrue(compose.onAllNodesWithContentDescription("Back").fetchSemanticsNodes().isEmpty())
+        compose.onNodeWithText("7 albums").assertIsDisplayed()
     }
 
     @Test fun starringSongs() {
@@ -311,6 +346,13 @@ class ScreensTest {
         look(name)
         compose.onNodeWithContentDescription("Pause").assertIsDisplayed(); compose.onNodeWithText("Rain on the Depot").assertIsDisplayed()
 
+        if (!name.endsWith("wide")) {
+            val audio = RuntimeEnvironment.getApplication().getSystemService(android.media.AudioManager::class.java)
+            compose.onNodeWithContentDescription("Volume").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(1f) }
+            assertEquals(audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC), audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
+            compose.onNodeWithContentDescription("Volume").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(0.4f) }
+            assertEquals(6, audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC))
+        }
         compose.onNodeWithText("Lyrics").performClick()
         until { compose.mainClock.advanceTimeBy(100); compose.onAllNodesWithText("And the rain came down on the depot").fetchSemanticsNodes().isNotEmpty() }
         look("$name-lyrics")

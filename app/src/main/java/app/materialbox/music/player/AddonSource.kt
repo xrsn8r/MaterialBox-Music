@@ -13,6 +13,9 @@ import app.materialbox.music.data.Addons
 /** An addon song's lasting address, "addon://KEY/ID". */
 fun addonUri(id: String): Uri = "addon://${id.removePrefix(Addons.PREFIX).replace(':', '/')}".toUri()
 
+/** The address a song is played from and kept under, wherever it comes from. */
+fun lastingUri(id: String): Uri = if (id.startsWith(Addons.PREFIX)) addonUri(id) else songUri(id)
+
 /** Sends each address where it belongs: songs from addons straight to the web, the rest to [others]. */
 @OptIn(UnstableApi::class)
 class AddonSource(private val upstream: DataSource, private val others: DataSource, private val addons: Addons) : DataSource {

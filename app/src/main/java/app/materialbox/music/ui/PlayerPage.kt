@@ -1,5 +1,10 @@
 package app.materialbox.music.ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
@@ -39,6 +44,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -74,6 +81,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -97,6 +105,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -109,12 +118,14 @@ import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.util.lerp
 import androidx.core.view.WindowCompat
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import app.materialbox.music.data.Album
 import app.materialbox.music.data.Song
 import app.materialbox.music.player.NowPlaying
 import kotlinx.coroutines.CancellationException
+import kotlin.math.roundToInt
 
 /** What fills the player page above the controls. Those with an icon are parts of the pill at the bottom. */
 enum class PlayerView(val label: String, val icon: ImageVector?) {
@@ -160,9 +171,9 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                             Grabber(sheet)
                             title(Modifier, true)
                             Spacer(Modifier.weight(1f))
-                            Controls(now, song, view) { view = it }
+                            Controls(now, song, view, volume = this@BoxWithConstraints.maxHeight >= 480.dp) { view = it }
                         }
-                    } else Column(frame.padding(bottom = 8.dp)) {
+                    } else Column(frame.padding(bottom = 32.dp)) {
                         Grabber(sheet)
                         Stage(now, song, album, view, { view = PlayerView.COVER }, title, body, Modifier.weight(1f).fillMaxWidth())
                         Controls(now, song, view, Modifier.padding(horizontal = 28.dp)) { view = it }
@@ -212,8 +223,8 @@ private fun shade(art: ImageBitmap): Float {
 internal fun shadeFor(bright: Float) = (1f - 0.34f / bright.coerceAtLeast(0.01f)).coerceIn(0.25f, 0.75f)
 
 @Composable
-private fun Grabber(sheet: PlayerSheet) = Box(Modifier.fillMaxWidth().height(40.dp), contentAlignment = Alignment.Center) {
-    Box(Modifier.size(width = 96.dp, height = 40.dp).clip(CircleShape).clickable(onClickLabel = "Close") { sheet.close() }.semantics { contentDescription = "Close player" }, contentAlignment = Alignment.Center) {
+private fun Grabber(sheet: PlayerSheet) = Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(width = 96.dp, height = 28.dp).clip(CircleShape).clickable(onClickLabel = "Close") { sheet.close() }.semantics { contentDescription = "Close player" }, contentAlignment = Alignment.Center) {
         Box(Modifier.size(width = 40.dp, height = 5.dp).background(Color.White.copy(alpha = 0.4f), CircleShape))
     }
 }
@@ -230,7 +241,8 @@ private fun Stage(
     val side = 28.dp
     val big = min(min(maxWidth - side * 2, maxHeight - TitleHeight - 24.dp), 520.dp).coerceAtLeast(SmallCover)
     val left = (maxWidth - big) / 2
-    val top = (maxHeight - TitleHeight - big) / 2
+    // A little above the middle, closer to the edge than to the title.
+    val top = (maxHeight - TitleHeight - big) * 0.42f
     val apart by remember { derivedStateOf { aside > 0.5f } }
     if (apart) body(Modifier.padding(top = SmallCover + 12.dp).fillMaxSize().graphicsLayer { alpha = (aside * 2 - 1).coerceIn(0f, 1f) })
     if (apart) title(Modifier.padding(start = side + SmallCover + 14.dp, end = side).height(SmallCover).graphicsLayer { alpha = (aside * 2 - 1).coerceIn(0f, 1f) }, false)
@@ -287,8 +299,9 @@ private fun Round(icon: ImageVector, label: String, modifier: Modifier = Modifie
 
 @Composable
 private fun More(now: NowPlaying, song: Song, toArtist: (() -> Unit)?, toAlbum: (() -> Unit)?) {
-    val player = LocalAppContainer.current.player
-    val offline = LocalAppContainer.current.offline
+    val container = LocalAppContainer.current
+    val player = container.player
+    val offline = container.offline
     val saved = offline.songs.collectAsStateWithLifecycle().value[song.id]
     var open by remember { mutableStateOf(false) }
     Box {
@@ -298,11 +311,10 @@ private fun More(now: NowPlaying, song: Song, toArtist: (() -> Unit)?, toAlbum: 
             DropdownMenuItem({ Text("Shuffle") }, { player.toggleShuffle() }, Modifier.semantics { stateDescription = if (now.shuffle) "On" else "Off" }, leadingIcon = { Icon(Icons.Rounded.Shuffle, null) }, trailingIcon = { if (now.shuffle) Icon(Icons.Rounded.Check, null) })
             val repeat = when (now.repeat) { Player.REPEAT_MODE_ONE -> "Repeat this song"; Player.REPEAT_MODE_ALL -> "Repeat the queue"; else -> "Repeat" }
             DropdownMenuItem({ Text(repeat) }, { player.cycleRepeat() }, leadingIcon = { Icon(if (now.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, null) }, trailingIcon = { if (now.repeat != Player.REPEAT_MODE_OFF) Icon(Icons.Rounded.Check, null) })
-            if (toAlbum != null || toArtist != null || !song.fromAddon) HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
             if (toAlbum != null) DropdownMenuItem({ Text("Go to album") }, { open = false; toAlbum() }, leadingIcon = { Icon(Icons.Rounded.Album, null) })
             if (toArtist != null) DropdownMenuItem({ Text("Go to artist") }, { open = false; toArtist() }, leadingIcon = { Icon(Icons.Rounded.Person, null) })
-            if (song.fromAddon) Unit
-            else if (saved == null || saved.failed) DropdownMenuItem({ Text("Download") }, { open = false; offline.download(listOf(song.id)) }, leadingIcon = { Icon(Icons.Rounded.Download, null) })
+            if (saved == null || saved.failed) DropdownMenuItem({ Text("Download") }, { open = false; container.download(listOf(song)) }, leadingIcon = { Icon(Icons.Rounded.Download, null) })
             else DropdownMenuItem({ Text(if (saved.done) "Remove download" else "Cancel download") }, { open = false; offline.remove(listOf(song.id)) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
         }
     }
@@ -327,7 +339,7 @@ private fun Modifier.fadedEdges() = graphicsLayer { compositingStrategy = Compos
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Controls(now: NowPlaying, song: Song, view: PlayerView, modifier: Modifier = Modifier, onView: (PlayerView) -> Unit) {
+private fun Controls(now: NowPlaying, song: Song, view: PlayerView, modifier: Modifier = Modifier, volume: Boolean = true, onView: (PlayerView) -> Unit) {
     val player = LocalAppContainer.current.player
     Column(modifier.fillMaxWidth()) {
         Position(now, song)
@@ -339,6 +351,7 @@ private fun Controls(now: NowPlaying, song: Song, view: PlayerView, modifier: Mo
             }
             IconButton({ player.next() }, Modifier.size(72.dp)) { Icon(Icons.Rounded.FastForward, "Next", Modifier.size(46.dp)) }
         }
+        if (volume) Volume(Modifier.padding(bottom = 20.dp))
         fun turn(to: PlayerView) = onView(if (view == to) PlayerView.COVER else to)
         Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             val parts = PlayerView.entries.filter { it.icon != null }
@@ -350,21 +363,14 @@ private fun Controls(now: NowPlaying, song: Song, view: PlayerView, modifier: Mo
 /** A thin line that grows under the finger. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Position(now: NowPlaying, song: Song) {
-    val player = LocalAppContainer.current.player
-    val at = rememberPosition(now)
-    val length = now.durationMs.takeIf { it > 0 } ?: song.durationMs
-    var dragged by remember(song.id) { mutableStateOf<Float?>(null) }
-    val touch = remember { MutableInteractionSource() }
-    val held = dragged != null || touch.collectIsDraggedAsState().value
+private fun Line(value: Float, label: String, state: String, modifier: Modifier = Modifier, enabled: Boolean = true, touch: MutableInteractionSource = remember { MutableInteractionSource() }, onDone: () -> Unit = {}, onChange: (Float) -> Unit) {
+    val held by touch.collectIsDraggedAsState()
     val thick by animateDpAsState(if (held) 14.dp else 7.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "thick")
-    val shown = dragged?.let { (it * length).toLong() } ?: at.coerceAtMost(length.takeIf { it > 0 } ?: Long.MAX_VALUE)
     val slider = remember { SliderState() }
-    slider.value = dragged ?: if (length > 0) (at.toFloat() / length).coerceIn(0f, 1f) else 0f
+    slider.value = value
     Slider(
-        slider, { dragged = it },
-        Modifier.height(32.dp).semantics { contentDescription = "Position"; stateDescription = time(shown) }, enabled = length > 0,
-        onValueChangeFinished = { dragged?.let { player.seekTo((it * length).toLong()) }; dragged = null }, interactionSource = touch,
+        slider, onChange, modifier.height(32.dp).semantics { contentDescription = label; stateDescription = state }, enabled,
+        onValueChangeFinished = onDone, interactionSource = touch,
         thumb = { Spacer(Modifier.height(32.dp)) },
         track = { s ->
             Box(Modifier.fillMaxWidth().height(thick.coerceAtLeast(1.dp)).clip(CircleShape).background(Color.White.copy(alpha = 0.25f))) {
@@ -372,6 +378,20 @@ private fun Position(now: NowPlaying, song: Song) {
             }
         },
     )
+}
+
+@Composable
+private fun Position(now: NowPlaying, song: Song) {
+    val player = LocalAppContainer.current.player
+    val at = rememberPosition(now)
+    val length = now.durationMs.takeIf { it > 0 } ?: song.durationMs
+    var dragged by remember(song.id) { mutableStateOf<Float?>(null) }
+    val held = dragged != null
+    val shown = dragged?.let { (it * length).toLong() } ?: at.coerceAtMost(length.takeIf { it > 0 } ?: Long.MAX_VALUE)
+    Line(
+        dragged ?: if (length > 0) (at.toFloat() / length).coerceIn(0f, 1f) else 0f, "Position", time(shown), enabled = length > 0,
+        onDone = { dragged?.let { player.seekTo((it * length).toLong()) }; dragged = null },
+    ) { dragged = it }
     Row(Modifier.fillMaxWidth()) {
         Text(time(shown), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = if (held) Color.White else Soft)
         if (length > 0) Text("-" + time(length - shown), style = MaterialTheme.typography.labelMedium, color = if (held) Color.White else Soft)
@@ -394,6 +414,34 @@ private fun PillPart(icon: ImageVector, label: String, on: Boolean, first: Boole
     ) {
         Icon(icon, null, Modifier.size(20.dp), tint = ink)
         Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1)
+    }
+}
+
+/** The phone's own media volume, so the buttons on its side move this too. */
+@Composable
+private fun Volume(modifier: Modifier) {
+    val context = LocalContext.current.applicationContext
+    val audio = remember { context.getSystemService(AudioManager::class.java) }
+    if (audio.isVolumeFixed) return
+    val max = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+    fun real() = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+    var shown by remember { mutableFloatStateOf(real().toFloat() / max) }
+    DisposableEffect(Unit) {
+        val receiver = object : BroadcastReceiver() {
+            // The phone only has so many steps. Between two of them the line stays where the finger left it.
+            override fun onReceive(c: Context?, i: Intent?) { if ((shown * max).roundToInt() != real()) shown = real().toFloat() / max }
+        }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(Icons.AutoMirrored.Rounded.VolumeDown, null, Modifier.size(20.dp), tint = Soft)
+        Line(shown, "Volume", "${(shown * 100).roundToInt()}%", Modifier.weight(1f)) {
+            shown = it
+            val step = (it * max).roundToInt()
+            if (step != real()) runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0) }
+        }
+        Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(20.dp), tint = Soft)
     }
 }
 

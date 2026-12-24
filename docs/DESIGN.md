@@ -12,7 +12,7 @@
 
 **Downloads** (`Offline.kt`) use media3's download manager and a cache of their own that's never cleaned up by itself. The player looks there first, then in the cache of played songs, then at TorBox. Downloaded songs stay in the library even when TorBox no longer has them.
 
-**Addons** (`Addons.kt`, `AddonSource`) answer `/search?q=`, `/album/ID` and `/stream/ID` with JSON. Their songs have ids starting with `addon:` and addresses like `addon://key/id`, and skip both caches. An addon is asked only when it's picked on the Search page or on Home, and never while it's off. Home opens with the source chosen in Settings; its chips only switch for now. What an addon offers on Home is kept in memory for half an hour. Its link can hold a private key, so messages and settings show only the host. Plugins that run their own code aren't supported.
+**Addons** (`Addons.kt`, `AddonSource`) answer `/search?q=`, `/album/ID` and `/stream/ID` with JSON. Their songs have ids starting with `addon:` and addresses like `addon://key/id`, and skip the streaming cache. Downloads keep them under that same address, so a downloaded song plays without its addon; its name and cover address are kept with it. All addons that are on act as one: Search asks each of them once typing pauses, and `merged` lets them take turns and drops repeats and what's already in the library. `Discovery` fills Home twice a day at most, or when it's pulled down: what the addons offer by themselves, more from artists you play, and artists Deezer lists as similar. It asks each addon one thing at a time and stops after two failures. An addon that's off is never asked. Its link can hold a private key, so messages and settings show only the host. Plugins that run their own code aren't supported.
 
 **The player** (`ui/PlayerPage.kt`) is dark in light mode too, with the cover blurred behind it. That blur is a tiny picture stretched large, drawn once per song, and `shadeFor` darkens bright covers more so white text stays readable. Lyrics and the queue take the cover's place on the same page. Landscape has the controls beside them.
 
@@ -21,3 +21,5 @@
 **Lyrics** (`Lyrics.kt`) are looked up on LRCLIB when they're opened, and kept on the phone. An answer counts only when artist and title match. Timed lines are used only from a recording within three seconds of the same length; otherwise just the words are shown. "No lyrics" is remembered for a week, trouble with the connection isn't.
 
 **The TorBox token** goes into link requests as part of the address, because the API wants it there. So network errors are never passed on as they are, and `TorBoxSource` reports only the lasting address.
+
+**Opening an album** (`CoverTransition.kt`): the page grows out of the cover that was tapped and folds back into it. It's one scaled and clipped layer, so nothing is laid out again on the way, and a back swipe drives the same animation. Pages that weren't opened from a cover slide instead.

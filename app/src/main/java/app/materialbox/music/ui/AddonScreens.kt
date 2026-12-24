@@ -1,11 +1,13 @@
 package app.materialbox.music.ui
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.runtime.LaunchedEffect
+import app.materialbox.music.data.merged
+import app.materialbox.music.data.Song
+import app.materialbox.music.data.Owned
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,8 +18,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -26,7 +26,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -37,7 +36,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -66,57 +64,40 @@ import kotlinx.coroutines.launch
 /** Null while it's still being asked. */
 internal typealias Answer<T> = Result<T>?
 
-/** What [addon] has for [query], asked for once typing pauses. */
+/** What all the addons together have for a search. */
+class Everywhere(val page: AddonPage, val asking: Boolean, val problems: List<String>)
+
+/** Asks every addon that's on once typing pauses, and shows each answer as it comes. */
 @Composable
-internal fun rememberAddonPage(addon: Addon?, query: String, again: Int = 0): State<Answer<AddonPage>> {
+internal fun rememberEverywhere(on: List<Addon>, query: String, owned: Owned): Everywhere? {
     val addons = LocalAppContainer.current.addons
     val words = query.trim()
-    fun ready(): Answer<AddonPage> = addon?.takeIf { words.isEmpty() }?.let(addons::browsed)?.let { Result.success(it) }
-    return produceState(ready(), addon, words, again) {
-        value = ready()
-        if (addon == null || value != null) return@produceState
-        if (words.isNotEmpty()) delay(500)
-        value = attempt { if (words.isEmpty()) addons.browse(addon) else addons.search(addon, words) }
+    if (on.isEmpty() || words.length < 2) return null
+    var answers by remember(on, words) { mutableStateOf<Map<String, Result<AddonPage>>>(emptyMap()) }
+    LaunchedEffect(on, words) {
+        delay(500)
+        on.forEach { a -> launch { val r = attempt { addons.search(a, words) }; answers = answers + (a.key to r) } }
     }
-}
-
-/** Switches between your own library and the addons that are on. */
-@Composable
-internal fun SourceChips(addons: List<Addon>, picked: Addon?, modifier: Modifier = Modifier, onPick: (Addon?) -> Unit) {
-    if (addons.isNotEmpty()) Row(modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(picked == null, { onPick(null) }, { Text("Your library") }, shape = CircleShape)
-        addons.forEach { a -> FilterChip(a == picked, { onPick(a) }, { Text(a.name) }, shape = CircleShape) }
-    }
+    return remember(answers, owned) { Everywhere(on.mapNotNull { answers[it.key]?.getOrNull() }.merged(owned), answers.size < on.size, on.mapNotNull { answers[it.key]?.exceptionOrNull()?.message }) }
 }
 
 @Composable
-internal fun AddonAlbums(albums: List<AddonAlbum>, onOpen: (AddonAlbum) -> Unit) {
-    RowTitle("Albums")
+internal fun AddonAlbums(title: String, albums: List<AddonAlbum>, onOpen: (AddonAlbum) -> Unit) {
+    RowTitle(title)
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(albums, key = { "${it.kind}:${it.id}" }) { a -> AlbumCard(a.shown(), { onOpen(a) }, Modifier.width(152.dp)) }
+        items(albums, key = { "${it.addon}:${it.kind}:${it.id}" }) { a -> AlbumCard(a.shown(), { onOpen(a) }, Modifier.width(152.dp)) }
     }
 }
 
-/** [onOpen] is null when the albums are already shown above. */
-internal fun LazyListScope.addonResults(addon: Addon, query: String, answer: Answer<AddonPage>, actions: Actions, onOpen: ((AddonAlbum) -> Unit)?) {
-    val page = answer?.getOrNull()
-    when {
-        answer == null -> item("asking") { if (query.isNotBlank() || addon.browsable) Busy() }
-        page == null -> item("problem") { Message("That didn't work", answer.exceptionOrNull()?.message ?: "Try again in a moment.") }
-        page.isEmpty -> item("empty") { if (query.isBlank()) Message("Search ${addon.name}", "Type a song, album or artist.") else Message("Nothing found", "${addon.name} doesn't have this.") }
-        else -> {
-            if (page.albums.isNotEmpty() && onOpen != null) item("albums") { AddonAlbums(page.albums, onOpen) }
-            if (page.songs.isNotEmpty()) item("songs") { RowTitle("Songs") }
-            itemsIndexed(page.songs, key = { _, s -> s.id }) { i, s ->
-                SongRow(s, { actions.play(page.songs, i, false) }) { Cover(null, Modifier.size(48.dp), MaterialTheme.shapes.small, s) }
-            }
-        }
-    }
+internal fun LazyListScope.addonSongs(title: String, songs: List<Song>, actions: Actions) {
+    if (songs.isEmpty()) return
+    item("addon songs") { RowTitle(title) }
+    itemsIndexed(songs, key = { _, s -> s.id }) { i, s -> SongRow(s, { actions.play(songs, i, false) }) { Cover(null, Modifier.size(48.dp), MaterialTheme.shapes.small, s) } }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun Busy() = Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
+internal fun Busy() = Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
 
 private fun AddonAlbum.shown() = Album("${Addons.PREFIX}$addon:$kind:$id", title, artist ?: if (kind == "playlist") "Playlist" else "", year, emptyList(), coverUrl = coverUrl)
 
@@ -143,7 +124,6 @@ internal fun AddonAlbumScreen(of: AddonAlbum, padding: PaddingValues, actions: A
 fun AddonSettings() {
     val container = LocalAppContainer.current
     val installed by container.addons.installed.collectAsStateWithLifecycle()
-    val prefs by container.settings.prefs.collectAsStateWithLifecycle()
     var link by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -157,7 +137,7 @@ fun AddonSettings() {
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Search and stream music from other places. Paste an addon's manifest.json link.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Music from other places, together with yours in Search and on Home. Paste an addon's manifest.json link.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         installed.forEach { a ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -168,16 +148,6 @@ fun AddonSettings() {
                 Switch(a.on, { on -> container.scope.launch { container.addons.turn(a.key, on) } }, Modifier.padding(start = 4.dp).semantics { contentDescription = "Use ${a.name}" })
             }
         }
-        val pages = installed.filter { it.on && it.browsable }
-        if (pages.isNotEmpty()) Column {
-            Text("Home opens with", style = MaterialTheme.typography.bodyLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                val home = pages.firstOrNull { it.key == prefs?.home }
-                fun pick(a: Addon?) { container.scope.launch { container.settings.setHome(a?.key) } }
-                FilterChip(home == null, { pick(null) }, { Text("Your library") }, shape = CircleShape)
-                pages.forEach { a -> FilterChip(a == home, { pick(a) }, { Text(a.name) }, shape = CircleShape) }
-            }
-        }
         TextField(
             link, { link = it; problem = null }, Modifier.fillMaxWidth(), singleLine = true, shape = MaterialTheme.shapes.large,
             placeholder = { Text("https://…/manifest.json") },
@@ -186,12 +156,12 @@ fun AddonSettings() {
         )
         problem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
         FilledTonalButton(::add, enabled = link.isNotBlank() && !busy) { Text(if (busy) "Checking…" else "Add addon") }
-        Text("Addons are made by other people, and see what you search for in them. Only use ones whose music you have the right to play.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Addons are made by other people, and see what you search for and which artists Home looks for. Only use ones whose music you have the right to play.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     removing?.let { a ->
         AlertDialog(
             { removing = null }, title = { Text("Remove ${a.name}?") }, text = { Text("You'll need its link to add it again.") },
-            confirmButton = { TextButton({ removing = null; container.scope.launch { container.addons.remove(a.key); if (prefs?.home == a.key) container.settings.setHome(null) } }) { Text("Remove") } },
+            confirmButton = { TextButton({ removing = null; container.scope.launch { container.addons.remove(a.key) } }) { Text("Remove") } },
             dismissButton = { TextButton({ removing = null }) { Text("Cancel") } },
         )
     }

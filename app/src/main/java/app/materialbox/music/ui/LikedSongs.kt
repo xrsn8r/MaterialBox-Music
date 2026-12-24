@@ -67,7 +67,8 @@ fun LikedScreen(padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
     val state by container.library.state.collectAsStateWithLifecycle()
     val addons by container.addons.installed.collectAsStateWithLifecycle()
     val liked by container.liked.songs.collectAsStateWithLifecycle()
-    val songs = remember(liked, state.songs, addons) { liked.now(state.songs, addons) }
+    val saved by container.offline.songs.collectAsStateWithLifecycle()
+    val songs = remember(liked, state.songs, addons, saved) { liked.now(state.songs, addons, saved.filterValues { it.done }.keys) }
     val playable = songs.filter { it.second }.map { it.first }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = padding) {
         item("title") { ScreenTitle("Liked Songs", Modifier.padding(horizontal = 16.dp), onBack) }

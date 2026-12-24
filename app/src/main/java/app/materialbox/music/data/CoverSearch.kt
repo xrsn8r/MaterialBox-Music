@@ -25,8 +25,14 @@ class CoverSearch(private val http: OkHttpClient, private val base: String = "ht
         get(url).use { it.body.bytes() }
     }
 
-    private fun results(path: String, query: String): List<JsonObject> {
-        val url = "$base/$path".toHttpUrl().newBuilder().addQueryParameter("q", query).addQueryParameter("limit", "10").build()
+    /** Artists that people who play [artist] play too. */
+    suspend fun similar(artist: String): List<String> = runInterruptible(Dispatchers.IO) {
+        val id = results("search/artist", artist).firstOrNull { same(it.text("name").orEmpty(), artist) }?.text("id") ?: return@runInterruptible emptyList()
+        results("artist/$id/related", null).mapNotNull { it.text("name") }
+    }
+
+    private fun results(path: String, query: String?): List<JsonObject> {
+        val url = "$base/$path".toHttpUrl().newBuilder().apply { if (query != null) addQueryParameter("q", query) }.addQueryParameter("limit", "10").build()
         val answer = Json.parseToJsonElement(get(url.toString()).use { it.body.string() }).jsonObject
         if ("error" in answer) throw IOException("The cover search is busy")
         return (answer["data"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()

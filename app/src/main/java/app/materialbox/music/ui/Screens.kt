@@ -54,8 +54,8 @@ import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,19 +66,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.music.data.AddonAlbum
+import app.materialbox.music.data.Addons
 import app.materialbox.music.data.Album
-import app.materialbox.music.data.attempt
 import app.materialbox.music.data.Artist
 import app.materialbox.music.data.LibraryState
 import app.materialbox.music.data.MusicParser
+import app.materialbox.music.data.Owned
 import app.materialbox.music.data.Song
 import app.materialbox.music.update.UpdateState
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** What tapping things does, the same on every screen. */
@@ -86,13 +89,13 @@ class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Refreshable(state: LibraryState, instead: (suspend () -> Unit)? = null, content: @Composable () -> Unit) {
+private fun Refreshable(state: LibraryState, also: suspend () -> Unit = {}, content: @Composable () -> Unit) {
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     PullToRefreshBox(
-        busy || instead == null && state.refreshing && state.loaded,
-        { scope.launch { if (instead == null) container.library.refresh(thorough = true) else { busy = true; try { instead() } finally { busy = false } } } },
+        busy || state.refreshing && state.loaded,
+        { scope.launch { busy = true; try { coroutineScope { launch { container.library.refresh(thorough = true) }; also() } } finally { busy = false } } },
         Modifier.fillMaxSize(),
     ) { content() }
 }
@@ -117,16 +120,14 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, onAddonAlbum: 
     val recent = remember(state.albums, prefs?.recent) { prefs?.recent.orEmpty().mapNotNull(state::album) }
     val added = remember(state.albums) { state.albums.filter { it.id != MusicParser.LOOSE }.take(20) }
     val installed by container.addons.installed.collectAsStateWithLifecycle()
-    val addons = installed.filter { it.on && it.browsable }
-    // Opens with the one picked in Settings. Picking another here is just for now, and until that setting changes.
-    var forNow by rememberSaveable { mutableStateOf<Pair<String?, String?>?>(null) }
-    val source = forNow.let { if (it != null && it.first == prefs?.home) it.second else prefs?.home }
-    val addon = addons.firstOrNull { it.key == source }
-    var again by remember { mutableIntStateOf(0) }
-    val answer by rememberAddonPage(addon, "", again)
-    val offered = answer?.getOrNull()?.albums.orEmpty()
-    val haze = rememberCover(recent.firstOrNull() ?: added.firstOrNull()).let { if (addon == null) it else offered.firstOrNull()?.coverUrl }
-    Refreshable(state, addon?.let { a -> suspend { attempt { container.addons.browse(a) }.onSuccess { again++ }; Unit } }) {
+    val addons = remember(installed) { installed.filter { it.on } }
+    val owned = remember(state.albums) { Owned(state.albums) }
+    val found by container.discovery.found.collectAsStateWithLifecycle()
+    val looking by container.discovery.busy.collectAsStateWithLifecycle()
+    val discover = remember(found, owned, addons) { found.toShow(owned, addons) }
+    LaunchedEffect(addons, state.loaded) { if (addons.isNotEmpty() && state.loaded) container.scope.launch { container.discover() } }
+    val haze = rememberCover(recent.firstOrNull() ?: added.firstOrNull()) ?: discover.rows.firstOrNull()?.albums?.firstOrNull()?.coverUrl
+    Refreshable(state, also = { if (addons.isNotEmpty()) container.discover(force = true) }) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
             item {
                 Box {
@@ -135,9 +136,7 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, onAddonAlbum: 
                         ScreenTitle("Home", Modifier.padding(horizontal = 16.dp)) { AddButton(actions) }
                         UpdateNotice()
                         Arrivals(state.arriving, Modifier.padding(horizontal = 16.dp))
-                        SourceChips(addons, addon, Modifier.padding(bottom = 8.dp)) { forNow = prefs?.home to it?.key }
-                        if (addon != null) { if (offered.isNotEmpty()) AddonAlbums(offered, onAddonAlbum) }
-                        else if (state.albums.isEmpty()) NoLibrary(state, actions)
+                        if (state.albums.isEmpty()) NoLibrary(state, actions)
                         else {
                             Button(
                                 { actions.play(state.albums.flatMap { it.songs }, 0, true) },
@@ -151,8 +150,10 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, onAddonAlbum: 
                     }
                 }
             }
-            if (addon != null) return@LazyColumn addonResults(addon, "", answer, actions, null)
             if (recent.isNotEmpty() && added.isNotEmpty()) item { AlbumRow("New in your TorBox", added, actions) }
+            items(discover.rows, key = { "discover:${it.title}" }) { AddonAlbums(it.title, it.albums, onAddonAlbum) }
+            if (discover.isEmpty && looking) item("looking") { RowTitle("Discover"); Busy() }
+            addonSongs("Songs to discover", discover.songs, actions)
             state.album(MusicParser.LOOSE)?.let { singles ->
                 item { RowTitle("Singles") }
                 items(singles.songs.take(8), key = { it.id }) { song -> CoverSongRow(song, null, { actions.play(singles.songs, singles.songs.indexOf(song), false) }, null) }
@@ -228,7 +229,8 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions) {
     val albums = remember(state.albums, order) { state.albums.inOrder(order) }
     val songs = remember(albums, order) { albums.flatMap { it.songs }.let { all -> if (order == Order.TITLE) all.sortedBy { filed(it.title) } else all } }
     val here = saved.keys
-    val downloaded = remember(albums, here) { albums.filter { a -> a.songs.any { it.id in here } } }
+    val added = rememberDownloadedFromAddons()
+    val downloaded = remember(albums, here, added, order) { (albums.filter { a -> a.songs.any { it.id in here } } + added).inOrder(order) }
     Refreshable(state) {
         LazyVerticalGrid(
             GridCells.Adaptive(152.dp), Modifier.fillMaxSize().statusBarsPadding(),
@@ -238,7 +240,7 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions) {
             line("title") { ScreenTitle("Library", Modifier.padding(horizontal = GridEdge)) { AddButton(actions) } }
             if (state.arriving.isNotEmpty()) line("arriving") { Arrivals(state.arriving, Modifier.padding(horizontal = GridEdge)) }
             if (liked.isNotEmpty()) line("liked") { LikedRow(liked.size, GridEdge, actions.liked) }
-            if (state.albums.isEmpty()) { line("none") { NoLibrary(state, actions) }; return@LazyVerticalGrid }
+            if (state.albums.isEmpty() && added.isEmpty()) { line("none") { NoLibrary(state, actions) }; return@LazyVerticalGrid }
             line("shelves") {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = GridEdge, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Shelf.entries.forEach { FilterChip(shelf == it, { shelf = it }, { Text(it.label) }, shape = CircleShape) }
@@ -298,10 +300,20 @@ internal fun PlayButtons(songs: List<Song>, actions: Actions, modifier: Modifier
     FilledTonalButton({ actions.play(songs, 0, true) }, Modifier.weight(1f).height(56.dp), contentPadding = ButtonDefaults.ButtonWithIconContentPadding) { Icon(Icons.Rounded.Shuffle, null); Spacer(Modifier.width(8.dp)); Text("Shuffle") }
 }
 
+/** Albums with songs from addons that are on the phone, or on their way. They can be opened without a connection. */
+@Composable
+private fun rememberDownloadedFromAddons(): List<Album> {
+    val container = LocalAppContainer.current
+    val songs by container.addons.songs.collectAsStateWithLifecycle()
+    val saved by container.offline.songs.collectAsStateWithLifecycle()
+    return remember(songs, saved.keys) { Addons.albums(songs.values.filter { it.id in saved }) }
+}
+
 @Composable
 fun AlbumScreen(id: String, padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
     val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
-    val album = state.album(id)
+    val album = state.album(id) ?: rememberDownloadedFromAddons().firstOrNull { it.id == id }
+    if (album == null && id.startsWith(Addons.PREFIX)) { Column(Modifier.statusBarsPadding().padding(horizontal = 16.dp)) { ScreenTitle("Album", onBack = onBack); Message("Nothing downloaded here any more", "You can still find it in its addon.") }; return }
     if (album == null) { Column(Modifier.statusBarsPadding().padding(horizontal = 16.dp)) { ScreenTitle("Album", onBack = onBack); if (state.loaded) Message("Not in your TorBox any more", "It may have expired or been removed there.") }; return }
     AlbumPage(album, padding, actions, onBack)
 }
@@ -318,7 +330,7 @@ internal fun AlbumPage(album: Album, padding: PaddingValues, actions: Actions, o
                     CoverHaze(cover, 560.dp)
                     Column(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 16.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.align(Alignment.Start)) { BackButton(onBack) }
-                        Cover(album, Modifier.fillMaxWidth(0.68f), MaterialTheme.shapes.extraLarge)
+                        Cover(album, Modifier.fillMaxWidth(0.68f).onPlaced(LocalPageCover.current), MaterialTheme.shapes.extraLarge)
                         Spacer(Modifier.height(20.dp))
                         Text(album.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         album.artist?.let { a ->
@@ -329,14 +341,14 @@ internal fun AlbumPage(album: Album, padding: PaddingValues, actions: Actions, o
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(20.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { PlayButtons(album.songs, actions, Modifier.weight(1f)); if (!album.fromAddon) DownloadButton(album.songs, Modifier.size(56.dp)) }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { PlayButtons(album.songs, actions, Modifier.weight(1f)); DownloadButton(album.songs, Modifier.size(56.dp)) }
                     }
                 }
             }
             discs.forEach { (disc, songs) ->
                 if (discs.size > 1) item("disc$disc") { Text("Disc $disc", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(songs, key = { it.id }) { song ->
-                    SongRow(song, { actions.play(album.songs, album.songs.indexOf(song), false) }, subtitle = song.artist?.takeIf { it != album.artist }) { if (album.id == MusicParser.LOOSE) Cover(album, Modifier.size(48.dp), MaterialTheme.shapes.small, song) else TrackNumber(song, it) }
+                    SongRow(song, { actions.play(album.songs, album.songs.indexOf(song), false) }, subtitle = song.artist?.takeIf { it != album.artist }) { if (album.id == MusicParser.LOOSE || Addons.isMixed(album.id)) Cover(album, Modifier.size(48.dp), MaterialTheme.shapes.small, song) else TrackNumber(song, it) }
                 }
             }
         }
@@ -346,14 +358,14 @@ internal fun AlbumPage(album: Album, padding: PaddingValues, actions: Actions, o
 @Composable
 internal fun SearchScreen(padding: PaddingValues, actions: Actions, onAddonAlbum: (AddonAlbum) -> Unit = {}) {
     val installed by LocalAppContainer.current.addons.installed.collectAsStateWithLifecycle()
-    val addons = installed.filter { it.on }
-    var source by rememberSaveable { mutableStateOf<String?>(null) }
-    val addon = addons.firstOrNull { it.key == source }
+    val addons = remember(installed) { installed.filter { it.on } }
     val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
     val found by remember { derivedStateOf { search(state, query) } }
-    val answer by rememberAddonPage(addon, query)
+    val owned = remember(state.albums) { Owned(state.albums) }
+    val more = rememberEverywhere(addons, query, owned)
+    var all by remember(query) { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = padding) {
         item { ScreenTitle("Search", Modifier.padding(horizontal = 16.dp)) }
         item {
@@ -364,22 +376,30 @@ internal fun SearchScreen(padding: PaddingValues, actions: Actions, onAddonAlbum
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
                 colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
             )
-            Spacer(Modifier.height(12.dp))
-            // Asking an addon tells it what you're looking for, so that only happens once you pick it.
-            SourceChips(addons, addon, Modifier.padding(bottom = 4.dp)) { source = it?.key }
+            Spacer(Modifier.height(16.dp))
         }
-        if (addon != null) return@LazyColumn addonResults(addon, query, answer, Actions(actions.album, actions.artist, { songs, i, shuffled -> focus.clearFocus(); actions.play(songs, i, shuffled) })) { focus.clearFocus(); onAddonAlbum(it) }
         val r = found ?: return@LazyColumn
-        if (r.albums.isEmpty() && r.artists.isEmpty() && r.songs.isEmpty()) item { Message("Nothing found", "Search looks through the music in your TorBox.") }
+        val none = r.albums.isEmpty() && r.artists.isEmpty() && r.songs.isEmpty()
+        if (none && (more == null || more.page.isEmpty && !more.asking && more.problems.isEmpty())) item { Message("Nothing found", if (addons.isEmpty()) "Search looks through the music in your TorBox." else "It's not in your TorBox or your addons.") }
         items(r.artists, key = { "artist:${it.name}" }) { a -> ArtistRow(a) { focus.clearFocus(); actions.artist(a.name) } }
         if (r.albums.isNotEmpty()) item("albums") { AlbumRow("Albums", r.albums, Actions({ focus.clearFocus(); actions.album(it) }, actions.artist, actions.play)) }
+        if (more != null && more.page.albums.isNotEmpty()) item("addon albums") { AddonAlbums(if (r.albums.isEmpty()) "Albums" else "Albums from your addons", more.page.albums) { focus.clearFocus(); onAddonAlbum(it) } }
+        // A long list of your own songs would hide what the addons have.
+        val mine = if (all || more == null || r.songs.size <= FEW_SONGS + 2) r.songs else r.songs.take(FEW_SONGS)
         if (r.songs.isNotEmpty()) item("songs") { RowTitle("Songs") }
-        itemsIndexed(r.songs, key = { _, s -> s.id }) { i, s ->
+        itemsIndexed(mine, key = { _, s -> s.id }) { i, s ->
             val album = state.album(s.albumId)
             CoverSongRow(s, album, { focus.clearFocus(); actions.play(r.songs, i, false) }, { album?.let(actions.album) })
         }
+        if (mine.size < r.songs.size) item("all songs") { TextButton({ all = true }, Modifier.padding(horizontal = 4.dp)) { Text("Show all ${r.songs.size} songs") } }
+        if (more == null) return@LazyColumn
+        addonSongs(if (r.songs.isEmpty()) "Songs" else "Songs from your addons", more.page.songs, Actions(actions.album, actions.artist, { songs, n, shuffled -> focus.clearFocus(); actions.play(songs, n, shuffled) }))
+        if (more.asking) item("asking") { Busy() }
+        items(more.problems) { Text(it, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
 }
+
+private const val FEW_SONGS = 5
 
 class Found(val artists: List<Artist>, val albums: List<Album>, val songs: List<Song>)
 

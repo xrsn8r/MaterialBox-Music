@@ -160,6 +160,26 @@ class PlaybackTest {
         until("back to TorBox") { container.player.now.value.songId == songs[0] && container.player.now.value.playing }
     }
 
+    @Test fun downloadedAddonSongsPlayWithoutTheAddon() {
+        network(NetworkCapabilities.NET_CAPABILITY_INTERNET, NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        container.scope.launch { container.settings.setWifiOnly(false) }
+        var found: List<app.materialbox.music.data.Song>? = null
+        container.scope.launch { found = container.addons.search(container.addons.install("${box.url}/shelf/manifest.json"), "x").songs }
+        until("search") { found != null && container.settings.prefs.value?.wifiOnly == false }
+        closedUpTo = 1 // The first address is refused here too.
+        container.download(found!!)
+        val id = found!!.single().id
+        until("downloaded") { container.offline.songs.value[id]?.done == true }
+        assertTrue(container.offline.bytes >= flac.size); assertEquals("yes", shelfHeader)
+        assertTrue("Nothing goes into TorBox", box.asked.none { "requestdl" in it || "create" in it })
+        container.scope.launch { container.addons.remove(container.addons.installed.value.single().key) }
+        until("removed") { container.addons.installed.value.isEmpty() }
+        box.close(); network()
+        assertEquals("Borrowed", container.addons.songs.value.getValue(id).title)
+        container.player.play(listOf(id))
+        until("playing offline") { container.player.now.value.playing }
+    }
+
     @Test fun saysWhyItCannotPlay() {
         limit = true
         container.player.play(songs.take(1))

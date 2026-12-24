@@ -24,7 +24,7 @@ class AddonsTest {
     @After fun stop() { box?.close(); scope.cancel() }
 
     private fun serve(answer: FakeTorBox.(String, Map<String, String>, HttpExchange) -> Pair<Int, Any>) = FakeTorBox(answer).also { box = it }.url
-    private fun addons(now: () -> Long = System::currentTimeMillis) = Addons(OkHttpClient(), dir, scope, now)
+    private fun addons(now: () -> Long = System::currentTimeMillis) = Addons(OkHttpClient(), dir, scope, now = now)
     private fun said(block: suspend () -> Unit): String = runBlocking { try { block(); "" } catch (e: AddonException) { assertFalse("Never shows the key", "s3cret" in e.stackTraceToString()); e.message!! } }
 
     private val manifest = """{"id":"a.b","name":"Open Shelf","version":"1","description":"Free music","resources":["search","stream","catalog"],"types":["track","album"]}"""
@@ -102,12 +102,10 @@ class AddonsTest {
         var now = 1_800_000_000_000L; var asked = 0
         val url = serve { path, _, _ -> asked++; 200 to if (path.endsWith("manifest.json")) manifest else if (path == "/catalog") """{"tracks":[{"id":"1","title":"Rain"}]}""" else """{"url":"https://cdn.example/a.mp3"}""" }
         val a = addons { now }; val shelf = a.install("$url/manifest.json")
-        assertNull(a.browsed(shelf))
-        val page = a.browse(shelf); assertEquals(page, a.browsed(shelf))
-        now += 31 * 60_000; assertNull("Not shown for ever", a.browsed(shelf)); a.browse(shelf)
+        val page = a.browse(shelf)
         a.stream(page.songs[0].id); val before = asked
         a.turn(shelf.key, false)
-        assertNull(a.browsed(shelf)); assertEquals("\"Open Shelf\" is turned off in Settings.", said { a.stream(page.songs[0].id) }); assertEquals(before, asked)
+        assertEquals("\"Open Shelf\" is turned off in Settings.", said { a.stream(page.songs[0].id) }); assertEquals(before, asked)
         val again = addons { now }; again.load(); assertFalse("Stays off after a restart", again.installed.value.single().on)
         again.turn(shelf.key, true); assertEquals("https://cdn.example/a.mp3", again.stream(page.songs[0].id).url)
     }

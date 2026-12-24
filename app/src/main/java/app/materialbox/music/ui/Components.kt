@@ -56,6 +56,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -137,8 +139,10 @@ private fun standIn(title: String): Brush = remember(title) {
 
 @Composable
 fun AlbumCard(album: Album, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.clip(MaterialTheme.shapes.large).clickable(onClick = onClick)) {
-        Cover(album, Modifier.fillMaxWidth())
+    val spots = LocalCoverSpots.current
+    var cover by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    Column(modifier.clip(MaterialTheme.shapes.large).clickable { spots.tap(cover); onClick() }) {
+        Cover(album, Modifier.fillMaxWidth().onPlaced { cover = it })
         Text(album.title, Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
             album.artist ?: songCount(album.songs.size), Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
@@ -157,7 +161,8 @@ fun SongRow(
     val player = LocalAppContainer.current.player
     val now by player.now.collectAsStateWithLifecycle()
     val current = now.songId == song.id
-    val offline = LocalAppContainer.current.offline
+    val container = LocalAppContainer.current
+    val offline = container.offline
     val stars = LocalAppContainer.current.liked
     val saved = offline.songs.collectAsStateWithLifecycle().value[song.id]
     var menu by remember { mutableStateOf(false) }
@@ -180,9 +185,7 @@ fun SongRow(
                 if (!playable) return@DropdownMenu
                 DropdownMenuItem({ Text("Play next") }, { menu = false; addons.remember(listOf(song)); player.playNext(listOf(song.id)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) })
                 DropdownMenuItem({ Text("Add to queue") }, { menu = false; addons.remember(listOf(song)); player.addToQueue(listOf(song.id)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) })
-                // Songs from addons are only streamed.
-                if (song.fromAddon) Unit
-                else if (saved == null || saved.failed) DropdownMenuItem({ Text(if (saved == null) "Download" else "Try download again") }, { menu = false; offline.download(listOf(song.id)) }, leadingIcon = { Icon(Icons.Rounded.Download, null) })
+                if (saved == null || saved.failed) DropdownMenuItem({ Text(if (saved == null) "Download" else "Try download again") }, { menu = false; container.download(listOf(song)) }, leadingIcon = { Icon(Icons.Rounded.Download, null) })
                 else DropdownMenuItem({ Text(if (saved.done) "Remove download" else "Cancel download") }, { menu = false; offline.remove(listOf(song.id)) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
                 if (onAlbum != null) DropdownMenuItem({ Text("Go to album") }, { menu = false; onAlbum() }, leadingIcon = { Icon(Icons.Rounded.Album, null) })
             }
@@ -202,14 +205,15 @@ private fun SavedMark(saved: Saved) = when {
 /** Downloads a whole album; while that runs it shows how far along it is, and afterwards removes it again. */
 @Composable
 fun DownloadButton(songs: List<Song>, modifier: Modifier = Modifier) {
-    val offline = LocalAppContainer.current.offline
+    val container = LocalAppContainer.current
+    val offline = container.offline
     val all by offline.songs.collectAsStateWithLifecycle()
     var ask by remember { mutableStateOf(false) }
     val mine = songs.mapNotNull { all[it.id] }
     val running = mine.any { !it.done && !it.failed }
     val done = songs.isNotEmpty() && mine.size == songs.size && mine.all { it.done }
     val ids = songs.map { it.id }
-    FilledTonalIconButton({ if (running || done) ask = true else offline.download(ids) }, modifier) {
+    FilledTonalIconButton({ if (running || done) ask = true else container.download(songs) }, modifier) {
         when {
             running -> CircularProgressIndicator({ mine.sumOf { (if (it.done) 1f else it.progress).toDouble() }.toFloat() / songs.size }, Modifier.size(28.dp).semantics { contentDescription = "Downloading album" }, strokeWidth = 3.dp)
             done -> Icon(Icons.Rounded.DownloadDone, "Downloaded")
@@ -218,7 +222,7 @@ fun DownloadButton(songs: List<Song>, modifier: Modifier = Modifier) {
     }
     if (ask) AlertDialog(
         { ask = false }, title = { Text(if (done) "Remove these downloads?" else "Stop downloading?") },
-        text = { Text("${songCount(songs.size)} will play from TorBox again, as long as they're still there.") },
+        text = { Text("${songCount(songs.size)} will stream again, as long as ${if (songs.first().fromAddon) "the addon" else "your TorBox"} still has them.") },
         confirmButton = { TextButton({ ask = false; offline.remove(ids) }) { Text(if (done) "Remove" else "Stop") } },
         dismissButton = { TextButton({ ask = false }) { Text(if (done) "Keep" else "Carry on") } },
     )

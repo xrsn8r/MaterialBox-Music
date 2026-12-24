@@ -6,6 +6,11 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.navigation.NavBackStackEntry
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -108,7 +113,9 @@ private fun Player() {
         launchSingleTop = true; restoreState = true
     }
 
-    fun open(a: AddonAlbum) = nav.navigate(AddonAlbumRoute(a.addon, a.kind, a.id, a.title, a.artist, a.year ?: 0, a.coverUrl)) { launchSingleTop = true }
+    val spots = remember { CoverSpots() }
+    fun openAlbum(route: Any) = spots.opening { nav.navigate(route) { launchSingleTop = true }; nav.currentBackStackEntry?.id }
+    fun open(a: AddonAlbum) = openAlbum(AddonAlbumRoute(a.addon, a.kind, a.id, a.title, a.artist, a.year ?: 0, a.coverUrl))
 
     val haze = rememberHazeState()
     val sheet = rememberPlayerSheet()
@@ -124,7 +131,7 @@ private fun Player() {
     val incoming by container.incoming.collectAsStateWithLifecycle()
     val actions = remember(nav) {
         Actions(
-            album = { nav.navigate(AlbumRoute(it.id)) { launchSingleTop = true } },
+            album = { openAlbum(AlbumRoute(it.id)) },
             artist = { nav.navigate(ArtistRoute(it)) { launchSingleTop = true } },
             play = { songs, start, shuffled ->
                 val chosen = songs.getOrNull(start)
@@ -142,22 +149,30 @@ private fun Player() {
     AskToNotify()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = constraints.maxHeight.toFloat()
-        NavHost(
+        fun fromCover(e: NavBackStackEntry) = spots[e.id] != null
+        // The page being left. A page that came from a cover folds into it, and what's underneath stays put.
+        val leave: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
+            if (fromCover(initialState)) ExitTransition.KeepUntilTransitionsFinished
+            else if (initialState.destination.isPage()) slideOutHorizontally { it / 6 } + fadeOut() else fadeOut()
+        }
+        val comeBack: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = { if (fromCover(initialState)) EnterTransition.None else fadeIn() }
+        CompositionLocalProvider(LocalCoverSpots provides spots) { NavHost(
             nav, HomeRoute, Modifier.fillMaxSize().sheetBackdrop().hazeSource(haze).nestedScroll(shrink),
-            enterTransition = { if (targetState.destination.isPage()) slideInHorizontally { it / 6 } + fadeIn() else fadeIn() },
-            exitTransition = { fadeOut() },
-            popEnterTransition = { fadeIn() },
-            popExitTransition = { if (initialState.destination.isPage()) slideOutHorizontally { it / 6 } + fadeOut() else fadeOut() },
+            enterTransition = { if (fromCover(targetState)) EnterTransition.None else if (targetState.destination.isPage()) slideInHorizontally { it / 6 } + fadeIn() else fadeIn() },
+            exitTransition = { if (fromCover(targetState)) ExitTransition.KeepUntilTransitionsFinished else fadeOut() },
+            popEnterTransition = comeBack, popExitTransition = leave,
+            // The same for a back swipe, which moves them along with the finger.
+            predictivePopEnterTransition = { comeBack() }, predictivePopExitTransition = { leave() },
         ) {
             composable<HomeRoute> { HomeScreen(padding, actions, ::open) }
             composable<LibraryRoute> { LibraryScreen(padding, actions) }
             composable<SettingsRoute> { SettingsScreen(padding) }
             composable<SearchRoute> { SearchScreen(padding, actions, ::open) }
-            composable<AlbumRoute> { AlbumScreen(it.toRoute<AlbumRoute>().id, padding, actions) { nav.popBackStack() } }
+            composable<AlbumRoute> { e -> FromCover(spots[e.id]) { AlbumScreen(e.toRoute<AlbumRoute>().id, padding, actions) { nav.popBackStack() } } }
             composable<LikedRoute> { LikedScreen(padding, actions) { nav.popBackStack() } }
-            composable<AddonAlbumRoute> { val r = it.toRoute<AddonAlbumRoute>(); AddonAlbumScreen(AddonAlbum(r.addon, r.kind, r.id, r.title, r.artist, r.year.takeIf { y -> y > 0 }, r.cover), padding, actions) { nav.popBackStack() } }
+            composable<AddonAlbumRoute> { e -> val r = e.toRoute<AddonAlbumRoute>(); FromCover(spots[e.id]) { AddonAlbumScreen(AddonAlbum(r.addon, r.kind, r.id, r.title, r.artist, r.year.takeIf { y -> y > 0 }, r.cover), padding, actions) { nav.popBackStack() } } }
             composable<ArtistRoute> { ArtistScreen(it.toRoute<ArtistRoute>().name, padding, actions) { nav.popBackStack() } }
-        }
+        } }
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
 
         // Scrolled down, the tabs shrink to one button and the mini-player moves in beside it.

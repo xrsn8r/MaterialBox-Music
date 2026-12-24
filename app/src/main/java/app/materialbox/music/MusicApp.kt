@@ -24,6 +24,7 @@ import androidx.media3.inspector.MetadataRetriever
 import app.materialbox.music.data.Addition
 import app.materialbox.music.data.Addons
 import app.materialbox.music.data.CoverSearch
+import app.materialbox.music.data.Discovery
 import app.materialbox.music.data.FileRef
 import app.materialbox.music.data.Liked
 import app.materialbox.music.data.LyricsFinder
@@ -38,7 +39,7 @@ import app.materialbox.music.player.Links
 import app.materialbox.music.player.Offline
 import app.materialbox.music.player.PlayerConnection
 import app.materialbox.music.player.TorBoxSource
-import app.materialbox.music.player.addonUri
+import app.materialbox.music.player.lastingUri
 import app.materialbox.music.player.readTags
 import app.materialbox.music.player.songUri
 import app.materialbox.music.update.Updates
@@ -81,16 +82,19 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
         .setUpstreamDataSourceFactory(TorBoxSource.Factory(OkHttpDataSource.Factory(http), links))
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
-    /** Downloads use what was already streamed, but don't push other songs out of that cache. */
-    val offline = Offline(app, database, File(app.filesDir, "offline"), DataSource.Factory { streaming().setCacheWriteDataSinkFactory(null).createDataSource() }, scope, settings.prefs.filterNotNull().map { it.wifiOnly })
+    private fun online(torbox: DataSource.Factory) = AddonSource.Factory(OkHttpDataSource.Factory(http), torbox, addons)
 
-    val addons = Addons(http, File(app.filesDir, "addons"), scope)
+    /** Downloads use what was already streamed, but don't push other songs out of that cache. */
+    val offline: Offline = Offline(app, database, File(app.filesDir, "offline"), DataSource.Factory { online(streaming().setCacheWriteDataSinkFactory(null)).createDataSource() }, scope, settings.prefs.filterNotNull().map { it.wifiOnly })
+
+    val addons: Addons = Addons(http, File(app.filesDir, "addons"), scope, keep = { offline.songs.value.keys })
 
     /** Where songs play from: downloaded, played before, TorBox, or the addon they came from. */
-    val audio: DataSource.Factory by lazy { AddonSource.Factory(OkHttpDataSource.Factory(http), offline.over(streaming()), addons) }
+    val audio: DataSource.Factory by lazy { offline.over(online(streaming())) }
 
     val liked = Liked(File(app.filesDir, "liked.json"), scope)
     private val covers = CoverSearch(http, coverUrl)
+    val discovery = Discovery(File(app.filesDir, "discover.json"), addons, { if (settings.prefs.value?.findCovers == true) covers.similar(it) else emptyList() })
     val lyrics = LyricsFinder(http, File(app.filesDir, "lyrics"), lyricsUrl)
     val library = MusicLibrary(File(app.filesDir, "library"), torbox, scope, ::tagsOf, ::fetch, ::shrink,
         saved = { offline.songs.value.filterValues { it.done }.keys },
@@ -107,6 +111,7 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
             liked.load()
             library.load()
             addons.load()
+            discovery.load()
             offline.load()
             if (connectPlayer) player.connect()
             if (settings.prefs.first { it != null }?.token != null) library.refresh()
@@ -125,14 +130,29 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
         settings.setToken(null)
         links.clear()
         library.clear()
+        discovery.clear()
         kotlinx.coroutines.withContext(Dispatchers.IO) { clearCache() }
+    }
+
+    /** Looks for albums by the artists you've played or starred lately. */
+    suspend fun discover(force: Boolean = false) {
+        val state = library.state.value
+        val taste = settings.prefs.value?.recent.orEmpty().mapNotNull { state.album(it)?.artist } + addons.songs.value.values.reversed().mapNotNull { it.artist } +
+            liked.songs.value.mapNotNull { it.artist } + state.albums.mapNotNull { it.artist }
+        discovery.refresh(state.albums, taste.asSequence().filter { !it.startsWith("Various", ignoreCase = true) }.distinctBy(CoverSearch::plain).take(10).toList(), force)
+    }
+
+    fun download(songs: List<Song>) {
+        // An addon's songs are only known from its answers, so what they're called is kept too.
+        addons.remember(songs)
+        offline.download(songs.map { it.id })
     }
 
     fun mediaItem(id: String): MediaItem? {
         val song = library.state.value.songs[id] ?: addons.songs.value[id]
         if (FileRef.parse(id) == null && song?.fromAddon != true) return null
         val cover = song?.let { library.coverFile(MusicLibrary.coverKey(it)) }?.takeIf { it.exists() }
-        return MediaItem.Builder().setMediaId(id).setUri(if (song?.fromAddon == true) addonUri(id) else songUri(id)).setMediaMetadata(
+        return MediaItem.Builder().setMediaId(id).setUri(lastingUri(id)).setMediaMetadata(
             MediaMetadata.Builder().setTitle(song?.title).setArtist(song?.artist).setAlbumTitle(song?.album)
                 .setArtworkUri(cover?.toUri() ?: song?.coverUrl?.toUri()).setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).setIsPlayable(true).setIsBrowsable(false).build(),
         ).build()

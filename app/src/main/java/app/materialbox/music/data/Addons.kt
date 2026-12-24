@@ -40,6 +40,7 @@ data class AddonPage(val songs: List<Song> = emptyList(), val albums: List<Addon
 }
 
 /** An album or playlist whose songs still have to be asked for. */
+@Serializable
 data class AddonAlbum(val addon: String, val kind: String, val id: String, val title: String, val artist: String?, val year: Int?, val coverUrl: String?)
 
 /** Where an addon's song can be played from just now. */
@@ -47,15 +48,15 @@ class AddonStream(val url: String, val headers: Map<String, String>, val until: 
 
 /**
  * Addons are web servers that answer three questions with JSON: /search?q=, /album/ID and /stream/ID.
- * The format is the one BeatBoss and Eclipse Music describe. Their songs are only streamed: they're
- * never added to TorBox or downloaded.
+ * The format is the one BeatBoss and Eclipse Music describe. Their songs are streamed, and can
+ * be downloaded to play in the app without a connection. They're never added to TorBox.
  */
-class Addons(private val http: OkHttpClient, private val dir: File, private val scope: CoroutineScope, private val now: () -> Long = System::currentTimeMillis) {
+class Addons(private val http: OkHttpClient, private val dir: File, private val scope: CoroutineScope, private val keep: () -> Set<String> = { emptySet() }, private val now: () -> Long = System::currentTimeMillis) {
     private val json = Json { ignoreUnknownKeys = true }
     private val _installed = MutableStateFlow<List<Addon>>(emptyList())
     val installed: StateFlow<List<Addon>> = _installed
 
-    /** Songs from addons that were played or queued, so the queue still knows them after a restart. */
+    /** Songs from addons that were played, queued or downloaded, so the app still knows them after a restart. */
     private val _songs = MutableStateFlow<Map<String, Song>>(emptyMap())
     val songs: StateFlow<Map<String, Song>> = _songs
 
@@ -63,7 +64,6 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
     private val songsFile = File(dir, "addon-songs.json")
     private val oneAtATime = Dispatchers.IO.limitedParallelism(1)
     private val streams = ConcurrentHashMap<String, AddonStream>()
-    private val pages = ConcurrentHashMap<String, Pair<Long, AddonPage>>()
 
     suspend fun load() = withContext(Dispatchers.IO) {
         dir.mkdirs()
@@ -109,7 +109,6 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
 
     private fun forget(key: String) {
         streams.keys.removeAll { it.startsWith("$PREFIX$key:") }
-        pages.remove(key)
     }
 
     private suspend fun saveAddons() = withContext(oneAtATime) { listFile.writeWhole(json.encodeToString(ListSerializer(Addon.serializer()), _installed.value).toByteArray()) }
@@ -118,7 +117,11 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
     fun remember(songs: List<Song>) {
         val mine = songs.filter { it.id.startsWith(PREFIX) }.ifEmpty { return }
         // The newest go last, and the oldest are forgotten first.
-        _songs.update { before -> (before - mine.map { it.id }.toSet() + mine.associateBy { it.id }).entries.toList().takeLast(MAX_SONGS).associate { it.toPair() } }
+        val new = mine.map { it.id }.toSet(); val kept = keep()
+        _songs.update { before ->
+            val all = before - new + mine.associateBy { it.id }
+            all - all.keys.filter { it !in kept && it !in new }.take((all.size - MAX_SONGS).coerceAtLeast(0)).toSet()
+        }
         scope.launch(oneAtATime) { runCatching { songsFile.writeWhole(json.encodeToString(ListSerializer(Song.serializer()), _songs.value.values.toList()).toByteArray()) } }
     }
 
@@ -126,10 +129,7 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
 
     /** What the addon shows without a search, if it has something. */
     suspend fun browse(addon: Addon): AddonPage =
-        if (addon.browsable) page(addon, ask(address(addon, "catalog").build())).also { pages[addon.key] = now() to it } else AddonPage()
-
-    /** The same from a little while ago, so going back to a page doesn't ask again. */
-    fun browsed(addon: Addon): AddonPage? = pages[addon.key]?.takeIf { now() - it.first < GOOD_FOR_MS }?.second
+        if (addon.browsable) page(addon, ask(address(addon, "catalog").build())) else AddonPage()
 
     suspend fun album(of: AddonAlbum): Album {
         val addon = addon(of.addon)
@@ -139,7 +139,7 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         val title = a.text("title", "name") ?: of.title
         val cover = a.picture() ?: of.coverUrl
         val artist = a.text("artist") ?: of.artist
-        val songs = a.list("tracks").mapIndexedNotNull { i, t -> song(addon, t, id, title, cover, i + 1) }.distinctBy { it.id }
+        val songs = a.list("tracks").mapIndexedNotNull { i, t -> song(addon, t, id, title, cover, i + 1)?.let { it.copy(artist = it.artist ?: artist) } }.distinctBy { it.id }
         return Album(id, title, artist, a.text("year", "releaseDate")?.take(4)?.toIntOrNull() ?: of.year, songs, coverUrl = cover)
     }
 
@@ -209,6 +209,16 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
     }
 
     companion object {
+        /** Downloaded songs in their albums. Songs that weren't downloaded from an album share one per addon. */
+        fun albums(songs: Collection<Song>): List<Album> = songs.groupBy { it.albumId }.map { (id, all) ->
+            val first = all.first(); val mixed = isMixed(id)
+            Album(id, if (mixed) "Single songs" else first.album, all.mapNotNull { it.artist }.distinct().singleOrNull() ?: if (mixed || first.artist == null) null else "Various artists", null,
+                if (mixed) all.sortedBy { it.title.lowercase() } else all.sortedBy { it.track }, coverUrl = first.coverUrl)
+        }
+
+        /** "addon:KEY" is where songs go that were found by themselves; an album has its own id after that. */
+        fun isMixed(albumId: String) = albumId.startsWith(PREFIX) && ':' !in albumId.removePrefix(PREFIX)
+
         const val PREFIX = "addon:"
         private const val PLUGIN = "That's a plugin that runs its own code. Only web addons work here for now."
         private const val ODD = "The addon sent an answer this app doesn't understand."

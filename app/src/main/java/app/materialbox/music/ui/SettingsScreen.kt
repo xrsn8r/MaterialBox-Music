@@ -76,7 +76,7 @@ fun SettingsScreen(padding: PaddingValues) {
                 }
             }
             Setting("Pure black", "In dark mode", prefs?.pureBlack == true) { container.settings.setPureBlack(it) }
-            Setting("Find missing covers", "Looks up the artist and title on Deezer when an album came without a cover", prefs?.findCovers == true) { container.settings.setFindCovers(it); if (it) container.library.forgetMissingCovers() }
+            Setting("Find missing covers and similar artists", "Looks up artists and titles on Deezer. Similar artists are for the suggestions on Home", prefs?.findCovers == true) { container.settings.setFindCovers(it); if (it) container.library.forgetMissingCovers() }
         }
         Card("Downloads") {
             val done = saved.values.count { it.done }

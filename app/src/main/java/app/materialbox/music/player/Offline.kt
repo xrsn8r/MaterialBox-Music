@@ -76,7 +76,7 @@ class Offline(private val app: Application, database: DatabaseProvider, dir: Fil
     fun download(ids: List<String>) {
         val wanted = ids.filter { _songs.value[it].let { s -> s == null || s.failed } }.ifEmpty { return }
         _songs.update { it + wanted.associateWith { Saved(false) } }
-        wanted.forEach { manager.addDownload(DownloadRequest.Builder(it, songUri(it)).build()) }
+        wanted.forEach { manager.addDownload(DownloadRequest.Builder(it, lastingUri(it)).build()) }
         start()
     }
 
