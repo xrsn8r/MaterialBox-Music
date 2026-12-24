@@ -3,6 +3,11 @@ package app.materialbox.music
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.annotation.OptIn
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
@@ -16,6 +21,8 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.inspector.MetadataRetriever
+import app.materialbox.music.data.Addition
+import app.materialbox.music.data.CoverSearch
 import app.materialbox.music.data.FileRef
 import app.materialbox.music.data.MusicLibrary
 import app.materialbox.music.data.ReadTags
@@ -24,6 +31,7 @@ import app.materialbox.music.data.Song
 import app.materialbox.music.data.TorBox
 import app.materialbox.music.data.TorBoxException
 import app.materialbox.music.player.Links
+import app.materialbox.music.player.Offline
 import app.materialbox.music.player.PlayerConnection
 import app.materialbox.music.player.TorBoxSource
 import app.materialbox.music.player.readTags
@@ -33,7 +41,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import okhttp3.OkHttpClient
@@ -48,25 +58,36 @@ open class MusicApp : Application() {
 
 /** Everything the app is made of, created once. */
 @OptIn(UnstableApi::class)
-class AppContainer(private val app: Application, torboxUrl: String = "https://api.torbox.app/v1/api", connectPlayer: Boolean = true) {
+class AppContainer(private val app: Application, torboxUrl: String = "https://api.torbox.app/v1/api", connectPlayer: Boolean = true, coverUrl: String = "https://api.deezer.com") {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     val settings = Settings(app, scope)
     val torbox = TorBox(http, torboxUrl) { settings.prefs.value?.token }
     private val links = Links(torbox)
 
+    private val database by lazy { StandaloneDatabaseProvider(app) }
+
     /** Songs you've played stay on the phone, up to this much, so hearing one again costs no data. */
-    private val cache by lazy { SimpleCache(File(app.cacheDir, "audio"), LeastRecentlyUsedCacheEvictor(CACHE_BYTES), StandaloneDatabaseProvider(app)) }
+    private val cache by lazy { SimpleCache(File(app.cacheDir, "audio"), LeastRecentlyUsedCacheEvictor(CACHE_BYTES), database) }
     val cachedBytes: Long get() = cache.cacheSpace
     fun clearCache() { cache.keys.toList().forEach(cache::removeResource) }
 
-    val audio: DataSource.Factory by lazy {
-        CacheDataSource.Factory().setCache(cache)
-            .setUpstreamDataSourceFactory(TorBoxSource.Factory(OkHttpDataSource.Factory(http), links))
-            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-    }
+    private fun streaming() = CacheDataSource.Factory().setCache(cache)
+        .setUpstreamDataSourceFactory(TorBoxSource.Factory(OkHttpDataSource.Factory(http), links))
+        .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
-    val library = MusicLibrary(File(app.filesDir, "library"), torbox, scope, ::tagsOf, ::fetch, ::shrink)
+    /** Downloads use what was already streamed, but don't push other songs out of that cache. */
+    val offline = Offline(app, database, File(app.filesDir, "offline"), DataSource.Factory { streaming().setCacheWriteDataSinkFactory(null).createDataSource() }, scope, settings.prefs.filterNotNull().map { it.wifiOnly })
+
+    /** Where songs play from: downloaded, played before, or TorBox. */
+    val audio: DataSource.Factory by lazy { offline.over(streaming()) }
+
+    private val covers = CoverSearch(http, coverUrl)
+    val library = MusicLibrary(File(app.filesDir, "library"), torbox, scope, ::tagsOf, ::fetch, ::shrink,
+        saved = { offline.songs.value.filterValues { it.done }.keys },
+        lookup = { artist, title, single -> if (settings.prefs.value?.findCovers == true) covers.find(artist, title, single) else null })
+    /** A link or torrent file that another app opened or shared, waiting to be added. */
+    val incoming = MutableStateFlow<Addition?>(null)
     val player = PlayerConnection(app, scope, File(app.filesDir, "queue.json"))
     val updates = Updates(app, http, scope)
     /** Why the current song isn't playing, in words for the screen. */
@@ -75,6 +96,7 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
     init {
         scope.launch {
             library.load()
+            offline.load()
             if (connectPlayer) player.connect()
             if (settings.prefs.first { it != null }?.token != null) library.refresh()
         }
@@ -88,6 +110,7 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
 
     suspend fun signOut() {
         player.stop()
+        offline.removeAll()
         settings.setToken(null)
         links.clear()
         library.clear()
@@ -97,7 +120,7 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
     fun mediaItem(id: String): MediaItem? {
         if (FileRef.parse(id) == null) return null
         val song = library.state.value.songs[id]
-        val cover = song?.let { library.coverFile(it.albumId) }?.takeIf { it.exists() }
+        val cover = song?.let { library.coverFile(MusicLibrary.coverKey(it)) }?.takeIf { it.exists() }
         return MediaItem.Builder().setMediaId(id).setUri(songUri(id)).setMediaMetadata(
             MediaMetadata.Builder().setTitle(song?.title).setArtist(song?.artist).setAlbumTitle(song?.album)
                 .setArtworkUri(cover?.toUri()).setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).setIsPlayable(true).setIsBrowsable(false).build(),
@@ -118,6 +141,24 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
             if (!it.isSuccessful) { links.forget(ref); throw TorBoxException("Couldn't load the cover", it.code) }
             it.body.bytes()
         }
+    }
+
+    suspend fun readTorrent(context: Context, uri: Uri): Addition.Torrent? = runInterruptible(Dispatchers.IO) {
+        val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+        val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
+            val out = ByteArrayOutputStream(); val part = ByteArray(64 * 1024)
+            while (out.size() < Addition.MAX_TORRENT) { val n = stream.read(part); if (n < 0) break; out.write(part, 0, n) }
+            out.toByteArray()
+        } ?: return@runInterruptible null
+        if (Addition.isTorrent(bytes)) Addition.Torrent(name ?: "Torrent file", bytes) else null
+    }
+
+    /** Without a connection only the downloaded songs can play, so the rest are left out. */
+    fun playable(songs: List<Song>): List<Song> {
+        val network = app.getSystemService(ConnectivityManager::class.java)
+        if (network.getNetworkCapabilities(network.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true) return songs
+        val saved = offline.songs.value
+        return songs.filter { saved[it.id]?.done == true }.ifEmpty { songs }
     }
 
     /** Covers are often huge scans; [COVER_PX] is as large as the player shows them. */

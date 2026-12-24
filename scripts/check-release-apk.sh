@@ -14,7 +14,7 @@ for route in HomeRoute LibraryRoute SettingsRoute SearchRoute; do
   else echo "::error::R8 removed parts of $route; the app would crash at launch"; status=1; fi
 done
 # Android creates these by the name in the manifest.
-for cls in MusicApp MainActivity player.PlaybackService update.InstallResult; do
+for cls in MusicApp MainActivity player.PlaybackService player.OfflineService update.InstallResult; do
   if grep -qE "^C .*app\.materialbox\.music\.${cls//./\\.}$" <<< "$DEX"; then echo "class kept: $cls"
   else echo "::error::R8 removed or renamed $cls"; status=1; fi
 done

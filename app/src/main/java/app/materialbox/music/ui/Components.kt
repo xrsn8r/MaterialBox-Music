@@ -21,9 +21,16 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -33,6 +40,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,7 +63,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.music.data.Album
+import app.materialbox.music.data.MusicParser
 import app.materialbox.music.data.Song
+import app.materialbox.music.player.Saved
 import coil3.compose.AsyncImage
 import com.materialkolor.hct.Hct
 
@@ -92,19 +102,22 @@ fun Message(title: String, body: String, modifier: Modifier = Modifier, action: 
 
 /** The saved cover's path once there is one. Looks for it (in TorBox, then inside the songs) the first time. */
 @Composable
-fun rememberCover(album: Album?): String? {
+fun rememberCover(album: Album?, song: Song? = null): String? {
     val library = LocalAppContainer.current.library
     val saved by library.covers.collectAsStateWithLifecycle()
-    val path by produceState(album?.let { library.coverFile(it.id) }?.takeIf { it.exists() }?.path, album?.id, saved) {
-        value = album?.let { library.cover(it, deep = true)?.path }
+    // Singles don't share a cover: each has its own.
+    val single = song?.takeIf { it.albumId == MusicParser.LOOSE } ?: album?.takeIf { it.id == MusicParser.LOOSE }?.songs?.firstOrNull()
+    val key = single?.id ?: album?.id
+    val path by produceState(key?.let(library::coverFile)?.takeIf { it.exists() }?.path, key, saved) {
+        value = (if (single != null) library.cover(single) else album?.let { library.cover(it) })?.path
     }
     return path
 }
 
 @Composable
-fun Cover(album: Album?, modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.large) {
-    val path = rememberCover(album)
-    Box(modifier.aspectRatio(1f).clip(shape).background(standIn(album?.title.orEmpty())), contentAlignment = Alignment.Center) {
+fun Cover(album: Album?, modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.large, song: Song? = null) {
+    val path = rememberCover(album, song)
+    Box(modifier.aspectRatio(1f).clip(shape).background(standIn(song?.takeIf { it.albumId == MusicParser.LOOSE }?.title ?: album?.title.orEmpty())), contentAlignment = Alignment.Center) {
         if (path != null) AsyncImage(path, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         else Icon(Icons.Rounded.MusicNote, null, Modifier.fillMaxSize(0.34f), tint = Color.White.copy(alpha = 0.35f))
     }
@@ -139,6 +152,8 @@ fun SongRow(
     val player = LocalAppContainer.current.player
     val now by player.now.collectAsStateWithLifecycle()
     val current = now.songId == song.id
+    val offline = LocalAppContainer.current.offline
+    val saved = offline.songs.collectAsStateWithLifecycle().value[song.id]
     var menu by remember { mutableStateOf(false) }
     Row(
         modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = inset, end = (inset - 12.dp).coerceAtLeast(0.dp)).heightIn(min = 64.dp),
@@ -149,16 +164,53 @@ fun SongRow(
             Text(song.title, style = MaterialTheme.typography.bodyLarge, color = if (current) MaterialTheme.colorScheme.primary else Color.Unspecified, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!subtitle.isNullOrEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        saved?.let { SavedMark(it) }
         if (song.durationMs > 0) Text(time(song.durationMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Options for ${song.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.large) {
                 DropdownMenuItem({ Text("Play next") }, { menu = false; player.playNext(listOf(song.id)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) })
                 DropdownMenuItem({ Text("Add to queue") }, { menu = false; player.addToQueue(listOf(song.id)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) })
+                if (saved == null || saved.failed) DropdownMenuItem({ Text(if (saved == null) "Download" else "Try download again") }, { menu = false; offline.download(listOf(song.id)) }, leadingIcon = { Icon(Icons.Rounded.Download, null) })
+                else DropdownMenuItem({ Text(if (saved.done) "Remove download" else "Cancel download") }, { menu = false; offline.remove(listOf(song.id)) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
                 if (onAlbum != null) DropdownMenuItem({ Text("Go to album") }, { menu = false; onAlbum() }, leadingIcon = { Icon(Icons.Rounded.Album, null) })
             }
         }
     }
+}
+
+/** Small sign that a song is on the phone, or on its way there. */
+@Composable
+private fun SavedMark(saved: Saved) = when {
+    saved.done -> Icon(Icons.Rounded.DownloadDone, "Downloaded", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+    saved.failed -> Icon(Icons.Rounded.ErrorOutline, "Download failed", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.error)
+    saved.progress > 0f -> CircularProgressIndicator({ saved.progress }, Modifier.size(18.dp).semantics { contentDescription = "Downloading" }, strokeWidth = 2.dp)
+    else -> Icon(Icons.Rounded.Schedule, "Waiting to download", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+/** Downloads a whole album; while that runs it shows how far along it is, and afterwards removes it again. */
+@Composable
+fun DownloadButton(songs: List<Song>, modifier: Modifier = Modifier) {
+    val offline = LocalAppContainer.current.offline
+    val all by offline.songs.collectAsStateWithLifecycle()
+    var ask by remember { mutableStateOf(false) }
+    val mine = songs.mapNotNull { all[it.id] }
+    val running = mine.any { !it.done && !it.failed }
+    val done = songs.isNotEmpty() && mine.size == songs.size && mine.all { it.done }
+    val ids = songs.map { it.id }
+    FilledTonalIconButton({ if (running || done) ask = true else offline.download(ids) }, modifier) {
+        when {
+            running -> CircularProgressIndicator({ mine.sumOf { (if (it.done) 1f else it.progress).toDouble() }.toFloat() / songs.size }, Modifier.size(28.dp).semantics { contentDescription = "Downloading album" }, strokeWidth = 3.dp)
+            done -> Icon(Icons.Rounded.DownloadDone, "Downloaded")
+            else -> Icon(Icons.Rounded.Download, "Download album")
+        }
+    }
+    if (ask) AlertDialog(
+        { ask = false }, title = { Text(if (done) "Remove these downloads?" else "Stop downloading?") },
+        text = { Text("${songCount(songs.size)} will play from TorBox again, as long as they're still there.") },
+        confirmButton = { TextButton({ ask = false; offline.remove(ids) }) { Text(if (done) "Remove" else "Stop") } },
+        dismissButton = { TextButton({ ask = false }) { Text(if (done) "Keep" else "Carry on") } },
+    )
 }
 
 @Composable

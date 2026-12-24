@@ -94,4 +94,16 @@ class MusicParserTest {
         assertEquals(180_000L, album.songs.first().durationMs)
         assertEquals(setOf("Night Bus"), album.songs.map { it.album }.toSet())
     }
+
+    @Test fun oneCopyOfEachSong() {
+        val files = listOf("01 - Rain.mp3" to 9L, "01 - Rain.flac" to 30L, "02 - Coat.ogg" to 4L, "02 - Coat.mp3" to 9L, "03 - Bus.mp3" to 9L)
+        val album = MusicParser.albums(listOf(Download("torrent", 1, "A - B", "", files.mapIndexed { i, (n, size) -> RemoteFile(i.toLong(), "A - B/$n", size) }))).single()
+        assertEquals(listOf("torrent:1:1", "torrent:1:3", "torrent:1:4"), album.songs.map { it.id })
+    }
+
+    @Test fun picturesOfSongsArentCovers() {
+        fun cover(vararg paths: String) = MusicParser.albums(listOf(download("A - B", *paths))).single().coverFile
+        assertNull(cover("A - B/01 - Rain.flac", "A - B/02 - Coat.flac", "A - B/01 - Rain.png", "A - B/02 - Coat_spectrogram.png"))
+        assertEquals("torrent:1:2", cover("A - B/01 - Rain.flac", "A - B/01 - Rain.png", "A - B/Pictures/sleeve.jpg", "A - B/02 - Coat.flac"))
+    }
 }

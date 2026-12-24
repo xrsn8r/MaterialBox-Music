@@ -1,6 +1,8 @@
 package app.materialbox.music.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,13 +28,20 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -70,25 +79,25 @@ import app.materialbox.music.update.UpdateState
 import kotlinx.coroutines.launch
 
 /** What tapping things does, the same on every screen. */
-class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play: (songs: List<Song>, start: Int, shuffle: Boolean) -> Unit)
+class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play: (songs: List<Song>, start: Int, shuffle: Boolean) -> Unit, val add: () -> Unit = {})
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun Refreshable(state: LibraryState, content: @Composable () -> Unit) {
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
-    PullToRefreshBox(state.refreshing && state.loaded, { scope.launch { container.library.refresh() } }, Modifier.fillMaxSize()) { content() }
+    PullToRefreshBox(state.refreshing && state.loaded, { scope.launch { container.library.refresh(thorough = true) } }, Modifier.fillMaxSize()) { content() }
 }
 
 /** What to show instead of the library while there isn't one. */
 @Composable
-private fun NoLibrary(state: LibraryState) {
+private fun NoLibrary(state: LibraryState, actions: Actions) {
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
     when {
         state.error != null -> Message("Couldn't load your music", state.error) { Button({ scope.launch { container.library.refresh() } }) { Text("Try again") } }
         !state.loaded || state.refreshing -> LoadingBox(Modifier.height(320.dp))
-        else -> Message("No music yet", "Add an album to your TorBox account and it shows up here. Pull down to look again.")
+        else -> Message("No music yet", "Add an album to TorBox here or on its website. Pull down to look again.") { Button(actions.add) { Text("Add music") } }
     }
 }
 
@@ -106,9 +115,10 @@ fun HomeScreen(padding: PaddingValues, actions: Actions) {
                 Box {
                     CoverHaze(haze, 320.dp)
                     Column(Modifier.statusBarsPadding()) {
-                        ScreenTitle("Home", Modifier.padding(horizontal = 16.dp))
+                        ScreenTitle("Home", Modifier.padding(horizontal = 16.dp)) { AddButton(actions) }
                         UpdateNotice()
-                        if (state.albums.isEmpty()) NoLibrary(state)
+                        Arrivals(state.arriving, Modifier.padding(horizontal = 16.dp))
+                        if (state.albums.isEmpty()) NoLibrary(state, actions)
                         else {
                             Button(
                                 { actions.play(state.albums.flatMap { it.songs }, 0, true) },
@@ -158,34 +168,73 @@ private fun AlbumRow(title: String, albums: List<Album>, actions: Actions) = Col
 
 @Composable
 private fun CoverSongRow(song: Song, album: Album?, onClick: () -> Unit, onAlbum: (() -> Unit)?, inset: Dp = 16.dp) =
-    SongRow(song, onClick, onAlbum = onAlbum, inset = inset, subtitle = song.artist ?: album?.title) { Cover(album, Modifier.size(48.dp), MaterialTheme.shapes.small) }
+    SongRow(song, onClick, onAlbum = onAlbum, inset = inset, subtitle = song.artist ?: album?.title) { Cover(album, Modifier.size(48.dp), MaterialTheme.shapes.small, song) }
 
 /** Half the space between two covers in a grid; the grid's own sides add the rest of the page margin. */
 private val GridEdge = 8.dp
 private fun PaddingValues.sides() = PaddingValues(start = 16.dp - GridEdge, end = 16.dp - GridEdge, bottom = calculateBottomPadding())
 
-private enum class Shelf(val label: String) { ALBUMS("Albums"), ARTISTS("Artists"), SONGS("Songs") }
+private enum class Shelf(val label: String) { ALBUMS("Albums"), ARTISTS("Artists"), SONGS("Songs"), DOWNLOADED("Downloaded") }
+
+enum class Order(val label: String) { TITLE("Title"), ARTIST("Artist"), NEWEST("Newest first"), ADDED("Recently added") }
+
+/** Without "The" and accents, so "The Meadowlarks" is under M. */
+private fun filed(s: String?) = s?.let { plain(it).removePrefix("the ") } ?: "\uffff"
+
+fun List<Album>.inOrder(order: Order): List<Album> = when (order) {
+    Order.TITLE -> sortedBy { filed(it.title) }
+    Order.ARTIST -> sortedWith(compareBy<Album> { filed(it.artist) }.thenBy { it.year ?: 0 }.thenBy { filed(it.title) })
+    Order.NEWEST -> sortedWith(compareByDescending<Album> { it.year ?: 0 }.thenBy { filed(it.title) })
+    Order.ADDED -> sortedByDescending { it.addedAt }
+}
+
+@Composable
+private fun AddButton(actions: Actions) = FilledTonalIconButton(actions.add) { Icon(Icons.Rounded.Add, "Add music") }
+
+@Composable
+private fun OrderButton(order: Order, onPick: (Order) -> Unit) = Box {
+    var open by remember { mutableStateOf(false) }
+    TextButton({ open = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort by", Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(order.label) }
+    DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) { Order.entries.forEach { o -> DropdownMenuItem({ Text(o.label) }, { open = false; onPick(o) }, trailingIcon = { if (o == order) Icon(Icons.Rounded.Check, null) }) } }
+}
 
 @Composable
 fun LibraryScreen(padding: PaddingValues, actions: Actions) {
     val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
     var shelf by rememberSaveable { mutableStateOf(Shelf.ALBUMS) }
-    val albums = remember(state.albums) { state.albums.sortedBy { it.title.lowercase() } }
-    val songs = remember(state.albums) { state.albums.flatMap { it.songs }.sortedBy { it.title.lowercase() } }
+    var order by rememberSaveable { mutableStateOf(Order.TITLE) }
+    val saved by LocalAppContainer.current.offline.songs.collectAsStateWithLifecycle()
+    val albums = remember(state.albums, order) { state.albums.inOrder(order) }
+    val songs = remember(albums, order) { albums.flatMap { it.songs }.let { all -> if (order == Order.TITLE) all.sortedBy { filed(it.title) } else all } }
+    val here = saved.keys
+    val downloaded = remember(albums, here) { albums.filter { a -> a.songs.any { it.id in here } } }
     Refreshable(state) {
         LazyVerticalGrid(
             GridCells.Adaptive(152.dp), Modifier.fillMaxSize().statusBarsPadding(),
             contentPadding = padding.sides(), verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             fun line(key: Any, content: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) { content() }
-            line("title") { ScreenTitle("Library", Modifier.padding(horizontal = GridEdge)) }
-            if (state.albums.isEmpty()) { line("none") { NoLibrary(state) }; return@LazyVerticalGrid }
+            line("title") { ScreenTitle("Library", Modifier.padding(horizontal = GridEdge)) { AddButton(actions) } }
+            if (state.arriving.isNotEmpty()) line("arriving") { Arrivals(state.arriving, Modifier.padding(horizontal = GridEdge)) }
+            if (state.albums.isEmpty()) { line("none") { NoLibrary(state, actions) }; return@LazyVerticalGrid }
             line("shelves") {
-                Row(Modifier.padding(horizontal = GridEdge, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = GridEdge, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Shelf.entries.forEach { FilterChip(shelf == it, { shelf = it }, { Text(it.label) }, shape = CircleShape) }
                 }
             }
+            line("order") {
+                Row(Modifier.padding(horizontal = GridEdge), verticalAlignment = Alignment.CenterVertically) {
+                    val n = when (shelf) { Shelf.ALBUMS -> albums.size; Shelf.ARTISTS -> state.artists.size; Shelf.SONGS -> songs.size; Shelf.DOWNLOADED -> downloaded.sumOf { a -> a.songs.count { saved[it.id]?.done == true } } }
+                    val what = when (shelf) { Shelf.ALBUMS -> "album"; Shelf.ARTISTS -> "artist"; else -> "song" }
+                    Text("$n $what${if (n == 1) "" else "s"}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (shelf != Shelf.ARTISTS) OrderButton(order) { order = it } else Spacer(Modifier.height(48.dp))
+                }
+            }
             when (shelf) {
+                Shelf.DOWNLOADED -> {
+                    if (downloaded.isEmpty()) line("nothing") { Message("Nothing downloaded yet", "Open an album and tap the arrow next to Shuffle to keep it on your phone.") }
+                    items(downloaded, key = { it.id }) { AlbumCard(it, { actions.album(it) }, Modifier.padding(horizontal = GridEdge)) }
+                }
                 Shelf.ALBUMS -> items(albums, key = { it.id }) { AlbumCard(it, { actions.album(it) }, Modifier.padding(horizontal = GridEdge)) }
                 Shelf.ARTISTS -> state.artists.forEach { a -> line("artist:${a.name}") { ArtistRow(a, GridEdge) { actions.artist(a.name) } } }
                 Shelf.SONGS -> items(songs, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { s ->
@@ -253,14 +302,14 @@ fun AlbumScreen(id: String, padding: PaddingValues, actions: Actions, onBack: ()
                             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Spacer(Modifier.height(20.dp))
-                        PlayButtons(album.songs, actions)
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { PlayButtons(album.songs, actions, Modifier.weight(1f)); DownloadButton(album.songs, Modifier.size(56.dp)) }
                     }
                 }
             }
             discs.forEach { (disc, songs) ->
                 if (discs.size > 1) item("disc$disc") { Text("Disc $disc", Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                 items(songs, key = { it.id }) { song ->
-                    SongRow(song, { actions.play(album.songs, album.songs.indexOf(song), false) }, subtitle = song.artist?.takeIf { it != album.artist }) { TrackNumber(song, it) }
+                    SongRow(song, { actions.play(album.songs, album.songs.indexOf(song), false) }, subtitle = song.artist?.takeIf { it != album.artist }) { if (album.id == MusicParser.LOOSE) Cover(album, Modifier.size(48.dp), MaterialTheme.shapes.small, song) else TrackNumber(song, it) }
                 }
             }
         }

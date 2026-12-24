@@ -16,11 +16,14 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
+import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 
@@ -31,7 +34,7 @@ class TorBoxException(message: String, val status: Int, val error: String? = nul
 
 data class SignInCode(val deviceCode: String, val code: String, val page: String, val everySeconds: Int, val expiresInSeconds: Int)
 
-/** The parts of TorBox's API the app uses: signing in, listing files and getting a link to one. */
+/** The parts of TorBox's API the app uses: signing in, listing files, adding to them and getting a link to one. */
 class TorBox(
     private val http: OkHttpClient,
     private val base: String = "https://api.torbox.app/v1/api",
@@ -50,26 +53,83 @@ class TorBox(
 
     /** The account's token once the code was entered; null while it hasn't been. */
     suspend fun finishSignIn(code: SignInCode): String? = try {
-        io { call(url("user/auth/device/token"), buildJsonObject { put("device_code", code.deviceCode) }) }.jsonObject.text("access_token")
+        io { call(url("user/auth/device/token"), buildJsonObject { put("device_code", code.deviceCode) }.toString().toRequestBody("application/json".toMediaType())) }.jsonObject.text("access_token")
     } catch (e: TorBoxException) {
         if (e.error == "DEVICE_CODE_NOT_USED") null else throw e
     }
 
-    /** Everything in the account that has finished, with its files. */
-    suspend fun downloads(): List<Download> {
+    /** What's in the account: finished downloads with their files, and those TorBox is still fetching. */
+    class Listing(val done: List<Download>, val arriving: List<Arriving>)
+
+    /** [fresh] skips TorBox's own copy of the list, which can be minutes old. */
+    suspend fun list(fresh: Boolean = false): Listing {
         val all = LinkedHashMap<String, Download>()
+        val arriving = LinkedHashMap<String, Arriving>()
         var offset = 0
         while (true) {
             val page = io {
                 call(url("downloads/mylist") {
                     addQueryParameter("files", "true"); addQueryParameter("offset", "$offset"); addQueryParameter("limit", "$PAGE")
+                    if (fresh) addQueryParameter("bypass_cache", "true")
                 }, auth = true)
             } as? JsonArray ?: break
-            page.mapNotNull { download(it as? JsonObject ?: return@mapNotNull null) }.forEach { all["${it.type}:${it.id}"] = it }
+            page.filterIsInstance<JsonObject>().forEach { d ->
+                val done = download(d)
+                if (done != null) all["${done.type}:${done.id}"] = done else arriving(d)?.let { arriving[it.id] = it }
+            }
             if (page.size < PAGE) break
             offset += PAGE
         }
-        return all.values.toList()
+        return Listing(all.values.toList(), arriving.values.toList())
+    }
+
+    private fun arriving(d: JsonObject): Arriving? {
+        val id = "${d.text("download_type") ?: return null}:${d.long("id") ?: return null}"
+        val state = d.text("download_state").orEmpty().lowercase()
+        val problem = when {
+            "fail" in state || "error" in state -> "TorBox couldn't fetch this"
+            "stalled" in state -> "Waiting for someone to share it"
+            else -> null
+        }
+        return Arriving(id, d.text("name").orEmpty(), (d["progress"] as? JsonPrimitive)?.doubleOrNull?.toFloat()?.takeIf { it > 0 }, problem)
+    }
+
+    /**
+     * Has TorBox fetch something. Returns the new download as "type:id", or null when TorBox put it
+     * in its queue, where it doesn't have one yet.
+     */
+    suspend fun add(what: Addition): String? = io {
+        when (what) {
+            is Addition.Web -> {
+                if (what.url.substringBefore('?').endsWith(".torrent", ignoreCase = true)) return@io createTorrent { torrentFile(fetchTorrent(what.url)) }
+                val form = FormBody.Builder().add("link", what.url).build()
+                (call(url("webdl/createwebdownload"), form, auth = true) as? JsonObject)?.long("webdownload_id")?.let { "webdl:$it" }
+            }
+            is Addition.Magnet -> createTorrent { addFormDataPart("magnet", what.link) }
+            is Addition.Torrent -> createTorrent { torrentFile(what.bytes) }
+        }
+    }
+
+    /** Whether TorBox already has this torrent, so adding it takes no time. */
+    suspend fun isReady(what: Addition): Boolean {
+        val hash = what.hash ?: return false
+        val found = io { call(url("torrents/checkcached") { addQueryParameter("hash", hash); addQueryParameter("format", "list") }, auth = true) }
+        return (found as? JsonArray)?.isNotEmpty() == true
+    }
+
+    private fun MultipartBody.Builder.torrentFile(bytes: ByteArray) = addFormDataPart("file", "album.torrent", bytes.toRequestBody("application/x-bittorrent".toMediaType()))
+
+    private fun createTorrent(content: MultipartBody.Builder.() -> Unit): String? {
+        // TorBox zips torrents of a hundred files or more unless told not to, and songs in a zip can't be played.
+        val form = MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("allow_zip", "false").apply(content).build()
+        return (call(url("torrents/createtorrent"), form, auth = true) as? JsonObject)?.long("torrent_id")?.let { "torrent:$it" }
+    }
+
+    private fun fetchTorrent(link: String): ByteArray {
+        val bytes = try {
+            http.newCall(Request.Builder().url(link).build()).execute().use { a -> if (a.isSuccessful && a.body.contentLength() <= Addition.MAX_TORRENT) a.body.bytes() else null }
+        } catch (e: IOException) { null } catch (e: IllegalArgumentException) { null }
+        return bytes?.takeIf(Addition::isTorrent) ?: throw TorBoxException("That link doesn't lead to a torrent file.", 0)
     }
 
     private fun download(d: JsonObject): Download? {
@@ -105,10 +165,10 @@ class TorBox(
     private fun url(path: String, block: HttpUrl.Builder.() -> Unit = {}): HttpUrl = "$base/$path".toHttpUrl().newBuilder().apply(block).build()
 
     /** Returns the answer's `data`. */
-    private fun call(url: HttpUrl, body: JsonObject? = null, auth: Boolean = false): JsonElement {
+    private fun call(url: HttpUrl, body: RequestBody? = null, auth: Boolean = false): JsonElement {
         val request = Request.Builder().url(url)
         if (auth) request.header("Authorization", "Bearer ${token() ?: throw TorBoxException("Sign in to TorBox first", 401)}")
-        if (body != null) request.post(body.toString().toRequestBody("application/json".toMediaType()))
+        if (body != null) request.post(body)
         val (status, text) = try {
             http.newCall(request.build()).execute().use { it.code to it.body.string() }
         } catch (e: IOException) {

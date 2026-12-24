@@ -59,7 +59,7 @@ class TorBoxTest {
             if (q["offset"] == "0") ok("[" + (1..1000).joinToString(",") { item(it, "torrent", """"cached":true,"files":$file""") } + "]")
             else ok("[${item(1, "usenet", """"progress":1,"files":$file""")},${item(2, "webdl", """"progress":0.4,"cached":false,"files":$file""")},${item(3, "webdl", """"cached":true,"files":null""")}]")
         }
-        val all = t.downloads()
+        val all = t.list().done
         assertEquals(1001, all.size)
         assertEquals(RemoteFile(0, "n/a.flac", 5), all.last().files.single()); assertEquals("usenet", all.last().type)
     }
@@ -100,8 +100,8 @@ class TorBoxTest {
         first.refresh()
         val album = first.state.value.albums.single()
         assertEquals("Night Bus", album.title)
-        assertArrayEquals(byteArrayOf(1, 2, 3), first.cover(album, deep = true)!!.readBytes())
-        first.cover(album, deep = true); assertEquals(1, fetched)
+        assertArrayEquals(byteArrayOf(1, 2, 3), first.cover(album)!!.readBytes())
+        first.cover(album); assertEquals(1, fetched)
         first.learn("torrent:1:0", ReadTags(Tags("Harbour (Live)", durationMs = 1000), null))
         assertEquals("Harbour (Live)", first.state.value.songs["torrent:1:0"]!!.title)
         kotlinx.coroutines.delay(2_600)

@@ -135,7 +135,7 @@ fun MiniPlayer(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Float, h
             .clickable(onClickLabel = "Open player") { sheet.open() }.dragsSheet(sheet, height).padding(start = 8.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Cover(state.album(song.albumId), Modifier.size(48.dp), CircleShape)
+        Cover(state.album(song.albumId), Modifier.size(48.dp), CircleShape, song)
         Column(Modifier.weight(1f)) {
             Text(song.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
@@ -162,7 +162,7 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
     val container = LocalAppContainer.current
     val state by container.library.state.collectAsStateWithLifecycle()
     val album = state.album(song.albumId)
-    val cover = rememberCover(album)
+    val cover = rememberCover(album, song)
     var queue by remember { mutableStateOf(false) }
     PredictiveBackHandler(sheet.shown) { progress ->
         try {
@@ -191,11 +191,11 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                 }
                 val frame = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp)
                 if (wide) Row(frame, horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Cover(album, Modifier.fillMaxHeight(), MaterialTheme.shapes.extraLarge)
+                    Cover(album, Modifier.fillMaxHeight(), MaterialTheme.shapes.extraLarge, song)
                     Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) { header(); Controls(now, song, sheet, actions) }
                 } else Column(frame, horizontalAlignment = Alignment.CenterHorizontally) {
                     header()
-                    Box(Modifier.weight(1f).padding(vertical = 24.dp), contentAlignment = Alignment.Center) { Cover(album, Modifier.widthIn(max = 480.dp), MaterialTheme.shapes.extraLarge) }
+                    Box(Modifier.weight(1f).padding(vertical = 24.dp), contentAlignment = Alignment.Center) { Cover(album, Modifier.widthIn(max = 480.dp), MaterialTheme.shapes.extraLarge, song) }
                     Controls(now, song, sheet, actions)
                     Spacer(Modifier.height(24.dp))
                 }
@@ -262,7 +262,7 @@ private fun QueueSheet(now: NowPlaying, onDismiss: () -> Unit) {
                     Modifier.fillMaxWidth().clickable { container.player.skipTo(i) }.padding(start = 24.dp, end = 12.dp).height(64.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
-                    Cover(state.album(song?.albumId), Modifier.size(44.dp), MaterialTheme.shapes.small)
+                    Cover(state.album(song?.albumId), Modifier.size(44.dp), MaterialTheme.shapes.small, song)
                     Column(Modifier.weight(1f)) {
                         Text(song?.title ?: "No longer in your TorBox", style = MaterialTheme.typography.bodyLarge, color = if (i == now.index) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         song?.artist?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }

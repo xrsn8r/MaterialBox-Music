@@ -1,5 +1,10 @@
 package app.materialbox.music.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -25,6 +30,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +42,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -107,17 +114,24 @@ private fun Player() {
 
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val padding = PaddingValues(bottom = inset + 32.dp + (if (showBar) NavBarControlHeight else 0.dp) + (if (song != null) NavBarControlHeight + 12.dp else 0.dp))
+    var adding by rememberSaveable { mutableStateOf(false) }
+    val incoming by container.incoming.collectAsStateWithLifecycle()
     val actions = remember(nav) {
         Actions(
             album = { nav.navigate(AlbumRoute(it.id)) { launchSingleTop = true } },
             artist = { nav.navigate(ArtistRoute(it)) { launchSingleTop = true } },
             play = { songs, start, shuffled ->
-                container.player.play(songs.map { it.id }, start, shuffled)
+                val chosen = songs.getOrNull(start)
+                val list = container.playable(songs)
+                container.player.play(list.map { it.id }, list.indexOf(chosen).coerceAtLeast(0), shuffled)
                 songs.map { it.albumId }.distinct().singleOrNull()?.takeIf { it != MusicParser.LOOSE }?.let { id -> container.scope.launch { container.settings.playedAlbum(id) } }
             },
+            add = { adding = true },
         )
     }
 
+    WatchArrivals()
+    AskToNotify()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = constraints.maxHeight.toFloat()
         NavHost(
@@ -148,6 +162,19 @@ private fun Player() {
             MiniPlayer(now, song, sheet, height, haze, Modifier.align(Alignment.BottomCenter).padding(start = side, end = side, bottom = bottom.coerceAtLeast(0.dp)).fillMaxWidth())
             if (sheet.shown) NowPlayingPage(now, song, sheet, height, actions)
         }
+    }
+    if (adding || incoming != null) key(incoming) { AddMusicSheet(incoming) { adding = false; container.incoming.value = null } }
+}
+
+/** Downloads show their progress in a notification, so the first one asks whether that's all right. They work either way. */
+@Composable
+private fun AskToNotify() {
+    val context = LocalContext.current
+    val songs by LocalAppContainer.current.offline.songs.collectAsStateWithLifecycle()
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val running = songs.values.any { !it.done && !it.failed }
+    LaunchedEffect(running) {
+        if (running && Build.VERSION.SDK_INT >= 33 && context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) runCatching { ask.launch(Manifest.permission.POST_NOTIFICATIONS) }
     }
 }
 

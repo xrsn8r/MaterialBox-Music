@@ -23,27 +23,34 @@ object MusicParser {
         val loose = ArrayList<Song>()
         val albums = downloads.flatMap { d ->
             val files = d.files.map { File(it, it.path.split('/').filter(String::isNotEmpty)) }.filter { it.parts.isNotEmpty() }
-            val audio = files.filter { it.extension in AUDIO }
+            val audio = best(files.filter { it.extension in AUDIO })
             if (audio.size == 1 && audio[0].parts.size == 1) {
                 loose += song(audio[0], d, LOOSE, "Singles", null, null, numbered = false)
                 return@flatMap emptyList()
             }
-            audio.groupBy { it.albumFolder }.map { (folder, songs) -> album(d, folder, songs, files) }
+            val folders = audio.groupBy { it.albumFolder }
+            folders.map { (folder, songs) -> album(d, folder, songs, files, only = folders.size == 1) }
         }
         val singles = if (loose.isEmpty()) emptyList() else listOf(Album(LOOSE, "Singles", null, null, loose.sortedBy { it.title.lowercase() }))
         return albums.sortedByDescending { it.addedAt } + singles
     }
 
+    /** The same song in several formats side by side counts once: lossless first, then the biggest. */
+    private fun best(audio: List<File>): List<File> = audio.groupBy { it.parts.dropLast(1) to it.stem }.values.map { same ->
+        same.maxWith(compareBy<File> { it.extension == "flac" }.thenBy { it.extension == "wav" }.thenBy { it.file.size })
+    }
+
     private class File(val file: RemoteFile, val parts: List<String>) {
         val name = parts.last()
         val extension = name.substringAfterLast('.', "").lowercase()
+        val stem = name.substringBeforeLast('.').lowercase()
         private val folders = parts.dropLast(1)
         val disc: Int? = folders.lastOrNull()?.let { DISC.matchEntire(it)?.groupValues?.get(1)?.toIntOrNull() }
         val albumFolder: List<String> = if (disc != null) folders.dropLast(1) else folders
         val artFolder: List<String> = if (folders.lastOrNull()?.let(EXTRAS::matches) == true) folders.dropLast(1) else albumFolder
     }
 
-    private fun album(d: Download, folder: List<String>, songs: List<File>, all: List<File>): Album {
+    private fun album(d: Download, folder: List<String>, songs: List<File>, all: List<File>, only: Boolean): Album {
         val id = "${d.type}:${d.id}/${folder.joinToString("/")}"
         val named = folder(folder.lastOrNull() ?: d.name)
         val parent = folder.getOrNull(folder.size - 2)?.let { folder(it) }
@@ -54,13 +61,16 @@ object MusicParser {
             .sortedWith(compareBy<Song> { it.disc ?: 1 }.thenBy { it.track ?: Int.MAX_VALUE }.thenBy { it.title.lowercase() })
         return Album(
             id, named.title, if (artist != null && various) "Various artists" else artist, named.year, tracks,
-            cover(all.filter { it.artFolder == folder })?.let { "${FileRef(d.type, d.id, it.file.id)}" }, d.addedAt,
+            // An album on its own can also have its pictures in a folder with any name.
+            (cover(all.filter { it.artFolder == folder }, songs) ?: if (only) cover(all, songs) else null)?.let { "${FileRef(d.type, d.id, it.file.id)}" }, d.addedAt,
         )
     }
 
     /** The front cover, by name first; any other picture only if it's the only choice. Huge scans are skipped. */
-    private fun cover(files: List<File>): File? = files
+    private fun cover(files: List<File>, songs: List<File>): File? = files
         .filter { it.extension in IMAGES && it.file.size in 1..MAX_COVER }
+        // Spectrograms and the like are named after the song they belong to.
+        .filter { image -> "spectr" !in image.stem && (songs.size == 1 || songs.none { image.stem.startsWith(it.stem) }) }
         .minByOrNull {
             val n = it.name.lowercase()
             when {

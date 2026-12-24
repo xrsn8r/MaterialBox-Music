@@ -27,6 +27,8 @@ data class LibraryState(
     val loaded: Boolean = false,
     val refreshing: Boolean = false,
     val error: String? = null,
+    /** Music added from this phone that TorBox is still fetching. */
+    val arriving: List<Arriving> = emptyList(),
 ) {
     val songs: Map<String, Song> by lazy { albums.flatMap { it.songs }.associateBy { it.id } }
     private val byId by lazy { albums.associateBy { it.id } }
@@ -54,6 +56,9 @@ class MusicLibrary(
     private val readTags: suspend (Song) -> ReadTags?,
     private val download: suspend (FileRef) -> ByteArray,
     private val shrink: (ByteArray) -> ByteArray?,
+    /** Songs kept on the phone. They stay in the library even after TorBox lets go of them. */
+    private val saved: () -> Set<String> = { emptySet() },
+    private val lookup: suspend (artist: String, title: String, single: Boolean) -> ByteArray? = { _, _, _ -> null },
 ) {
     private val json = Json { ignoreUnknownKeys = true }
     private val _state = MutableStateFlow(LibraryState())
@@ -65,6 +70,8 @@ class MusicLibrary(
     private val listFile = File(dir, "library.json")
     private val tagsFile = File(dir, "tags.json")
     private val coverDir = File(dir, "covers")
+    private val addingFile = File(dir, "adding.json")
+    private var adding = emptyMap<String, String>()
 
     /** Rises when a cover was saved, so pages showing it look again. */
     private val _covers = MutableStateFlow(0)
@@ -75,24 +82,74 @@ class MusicLibrary(
             coverDir.mkdirs()
             downloads = read(listFile, ListSerializer(Download.serializer())) ?: emptyList()
             tags = read(tagsFile, MapSerializer(String.serializer(), Tags.serializer())) ?: emptyMap()
+            adding = read(addingFile, NAMES) ?: emptyMap()
         }
+        _state.update { it.copy(arriving = adding.map { (id, name) -> Arriving(id, name) }) }
         if (listFile.exists()) publish()
     }
 
-    suspend fun refresh() {
+    /** [quiet] is for looking again by itself: no spinner and no message. [thorough] also gives missing covers another try. */
+    suspend fun refresh(quiet: Boolean = false, thorough: Boolean = false) {
         if (_state.value.refreshing) return
-        _state.update { it.copy(refreshing = true, error = null) }
+        if (!quiet) _state.update { it.copy(refreshing = true, error = null) }
+        if (thorough) forgetMissingCovers()
         try {
-            attempt { torbox.downloads() }.onSuccess { all ->
+            attempt { torbox.list(fresh = quiet || thorough || adding.isNotEmpty()) }.onSuccess { all ->
                 lock.withLock {
-                    downloads = withContext(Dispatchers.Default) { all.mapNotNull(::music) }
+                    follow(all)
+                    downloads = withContext(Dispatchers.Default) { keepSaved(all.done.mapNotNull(::music)) }
                     withContext(Dispatchers.IO) { write(listFile, ListSerializer(Download.serializer()), downloads) }
                     publish()
                 }
-            }.onFailure { e -> _state.update { it.copy(error = e.message ?: "Couldn't read your TorBox library") } }
+            }.onFailure { e -> if (!quiet) _state.update { it.copy(error = e.message ?: "Couldn't read your TorBox library") } }
         } finally {
-            _state.update { it.copy(refreshing = false) }
+            if (!quiet) _state.update { it.copy(refreshing = false) }
         }
+    }
+
+    /** Songs on the phone whose download is gone from TorBox. */
+    private fun keepSaved(now: List<Download>): List<Download> {
+        val here = now.mapTo(HashSet()) { it.type to it.id }
+        val saved = saved()
+        return now + downloads.filter { (it.type to it.id) !in here }.mapNotNull { d ->
+            val (songs, pictures) = d.files.partition { it.path.substringAfterLast('.').lowercase() in MusicParser.AUDIO }
+            songs.filter { "${FileRef(d.type, d.id, it.id)}" in saved }.ifEmpty { null }?.let { d.copy(files = it + pictures) }
+        }
+    }
+
+    /** Asks TorBox to fetch something and shows it as on its way until its songs are here. */
+    suspend fun add(what: Addition) {
+        val id = torbox.add(what)
+        val name = when (what) { is Addition.Magnet -> what.name; is Addition.Torrent -> what.name.removeSuffix(".torrent"); is Addition.Web -> null } ?: "New music"
+        if (id != null) lock.withLock { setAdding(adding + (id to name)); _state.update { s -> s.copy(arriving = s.arriving.filter { it.id != id } + Arriving(id, name)) } }
+        refresh(quiet = true)
+    }
+
+    /** Stops showing it. TorBox carries on. */
+    suspend fun dismiss(id: String) = lock.withLock { setAdding(adding - id); _state.update { s -> s.copy(arriving = s.arriving.filter { it.id != id }) } }
+
+    /** Only what was added here: the account can also be fetching films. */
+    private suspend fun follow(all: TorBox.Listing) {
+        if (adding.isEmpty()) return
+        val done = all.done.associateBy { "${it.type}:${it.id}" }
+        val waiting = all.arriving.associateBy { it.id }
+        val left = adding.keys.mapNotNull { id ->
+            val name = adding.getValue(id)
+            val d = done[id]
+            when {
+                d != null && music(d) != null -> null
+                d != null -> Arriving(id, d.name.ifEmpty { name }, 1f, "There's no music in this that the app can play")
+                else -> waiting[id]?.let { if (it.name.isEmpty()) it.copy(name = name) else it } ?: Arriving(id, name)
+            }
+        }
+        setAdding(left.associate { it.id to it.name })
+        _state.update { it.copy(arriving = left) }
+    }
+
+    private suspend fun setAdding(now: Map<String, String>) {
+        if (now == adding) return
+        adding = now
+        withContext(Dispatchers.IO) { write(addingFile, NAMES, now) }
     }
 
     /** Keeps only songs and pictures; null for a download without music. */
@@ -109,7 +166,7 @@ class MusicLibrary(
 
     suspend fun clear() = lock.withLock {
         withContext(Dispatchers.IO) { dir.deleteRecursively(); dir.mkdirs(); coverDir.mkdirs() }
-        downloads = emptyList(); tags = emptyMap(); noCover.clear()
+        downloads = emptyList(); tags = emptyMap(); adding = emptyMap(); noCover.clear()
         _state.value = LibraryState()
     }
 
@@ -123,7 +180,7 @@ class MusicLibrary(
                 saveTagsSoon()
             }
         }
-        if (read.picture != null && song.albumId != MusicParser.LOOSE && !coverFile(song.albumId).exists()) save(song.albumId, read.picture)
+        if (read.picture != null && !coverFile(coverKey(song)).exists()) save(coverKey(song), read.picture)
     }
 
     private var saving = false
@@ -137,41 +194,72 @@ class MusicLibrary(
     }
 
     private val coverSlots = Semaphore(2)
-    private val noCover = ConcurrentHashMap.newKeySet<String>()
+    /** When to look again for covers that couldn't be looked up just now. */
+    private val noCover = ConcurrentHashMap<String, Long>()
 
-    fun coverFile(albumId: String) = File(coverDir, MessageDigest.getInstance("SHA-1").digest(albumId.toByteArray()).joinToString("") { "%02x".format(it) } + ".jpg")
+    fun coverFile(key: String) = File(coverDir, MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) } + ".jpg")
+    /** Left when a cover is nowhere to be found, so it isn't looked for on every start. */
+    private fun missingFile(key: String) = File(coverDir, coverFile(key).name.replace(".jpg", ".none"))
 
-    /**
-     * The album's cover as a file on the phone, fetched the first time. [deep] also looks inside the
-     * first song, which costs a little more data, and picks up the album's real name on the way.
-     */
-    suspend fun cover(album: Album, deep: Boolean): File? {
-        val file = coverFile(album.id)
-        if (file.exists()) return file
-        if (album.id == MusicParser.LOOSE || album.id in noCover) return null
-        return coverSlots.withPermit {
-            if (file.exists()) return@withPermit file
-            album.coverFile?.let(FileRef::parse)?.let { ref -> attempt { save(album.id, download(ref)) }.getOrNull()?.let { return@withPermit it } }
-            if (!deep) return@withPermit null
-            attempt {
-                val song = album.songs.first()
-                val read = readTags(song)
-                if (read?.picture == null) noCover += album.id
-                read?.let { learn(song.id, it) }
-            }
-            file.takeIf { it.exists() }
+    /** The album's cover as a file on the phone. The first time it comes from TorBox, a song, or the cover search. */
+    suspend fun cover(album: Album): File? = cover(album.id, album.coverFile, listOf(album.songs.first(), album.songs.last()).distinct()) {
+        // Reading the songs may have corrected the names.
+        val a = _state.value.album(album.id) ?: album
+        a.artist?.let { lookup(it, a.title, false) }
+    }
+
+    /** A single's own cover; for any other song, its album's. */
+    suspend fun cover(song: Song): File? {
+        if (song.albumId != MusicParser.LOOSE) return _state.value.album(song.albumId)?.let { cover(it) }
+        return cover(song.id, null, listOf(song)) {
+            val s = _state.value.songs[song.id] ?: song
+            s.artist?.let { lookup(it, s.title, true) }
         }
     }
 
-    private suspend fun save(albumId: String, picture: ByteArray): File? = withContext(Dispatchers.IO) {
+    private suspend fun cover(key: String, picture: String?, songs: List<Song>, search: suspend () -> ByteArray?): File? {
+        val file = coverFile(key)
+        if (file.exists()) return file
+        fun hopeless() = (noCover[key] ?: 0) > System.currentTimeMillis() || missingFile(key).let { it.exists() && it.lastModified() > System.currentTimeMillis() - LOOK_AGAIN_MS }
+        if (hopeless()) return null
+        return coverSlots.withPermit {
+            if (file.exists()) return@withPermit file
+            if (hopeless()) return@withPermit null
+            var reached = true
+            suspend fun <T> tryTo(block: suspend () -> T): T? = attempt { block() }.onFailure { reached = false }.getOrNull()
+            picture?.let(FileRef::parse)?.let { ref -> tryTo { save(key, download(ref)) }?.let { return@withPermit it } }
+            for (song in songs) {
+                tryTo { readTags(song)?.let { learn(song.id, it) } }
+                if (file.exists()) return@withPermit file
+            }
+            tryTo { search()?.let { save(key, it) } }?.let { return@withPermit it }
+            if (reached) withContext(Dispatchers.IO) { missingFile(key).writeWhole(ByteArray(0)) } else noCover[key] = System.currentTimeMillis() + TRY_AGAIN_MS
+            null
+        }
+    }
+
+    suspend fun forgetMissingCovers() {
+        noCover.clear()
+        withContext(Dispatchers.IO) { coverDir.listFiles { f -> f.name.endsWith(".none") }?.forEach { it.delete() } }
+        _covers.update { it + 1 }
+    }
+
+    private suspend fun save(key: String, picture: ByteArray): File? = withContext(Dispatchers.IO) {
         val small = shrink(picture) ?: return@withContext null
-        coverFile(albumId).also { it.writeWhole(small); _covers.update { n -> n + 1 } }
+        coverFile(key).also { it.writeWhole(small); _covers.update { n -> n + 1 } }
     }
 
     private fun <T> read(file: File, type: KSerializer<T>): T? = runCatching { json.decodeFromString(type, file.readText()) }.getOrNull()
     private fun <T> write(file: File, type: KSerializer<T>, value: T) = file.writeWhole(json.encodeToString(type, value).toByteArray())
 
     companion object {
+        private val NAMES = MapSerializer(String.serializer(), String.serializer())
+        private const val LOOK_AGAIN_MS = 7 * 24 * 3_600_000L
+        private const val TRY_AGAIN_MS = 5 * 60_000L
+
+        /** What a song's cover is kept under: its album or, for a single, the song itself. */
+        fun coverKey(song: Song) = if (song.albumId == MusicParser.LOOSE) song.id else song.albumId
+
         /** Albums from file names, corrected by the tags that are known so far. */
         fun build(downloads: List<Download>, tags: Map<String, Tags>): List<Album> = MusicParser.albums(downloads).map { album ->
             val known = album.songs.mapNotNull { tags[it.id] }

@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -16,6 +17,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasContentDescription
@@ -29,6 +32,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
 import app.materialbox.music.data.SignInCode
 import app.materialbox.music.data.ThemeMode
 import app.materialbox.music.player.NowPlaying
@@ -74,6 +79,8 @@ class ScreensTest {
                 val songs = tracks.mapIndexed { t, s -> """{"id":$t,"name":"$n/0${t + 1} - $s.flac","size":${flac.size}}""" }
                 """{"id":${i + 1},"name":"$n","download_type":"torrent","created_at":"2026-01-0${9 - i}","cached":true,"files":[${(songs + if (art(i) != null) listOf("""{"id":50,"name":"$n/cover.jpg","size":9000}""") else emptyList()).joinToString(",")}]}"""
             } )
+            path.endsWith("/createtorrent") -> ok("""{"torrent_id":90}""")
+            path.endsWith("/checkcached") -> ok("""[{"hash":"x"}]""")
             path.endsWith("/requestdl") -> ok("\"${self()}/cdn/${q["torrent_id"]}/${q["file_id"]}\"")
             path.startsWith("/cdn/") -> { val (id, file) = path.removePrefix("/cdn/").split('/').map { it.toInt() }; if (file == 50) 200 to art(id - 1)!! else 200 to flac }
             else -> no(404, "NOT_FOUND")
@@ -84,7 +91,7 @@ class ScreensTest {
     private fun art(i: Int): ByteArray? = if (i !in 1..5) null else System.getenv("MB_ART")?.let { File(it, "c$i.jpg").readBytes() } ?: plainCover
     private lateinit var plainCover: ByteArray
 
-    private val container by lazy { AppContainer(RuntimeEnvironment.getApplication(), torbox.url, connectPlayer = false) }
+    private val container by lazy { AppContainer(RuntimeEnvironment.getApplication(), torbox.url, connectPlayer = false, coverUrl = torbox.url) }
     /** The first use of pictures has to be on the main thread, or Robolectric's graphics abort the process. */
     @Before fun warmUp() {
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocateDirect(4))
@@ -159,6 +166,52 @@ class ScreensTest {
         assertTrue(compose.onAllNodes(hasContentDescription("Close player")).fetchSemanticsNodes().isEmpty())
         compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); shot("settings")
         shows("63 songs in 7 albums")
+    }
+
+    @Test fun addingMusic() {
+        show { AppRoot(signedIn = true) }
+        signIn()
+        compose.onNodeWithContentDescription("Add music").performClick(); settle()
+        compose.onNodeWithText("Add to TorBox").assertIsNotEnabled()
+        compose.onNode(hasSetTextAction()).performTextInput("paper boats"); shows("That doesn't look like a link.")
+        compose.onNode(hasSetTextAction()).performTextReplacement("magnet:?xt=urn:btih:${"a".repeat(40)}&dn=Wren+Hollow+-+Lanterns")
+        shows("Ready instantly: TorBox already has this."); settle()
+        compose.onNodeWithText("Add to TorBox").performClick()
+        until { compose.waitForIdle(); container.library.state.value.arriving.isNotEmpty() }
+        compose.mainClock.advanceTimeBy(1_500); settle()
+        shows("Wren Hollow - Lanterns"); shot("arriving")
+        compose.onNodeWithContentDescription("Hide Wren Hollow - Lanterns").performClick()
+        until { compose.waitForIdle(); container.library.state.value.arriving.isEmpty() }
+    }
+
+    @Test fun theAddForm() {
+        container.scope.launch { container.signIn("tok") }
+        show { androidx.compose.foundation.layout.Column(Modifier.padding(top = 48.dp)) {
+            app.materialbox.music.ui.AddMusic(app.materialbox.music.data.Addition.Magnet("magnet:?xt=urn:btih:${"a".repeat(40)}&dn=Wren+Hollow+-+Lanterns")) {}
+            app.materialbox.music.ui.AddMusic(app.materialbox.music.data.Addition.Torrent("Lanterns.torrent", ByteArray(30))) {}
+        } }
+        shows("Ready instantly: TorBox already has this."); compose.onNodeWithText("Lanterns.torrent").assertIsDisplayed(); shot("add")
+    }
+
+    @Test fun aLinkFromAnotherAppOpensTheSheet() {
+        show { AppRoot(signedIn = true) }
+        signIn()
+        container.incoming.value = app.materialbox.music.data.Addition.Torrent("Lanterns.torrent", ByteArray(30))
+        shows("Lanterns.torrent"); compose.onNodeWithText("Add to TorBox").assertIsEnabled()
+        assertTrue("Nothing is added by itself", torbox.asked.none { "createtorrent" in it })
+    }
+
+    @Test fun downloadingAndSorting() {
+        show { AppRoot(signedIn = true) }
+        signIn()
+        val album = container.library.state.value.albums.first { it.title == "Paper Boats" }
+        container.offline.pretend(album.songs.mapIndexed { i, s -> s.id to app.materialbox.music.player.Saved(i < 3, if (i == 3) 0.6f else 0f) }.toMap())
+        compose.onNode(hasContentDescription("Library") or hasText("Library")).performClick(); settle()
+        shows("7 albums"); compose.onNodeWithContentDescription("Sort by", useUnmergedTree = true).performClick(); settle()
+        compose.onNodeWithText("Artist").performClick(); compose.waitForIdle()
+        compose.onNodeWithText("Downloaded").performClick(); compose.waitForIdle(); shows("3 songs"); shot("downloaded")
+        compose.onNodeWithText("Paper Boats").performClick(); compose.waitForIdle(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("album-downloading")
+        compose.onNodeWithContentDescription("Downloading album", useUnmergedTree = true).performClick(); shows("Stop downloading?")
     }
 
     @Test fun searching() {

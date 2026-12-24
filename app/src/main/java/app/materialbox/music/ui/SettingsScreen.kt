@@ -52,6 +52,10 @@ fun SettingsScreen(padding: PaddingValues) {
     var signOut by remember { mutableStateOf(false) }
     var cleared by remember { mutableIntStateOf(0) }
     val cached by produceState(0L, cleared) { value = withContext(Dispatchers.IO) { container.cachedBytes } }
+    val saved by container.offline.songs.collectAsStateWithLifecycle()
+    val downloaded by produceState(0L, saved.values.count { it.done }) { value = withContext(Dispatchers.IO) { container.offline.bytes } }
+    var removeAll by remember { mutableStateOf(false) }
+    fun size(bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 16.dp).padding(padding),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -60,7 +64,7 @@ fun SettingsScreen(padding: PaddingValues) {
         Card("TorBox") {
             Note(if (state.refreshing) "Looking for new music…" else state.error ?: "${songCount(state.songs.size)} in ${state.albums.size} albums")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton({ container.scope.launch { container.library.refresh() } }, enabled = !state.refreshing) { Text("Refresh") }
+                FilledTonalButton({ container.scope.launch { container.library.refresh(thorough = true) } }, enabled = !state.refreshing) { Text("Refresh") }
                 TextButton({ signOut = true }) { Text("Sign out") }
             }
         }
@@ -70,17 +74,17 @@ fun SettingsScreen(padding: PaddingValues) {
                     FilterChip(prefs?.theme == m, { container.scope.launch { container.settings.setTheme(m) } }, { Text(m.name.lowercase().replaceFirstChar(Char::uppercase)) }, shape = CircleShape)
                 }
             }
-            val black = prefs?.pureBlack == true
-            Row(
-                Modifier.fillMaxWidth().toggleable(black, role = Role.Switch) { on -> container.scope.launch { container.settings.setPureBlack(on) } }.padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) { Text("Pure black", style = MaterialTheme.typography.bodyLarge); Note("In dark mode") }
-                Switch(black, null)
-            }
+            Setting("Pure black", "In dark mode", prefs?.pureBlack == true) { container.settings.setPureBlack(it) }
+            Setting("Find missing covers", "Looks up the artist and title on Deezer when an album came without a cover", prefs?.findCovers == true) { container.settings.setFindCovers(it); if (it) container.library.forgetMissingCovers() }
+        }
+        Card("Downloads") {
+            val done = saved.values.count { it.done }
+            Note(if (done == 0) "Nothing downloaded yet." else "${songCount(done)} on this phone, using ${size(downloaded)}.")
+            Setting("Only on Wi-Fi", "Downloads wait until you're on Wi-Fi", prefs?.wifiOnly == true) { container.settings.setWifiOnly(it) }
+            if (saved.isNotEmpty()) FilledTonalButton({ removeAll = true }) { Text("Remove all") }
         }
         Card("Storage") {
-            Note("Songs you've played are kept for a while, so playing them again uses no data. Using ${android.text.format.Formatter.formatShortFileSize(context, cached)} of up to 2 GB.")
+            Note("Songs you've played are kept for a while, so playing them again uses no data. Using ${size(cached)} of up to 2 GB.")
             FilledTonalButton({ container.scope.launch { withContext(Dispatchers.IO) { container.clearCache() }; cleared++ } }, enabled = cached > 0) { Text("Clear") }
         }
         Card("Updates") {
@@ -88,12 +92,30 @@ fun SettingsScreen(padding: PaddingValues) {
             UpdateDetails(update, container.updates)
         }
     }
+    if (removeAll) AlertDialog(
+        { removeAll = false }, title = { Text("Remove all downloads?") },
+        text = { Text("They stay in TorBox, except songs that are no longer there.") },
+        confirmButton = { TextButton({ removeAll = false; container.offline.removeAll() }) { Text("Remove all") } },
+        dismissButton = { TextButton({ removeAll = false }) { Text("Cancel") } },
+    )
     if (signOut) AlertDialog(
         { signOut = false }, title = { Text("Sign out of TorBox?") },
-        text = { Text("Your music stays in TorBox. This phone forgets your library and the songs it kept.") },
+        text = { Text("Your music stays in TorBox. This phone forgets your library and removes your downloads.") },
         confirmButton = { TextButton({ signOut = false; container.scope.launch { container.signOut() } }) { Text("Sign out") } },
         dismissButton = { TextButton({ signOut = false }) { Text("Cancel") } },
     )
+}
+
+@Composable
+private fun Setting(title: String, note: String, on: Boolean, change: suspend (Boolean) -> Unit) {
+    val scope = LocalAppContainer.current.scope
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch) { scope.launch { change(it) } }.padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Column(Modifier.weight(1f)) { Text(title, style = MaterialTheme.typography.bodyLarge); Note(note) }
+        Switch(on, null)
+    }
 }
 
 @Composable

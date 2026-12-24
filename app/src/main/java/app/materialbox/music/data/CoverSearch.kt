@@ -1,0 +1,68 @@
+package app.materialbox.music.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runInterruptible
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.IOException
+
+/** Finds covers for music that came without one, by artist and title, in Deezer's public catalogue. */
+class CoverSearch(private val http: OkHttpClient, private val base: String = "https://api.deezer.com") {
+
+    /** The picture, or null when there's no close match. A wrong cover is worse than none. Throws when it can't be reached. */
+    suspend fun find(artist: String, title: String, single: Boolean): ByteArray? = runInterruptible(Dispatchers.IO) {
+        val name = core(title)
+        val (path, field) = if (single) "search" to "track" else "search/album" to "album"
+        val queries = listOf("""artist:"${quoted(artist)}" $field:"${quoted(name)}"""", "$artist $name")
+        val url = queries.firstNotNullOfOrNull { q -> results(path, q).firstNotNullOfOrNull { match(it, artist, name) } } ?: return@runInterruptible null
+        get(url).use { it.body.bytes() }
+    }
+
+    private fun results(path: String, query: String): List<JsonObject> {
+        val url = "$base/$path".toHttpUrl().newBuilder().addQueryParameter("q", query).addQueryParameter("limit", "10").build()
+        val answer = Json.parseToJsonElement(get(url.toString()).use { it.body.string() }).jsonObject
+        if ("error" in answer) throw IOException("The cover search is busy")
+        return (answer["data"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+    }
+
+    private fun match(found: JsonObject, artist: String, title: String): String? {
+        val by = (found["artist"] as? JsonObject)?.text("name") ?: return null
+        if (!same(by, artist) || plain(core(found.text("title") ?: return null)) != plain(title)) return null
+        val album = found["album"] as? JsonObject ?: found
+        // Without a picture of its own, the address leads to a grey stand-in.
+        if (album.text("md5_image").isNullOrEmpty()) return null
+        return album.text("cover_xl") ?: album.text("cover_big")
+    }
+
+    private fun get(url: String) = http.newCall(Request.Builder().url(url).build()).execute().also {
+        if (!it.isSuccessful) { it.close(); throw IOException("The cover search answered ${it.code}") }
+    }
+
+    private fun JsonObject.text(key: String) = runCatching { this[key]?.jsonPrimitive?.contentOrNull }.getOrNull()
+
+    companion object {
+        private val EXTRA = Regex("""\s*[(\[][^)\]]*(?:remaster|deluxe|edition|expanded|anniversary|bonus|version|feat|ft\.|explicit|mono|stereo|vinyl|flac|reissue)[^)\]]*[)\]]""", RegexOption.IGNORE_CASE)
+        private val TAIL = Regex("""\s+-\s+(?:\d{4}\s+)?(?:remaster(?:ed)?|deluxe|single|ep)\b.*$""", RegexOption.IGNORE_CASE)
+        private val MARKS = Regex("\\p{Mn}+")
+
+        /** The title without "(Deluxe Edition)", "- 2011 Remaster" and the like. */
+        fun core(title: String) = title.replace(EXTRA, "").replace(TAIL, "").trim().ifEmpty { title }
+        fun plain(s: String) = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD).replace(MARKS, "").lowercase().replace("&", "and").filter(Char::isLetterOrDigit)
+
+        private fun same(a: String, b: String): Boolean {
+            val x = plain(a).removePrefix("the"); val y = plain(b).removePrefix("the")
+            if (x.isEmpty() || y.isEmpty()) return a.trim().equals(b.trim(), ignoreCase = true)
+            // "Ivy Lane feat. Saltwind" is still Ivy Lane.
+            return x == y || (minOf(x.length, y.length) >= 4 && (x.startsWith(y) || y.startsWith(x)))
+        }
+
+        private fun quoted(s: String) = s.replace('"', ' ')
+    }
+}

@@ -6,4 +6,10 @@
 
 **Playback** (`player/`). A song's address inside the app is `torbox://type/download/file` and never changes. `TorBoxSource` swaps it for a real link when a song loads, and gets a new one if TorBox has closed it (after three hours). The cache is keyed by the lasting address, so it survives new links.
 
+**Adding** (`Additions.kt`, `TorBox.add`). The library remembers what was added on this phone and shows only that as on its way, because the account can also be fetching films. While something is on its way and the app is open, it looks again every eight seconds.
+
+**Covers** come from, in order: a picture in the album's folder, the first or last song, and Deezer's catalogue when artist and title match. Singles each have their own. When nothing is found, a marker keeps the app from looking again for a week; pulling down to refresh clears it.
+
+**Downloads** (`Offline.kt`) use media3's download manager and a cache of their own that's never cleaned up by itself. The player looks there first, then in the cache of played songs, then at TorBox. Downloaded songs stay in the library even when TorBox no longer has them.
+
 **The TorBox token** goes into link requests as part of the address, because the API wants it there. So network errors are never passed on as they are, and `TorBoxSource` reports only the lasting address.

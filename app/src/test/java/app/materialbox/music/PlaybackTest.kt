@@ -2,6 +2,8 @@ package app.materialbox.music
 
 import android.content.ComponentName
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Looper
 import androidx.media3.session.MediaSessionService
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
@@ -20,6 +22,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetworkCapabilities
 import java.time.Duration
 
 /** The whole path of a song: a tap, the background service, TorBox's link, the file, and what's learned from it. */
@@ -28,7 +31,7 @@ import java.time.Duration
 class PlaybackTest {
     class App : MusicApp() {
         lateinit var url: String
-        override val container by lazy { AppContainer(this, url, connectPlayer = false) }
+        override val container by lazy { AppContainer(this, url, connectPlayer = false, coverUrl = url) }
     }
 
     @get:Rule val codecs: ShadowMediaCodecConfig = ShadowMediaCodecConfig.withAllDefaultSupportedCodecs()
@@ -106,6 +109,35 @@ class PlaybackTest {
         container.player.play(songs.take(1))
         until("playing again") { container.player.now.value.playing }
         assertEquals(before, box.asked.size)
+    }
+
+    /** Robolectric's phone starts on mobile data. */
+    private fun network(vararg capabilities: Int) {
+        val manager = app.getSystemService(ConnectivityManager::class.java)
+        val now = ShadowNetworkCapabilities.newInstance()
+        capabilities.forEach { shadowOf(now).addCapability(it) }
+        shadowOf(manager).setNetworkCapabilities(manager.activeNetwork, now)
+        shadowOf(manager).networkCallbacks.toList().forEach { it.onCapabilitiesChanged(manager.activeNetwork!!, now) }
+    }
+
+    @Test fun downloadedSongsPlayWithoutTorBox() {
+        val online = intArrayOf(NetworkCapabilities.NET_CAPABILITY_INTERNET, NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        network(*online)
+        until("settings") { container.settings.prefs.value != null }
+        container.offline.download(songs.take(1))
+        repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(5) }
+        assertFalse("Waits for Wi-Fi", container.offline.songs.value.getValue(songs[0]).done); assertEquals(0, linksGiven)
+        container.scope.launch { container.settings.setWifiOnly(false) }
+        until("downloaded") { container.offline.songs.value[songs[0]]?.done == true }
+        assertTrue(container.offline.bytes >= flac.size)
+        box.close(); network()
+        val album = container.library.state.value.albums.single().songs
+        assertEquals("Only what can play is queued", songs.take(1), container.playable(album).map { it.id })
+        container.player.play(songs.take(1))
+        until("playing offline") { container.player.now.value.playing }
+        container.offline.remove(songs.take(1))
+        until("removed") { container.offline.bytes == 0L }
+        assertTrue(container.offline.songs.value.isEmpty())
     }
 
     @Test fun saysWhyItCannotPlay() {
