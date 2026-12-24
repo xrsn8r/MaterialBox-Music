@@ -1,0 +1,43 @@
+package app.materialbox.music.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+
+private val Context.store by preferencesDataStore("settings")
+
+data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>)
+
+/** Everything the app remembers besides the library. Android's backup is off, so the sign-in never leaves the phone. */
+class Settings(private val context: Context, scope: CoroutineScope) {
+    private val token = stringPreferencesKey("torbox_token")
+    private val theme = stringPreferencesKey("theme")
+    private val black = booleanPreferencesKey("pure_black")
+    private val recent = stringPreferencesKey("recent_albums")
+
+    /** Null until it was read from storage. */
+    val prefs: StateFlow<Prefs?> = context.store.data.map { p ->
+        Prefs(
+            p[token], ThemeMode.entries.firstOrNull { it.name == p[theme] } ?: ThemeMode.SYSTEM, p[black] ?: false,
+            p[recent]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(),
+        )
+    }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    suspend fun setToken(value: String?) { context.store.edit { if (value == null) { it.remove(token); it.remove(recent) } else it[token] = value } }
+    suspend fun setTheme(value: ThemeMode) { context.store.edit { it[theme] = value.name } }
+    suspend fun setPureBlack(value: Boolean) { context.store.edit { it[black] = value } }
+
+    suspend fun playedAlbum(id: String) {
+        context.store.edit { p ->
+            val before = p[recent]?.split('\n')?.filter { it.isNotEmpty() && it != id }.orEmpty()
+            p[recent] = (listOf(id) + before).take(20).joinToString("\n")
+        }
+    }
+}

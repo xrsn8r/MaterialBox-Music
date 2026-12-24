@@ -1,0 +1,116 @@
+package app.materialbox.music.player
+
+import android.app.PendingIntent
+import android.content.Intent
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaSession
+import androidx.media3.session.MediaSessionService
+import app.materialbox.music.MainActivity
+import app.materialbox.music.MusicApp
+import app.materialbox.music.R
+import app.materialbox.music.data.ReadTags
+import app.materialbox.music.data.TorBoxException
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.launch
+
+/** Plays in the background, with controls on the lock screen, headphones and watches. */
+@OptIn(UnstableApi::class)
+class PlaybackService : MediaSessionService() {
+    private var session: MediaSession? = null
+    private val container get() = (application as MusicApp).container
+
+    override fun onCreate() {
+        super.onCreate()
+        setMediaNotificationProvider(DefaultMediaNotificationProvider(this).apply { setSmallIcon(R.drawable.ic_notification) })
+        val player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(container.audio))
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+        player.addListener(Learning(player))
+        session = MediaSession.Builder(this, player)
+            .setSessionActivity(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .setCallback(object : MediaSession.Callback {
+                // Controllers send only a song's id; where it plays from stays inside the app.
+                override fun onAddMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo, items: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> =
+                    Futures.immediateFuture(items.mapNotNullTo(ArrayList()) { container.mediaItem(it.mediaId) })
+            })
+            .build()
+    }
+
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
+
+    override fun onDestroy() {
+        session?.run { player.release(); release() }
+        session = null
+        super.onDestroy()
+    }
+
+    /** Passes on what the playing song says about itself, and what went wrong. */
+    private inner class Learning(private val player: ExoPlayer) : Player.Listener {
+        private var learned: String? = null
+
+        override fun onTracksChanged(tracks: Tracks) = learn()
+        override fun onPlaybackStateChanged(state: Int) = learn()
+        override fun onTimelineChanged(timeline: Timeline, reason: Int) = learn()
+        override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) container.playbackError.value = null }
+
+        private fun learn() {
+            val id = player.currentMediaItem?.mediaId ?: return
+            if (id == learned || player.duration <= 0) return
+            val formats = player.currentTracks.groups.flatMap { g -> (0 until g.length).map(g::getTrackFormat) }.ifEmpty { return }
+            learned = id
+            val read = readTags(formats.mapNotNull { it.metadata }, player.duration)
+            container.scope.launch {
+                container.library.learn(id, read)
+                // The lock screen gets the real title and cover too. Replacing only these doesn't interrupt the song.
+                val item = container.mediaItem(id) ?: return@launch
+                val at = player.currentMediaItemIndex
+                val now = player.currentMediaItem
+                if (now?.mediaId == id && now.mediaMetadata != item.mediaMetadata) player.replaceMediaItem(at, item)
+            }
+        }
+
+        override fun onMediaItemTransition(item: MediaItem?, reason: Int) {
+            container.playbackError.value = null
+            learn()
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            val torbox = generateSequence<Throwable>(error) { it.cause }.filterIsInstance<TorBoxException>().firstOrNull()
+            container.playbackError.value = torbox?.message ?: when (error.errorCode) {
+                in 2000..2999 -> "Couldn't load this song. Check your connection."
+                in 3000..4999 -> "This phone can't play this file."
+                else -> "This song stopped unexpectedly."
+            }
+        }
+    }
+}
+
+@OptIn(UnstableApi::class)
+internal fun readTags(found: List<androidx.media3.common.Metadata>, durationMs: Long): ReadTags {
+    val m = MediaMetadata.Builder().also { b -> found.forEach(b::populateFromMetadata) }.build()
+    fun CharSequence?.text() = this?.toString()?.trim()?.ifEmpty { null }
+    return ReadTags(
+        app.materialbox.music.data.Tags(
+            m.title.text(), m.artist.text(), m.albumTitle.text(), m.albumArtist.text(),
+            (m.releaseYear ?: m.recordingYear)?.takeIf { it in 1000..9999 }, m.trackNumber?.takeIf { it > 0 }, m.discNumber?.takeIf { it > 0 },
+            durationMs.coerceAtLeast(0),
+        ),
+        m.artworkData,
+    )
+}

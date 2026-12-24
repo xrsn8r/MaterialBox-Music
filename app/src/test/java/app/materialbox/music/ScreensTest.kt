@@ -1,0 +1,194 @@
+package app.materialbox.music
+
+import android.app.Application
+import android.graphics.Bitmap
+import android.os.Looper
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.filterToOne
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import app.materialbox.music.data.SignInCode
+import app.materialbox.music.data.ThemeMode
+import app.materialbox.music.player.NowPlaying
+import app.materialbox.music.ui.Actions
+import app.materialbox.music.ui.AppRoot
+import app.materialbox.music.ui.LocalAppContainer
+import app.materialbox.music.ui.LocalSheetBackdrop
+import app.materialbox.music.ui.MusicTheme
+import app.materialbox.music.ui.NowPlayingPage
+import app.materialbox.music.ui.SheetBackdrop
+import app.materialbox.music.ui.SignInPage
+import app.materialbox.music.ui.rememberPlayerSheet
+import kotlinx.coroutines.launch
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+@OptIn(ExperimentalTestApi::class)
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w411dp-h891dp-xxhdpi", application = Application::class)
+class ScreensTest {
+    @get:Rule val compose = createComposeRule()
+
+    private val names = listOf("Ivy Lane - Night Bus (2003) [FLAC]", "The Meadowlarks - Paper Boats (2019) [FLAC]", "Moss & Ferry - Low Tide (2021)", "Saltwind - Glass Hours (2015) [320]", "Orchard Radio - Third Floor (2024) [FLAC]", "Ivy Lane - Small Weather (2008) [FLAC]", "Quiet Machines - Untitled (2012)")
+    private val tracks = listOf("Harbour", "Rain on the Depot", "Last Stop", "Yellow Coat", "Transfer", "Window Seat", "Night Bus", "Morning, Somewhere", "The Long Way Home")
+    private val flac = javaClass.getResource("/tagged.flac")!!.readBytes()
+
+    private val torbox = FakeTorBox { path, q, _ ->
+        when {
+            path.endsWith("/mylist") -> ok(names.withIndex().joinToString(",", "[", "]") { (i, n) ->
+                val songs = tracks.mapIndexed { t, s -> """{"id":$t,"name":"$n/0${t + 1} - $s.flac","size":${flac.size}}""" }
+                """{"id":${i + 1},"name":"$n","download_type":"torrent","created_at":"2026-01-0${9 - i}","cached":true,"files":[${(songs + if (art(i) != null) listOf("""{"id":50,"name":"$n/cover.jpg","size":9000}""") else emptyList()).joinToString(",")}]}"""
+            } )
+            path.endsWith("/requestdl") -> ok("\"${self()}/cdn/${q["torrent_id"]}/${q["file_id"]}\"")
+            path.startsWith("/cdn/") -> { val (id, file) = path.removePrefix("/cdn/").split('/').map { it.toInt() }; if (file == 50) 200 to art(id - 1)!! else 200 to flac }
+            else -> no(404, "NOT_FOUND")
+        }
+    }
+    private fun self(): String = torbox.url
+    /** The covers of albums 1 to 5. Album 0's is inside its songs, and album 6 has none of its own. */
+    private fun art(i: Int): ByteArray? = if (i !in 1..5) null else System.getenv("MB_ART")?.let { File(it, "c$i.jpg").readBytes() } ?: plainCover
+    private lateinit var plainCover: ByteArray
+
+    private val container by lazy { AppContainer(RuntimeEnvironment.getApplication(), torbox.url, connectPlayer = false) }
+    /** The first use of pictures has to be on the main thread, or Robolectric's graphics abort the process. */
+    @Before fun warmUp() {
+        Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocateDirect(4))
+        plainCover = ByteArrayOutputStream().also { Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF336699.toInt()) }.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+    }
+    @After fun stop() = torbox.close()
+
+    private fun shot(name: String) {
+        val dir = System.getenv("MB_SHOTS") ?: return
+        val bmp = compose.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
+        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun show(mode: ThemeMode = ThemeMode.DARK, content: @Composable () -> Unit) = compose.setContent {
+        CompositionLocalProvider(LocalAppContainer provides container, LocalSheetBackdrop provides SheetBackdrop()) { MusicTheme(mode) { Surface(Modifier.fillMaxSize()) { content() } } }
+    }
+
+    private fun until(done: () -> Boolean) {
+        val end = System.currentTimeMillis() + 25_000
+        while (!done()) { assertTrue("Took too long", System.currentTimeMillis() < end); shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(20) }
+    }
+
+    private fun shows(text: String) = until { compose.waitForIdle(); compose.onAllNodesWithText(text).filterToOne(hasText(text)).let { runCatching { it.assertIsDisplayed() }.isSuccess } }
+
+    /** Lets pictures finish loading in the background. */
+    private fun settle() = repeat(12) { Thread.sleep(50); shadowOf(Looper.getMainLooper()).idle(); compose.waitForIdle() }
+
+    private fun signIn() {
+        container.scope.launch { container.signIn("tok") }
+        until { container.library.state.value.albums.size == names.size }
+        // Every cover on the first screens, the first one from inside a song.
+        until { compose.waitForIdle(); container.library.covers.value >= 3 }
+        settle()
+    }
+
+    @Test fun signInPages() {
+        var code by mutableStateOf<SignInCode?>(null)
+        var started = 0
+        show { SignInPage(code, null, false) { started++ } }
+        shot("signin")
+        compose.onNodeWithText("Sign in with TorBox").performClick(); assertEquals(1, started)
+        code = SignInCode("d", "482913", "https://torbox.app", 5, 600)
+        compose.onNodeWithText("482 913").assertIsDisplayed(); compose.onNodeWithText("Open TorBox").assertIsDisplayed()
+        shot("signin-code")
+    }
+
+    @Test fun browsingTheLibrary() {
+        show { AppRoot(signedIn = true) }
+        signIn()
+        shows("Shuffle everything")
+        shot("home")
+        compose.onNodeWithText("Library").let { compose.onNode(hasContentDescription("Library") or hasText("Library")).performClick() }
+        compose.waitForIdle(); settle(); shot("library")
+        // The real title came out of the song itself, not the folder's name.
+        until { compose.waitForIdle(); compose.onAllNodesWithText("Night Bus (Remastered)").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Artists").performClick(); compose.waitForIdle(); shot("artists")
+        compose.onNodeWithText("Ivy Lane").performClick(); compose.waitForIdle(); shows("Small Weather"); shot("artist")
+        compose.onNodeWithText("Night Bus (Remastered)").performClick(); compose.waitForIdle(); settle()
+        compose.onNodeWithText("Harbour").assertExists(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("album")
+    }
+
+    @Test fun theMiniPlayerSitsAboveTheTabsAndOpens() {
+        show { AppRoot(signedIn = true) }
+        signIn()
+        val songs = container.library.state.value.albums[1].songs.map { it.id }
+        container.player.pretend(NowPlaying(songs, 1, playing = false, durationMs = 224_000))
+        settle(); shot("mini")
+        compose.onNodeWithText("Rain on the Depot").performClick()
+        compose.mainClock.advanceTimeBy(1_000); settle()
+        compose.onNodeWithContentDescription("Close player").assertIsDisplayed().performClick()
+        compose.mainClock.advanceTimeBy(1_500); settle()
+        assertTrue(compose.onAllNodes(hasContentDescription("Close player")).fetchSemanticsNodes().isEmpty())
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); shot("settings")
+        shows("63 songs in 7 albums")
+    }
+
+    @Test fun searching() {
+        show { AppRoot(signedIn = true) }
+        signIn()
+        compose.onNodeWithContentDescription("Search").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("boats mead")
+        compose.waitForIdle()
+        shows("Paper Boats")
+        settle(); shot("search")
+    }
+
+    @Test fun nowPlaying() = playing(ThemeMode.DARK, "playing-dark")
+    @Test fun nowPlayingLight() = playing(ThemeMode.LIGHT, "playing-light")
+
+    private fun playing(mode: ThemeMode, name: String) {
+        container.scope.launch { container.signIn("tok") }
+        until { container.library.state.value.albums.size == names.size }
+        val state = container.library.state.value
+        val album = state.albums[1]
+        show(mode) {
+            val sheet = rememberPlayerSheet()
+            LaunchedEffect(Unit) { sheet.open.snapTo(1f) }
+            Box { NowPlayingPage(NowPlaying(album.songs.map { it.id }, 1, durationMs = 224_000, shuffle = true), album.songs[1], sheet, 2673f, Actions({}, {}, { _, _, _ -> })) }
+        }
+        until { compose.waitForIdle(); container.library.coverFile(album.id).exists() }
+        settle(); compose.mainClock.advanceTimeBy(2_000); settle()
+        compose.onNodeWithContentDescription("Play").assertIsDisplayed(); compose.onNodeWithText("Rain on the Depot").assertIsDisplayed()
+        shot(name)
+        compose.onNodeWithContentDescription("Queue").performClick(); compose.waitForIdle()
+        assertTrue(compose.onAllNodesWithText("Last Stop").fetchSemanticsNodes().isNotEmpty())
+    }
+}

@@ -1,0 +1,122 @@
+package app.materialbox.music
+
+import android.content.ComponentName
+import android.content.Intent
+import android.os.Looper
+import androidx.media3.session.MediaSessionService
+import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
+import app.materialbox.music.player.PlaybackService
+import kotlinx.coroutines.launch
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.time.Duration
+
+/** The whole path of a song: a tap, the background service, TorBox's link, the file, and what's learned from it. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = PlaybackTest.App::class)
+class PlaybackTest {
+    class App : MusicApp() {
+        lateinit var url: String
+        override val container by lazy { AppContainer(this, url, connectPlayer = false) }
+    }
+
+    @get:Rule val codecs: ShadowMediaCodecConfig = ShadowMediaCodecConfig.withAllDefaultSupportedCodecs()
+
+    private val flac = javaClass.getResource("/tagged.flac")!!.readBytes()
+    private var linksGiven = 0
+    /** Links that TorBox "closed": the file host answers 403 to them. */
+    @Volatile private var closedUpTo = 0
+    @Volatile private var limit = false
+    private lateinit var box: FakeTorBox
+    private val serviceController = Robolectric.buildService(PlaybackService::class.java)
+    private val app get() = RuntimeEnvironment.getApplication() as App
+    private val container get() = app.container
+
+    @Before fun start() {
+        box = FakeTorBox { path, q, ex ->
+            when {
+                path.endsWith("/mylist") -> ok("""[{"id":1,"name":"Ivy Lane - Night Bus","download_type":"torrent","created_at":"2026","cached":true,"files":[
+                    {"id":0,"name":"Ivy Lane - Night Bus/01 - a.flac","size":${flac.size}},{"id":1,"name":"Ivy Lane - Night Bus/02 - b.flac","size":${flac.size}}]}]""")
+                path.endsWith("/requestdl") -> if (limit) no(429, "DAILY_BANDWIDTH_LIMIT_EXCEEDED") else ok("\"${box.url}/cdn/${++linksGiven}/${q["file_id"]}\"")
+                path.startsWith("/cdn/") -> {
+                    if (path.split('/')[2].toInt() <= closedUpTo) 403 to "closed"
+                    else {
+                        val from = ex.requestHeaders.getFirst("Range")?.substringAfter("bytes=")?.substringBefore('-')?.toInt() ?: 0
+                        if (from > 0) ex.responseHeaders.add("Content-Range", "bytes $from-${flac.size - 1}/${flac.size}")
+                        (if (from > 0) 206 else 200) to flac.copyOfRange(from, flac.size)
+                    }
+                }
+                else -> no(404, "NOT_FOUND")
+            }
+        }
+        app.url = box.url
+        val service = serviceController.create().get()
+        shadowOf(app).setComponentNameAndServiceForBindService(ComponentName(app, PlaybackService::class.java), service.onBind(Intent(MediaSessionService.SERVICE_INTERFACE)))
+        container.scope.launch { container.signIn("tok") }
+        until("library") { container.library.state.value.albums.isNotEmpty() }
+    }
+
+    @After fun stop() { serviceController.destroy(); box.close() }
+
+    private fun until(what: String, done: () -> Boolean) {
+        val end = System.currentTimeMillis() + 15_000
+        while (!done()) {
+            assertTrue("$what: ${container.player.now.value} ${container.playbackError.value} ${box.asked}", System.currentTimeMillis() < end)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(5)
+        }
+    }
+
+    private val songs = listOf("torrent:1:0", "torrent:1:1")
+
+    @Test fun playsAnAlbumAndLearnsFromIt() {
+        container.player.play(songs)
+        until("playing") { container.player.now.value.playing }
+        assertEquals(songs, container.player.now.value.queue)
+        assertTrue(container.player.now.value.durationMs in 3_900..4_100)
+        until("tags") { container.library.state.value.songs[songs[0]]?.title == "Harbour" }
+        assertEquals("Night Bus (Remastered)", container.library.state.value.albums.single().title)
+        until("cover") { container.library.coverFile(container.library.state.value.albums.single().id).exists() }
+        until("next song") { container.player.now.value.index == 1 && container.player.now.value.playing }
+        container.player.toggle()
+        until("paused") { !container.player.now.value.playing }
+    }
+
+    @Test fun getsANewLinkWhenTheOldOneClosed() {
+        closedUpTo = 1 // Only the first link is dead.
+        container.player.play(songs.take(1))
+        until("playing") { container.player.now.value.playing }
+        assertEquals(2, linksGiven)
+    }
+
+    @Test fun playingAgainNeedsNoNewData() {
+        container.player.play(songs.take(1))
+        until("ended") { container.player.now.value.songId != null && !container.player.now.value.playing && container.cachedBytes >= flac.size }
+        val before = box.asked.size
+        container.player.play(songs.take(1))
+        until("playing again") { container.player.now.value.playing }
+        assertEquals(before, box.asked.size)
+    }
+
+    @Test fun saysWhyItCannotPlay() {
+        limit = true
+        container.player.play(songs.take(1))
+        until("message") { container.playbackError.value != null }
+        assertEquals("You've reached TorBox's daily limit.", container.playbackError.value)
+        assertFalse(container.player.now.value.playing)
+        limit = false
+        container.player.toggle()
+        until("playing after a retry") { container.player.now.value.playing }
+        assertEquals(null, container.playbackError.value)
+    }
+}
