@@ -59,6 +59,8 @@ class MusicLibrary(
     private val shrink: (ByteArray) -> ByteArray?,
     /** Songs kept on the phone. They stay in the library even after TorBox lets go of them. */
     private val saved: () -> Set<String> = { emptySet() },
+    /** The albums a song without names of its own could be from. */
+    private val identify: suspend (artist: String, title: String) -> List<Tags> = { _, _ -> emptyList() },
     private val lookup: suspend (artist: String, title: String, single: Boolean) -> ByteArray? = { _, _, _ -> null },
 ) {
     private val json = Json { ignoreUnknownKeys = true }
@@ -93,7 +95,7 @@ class MusicLibrary(
     suspend fun refresh(quiet: Boolean = false, thorough: Boolean = false) {
         if (_state.value.refreshing) return
         if (!quiet) _state.update { it.copy(refreshing = true, error = null) }
-        if (thorough) { forgetMissingCovers(); unreadable.clear() }
+        if (thorough) { forgetMissingCovers(); unreadable.clear(); unlisted.clear() }
         try {
             attempt { torbox.list(fresh = quiet || thorough || adding.isNotEmpty()) }.onSuccess { all ->
                 lock.withLock {
@@ -167,7 +169,7 @@ class MusicLibrary(
     }
 
     suspend fun clear() = lock.withLock {
-        reading?.cancel(); unreadable.clear()
+        reading?.cancel(); unreadable.clear(); unlisted.clear()
         withContext(Dispatchers.IO) { dir.deleteRecursively(); dir.mkdirs(); coverDir.mkdirs() }
         downloads = emptyList(); tags = emptyMap(); adding = emptyMap(); noCover.clear()
         _state.value = LibraryState()
@@ -177,8 +179,11 @@ class MusicLibrary(
     suspend fun learn(songId: String, read: ReadTags) {
         val song = _state.value.songs[songId] ?: return
         lock.withLock {
-            if (tags[songId] != read.tags) {
-                tags = tags + (songId to read.tags)
+            val before = tags[songId]
+            // Playing a song without names reads nothing new, so what was looked up stays.
+            val now = if (before?.guessed == true && read.tags.album == null) before.copy(durationMs = read.tags.durationMs) else read.tags
+            if (before != now) {
+                tags = tags + (songId to now)
                 publish()
                 saveTagsSoon()
             }
@@ -189,22 +194,61 @@ class MusicLibrary(
     private var reading: Job? = null
     private val unreadable = HashSet<String>()
 
-    /** A song that was added by itself says in its tags which album it belongs to. Read slowly, and only once. */
+    /**
+     * A song that was added by itself says in its tags which album it belongs to. Songs whose tags don't
+     * are looked up. Read slowly, and only once.
+     */
     private fun readLoneSongs() {
         if (reading?.isActive == true) return
         reading = scope.launch {
+            val lone = downloads.mapNotNull { d ->
+                d.files.singleOrNull { it.path.substringAfterLast('.').lowercase() in MusicParser.AUDIO }?.let { "${FileRef(d.type, d.id, it.id)}" }
+            }
+            // After a few problems there's likely no connection, or the other side wants a break. The next refresh carries on.
             var problems = 0
-            for (d in downloads) {
-                val audio = d.files.singleOrNull { it.path.substringAfterLast('.').lowercase() in MusicParser.AUDIO } ?: continue
-                val id = "${FileRef(d.type, d.id, audio.id)}"
+            for (id in lone) {
                 if (id in tags || id in unreadable) continue
                 val song = _state.value.songs[id] ?: continue
-                attempt { coverSlots.withPermit { readTags(song) } }.onSuccess { if (it != null) learn(id, it) else unreadable += id }
-                    // Likely no connection, or TorBox wants a break. The next refresh carries on after these.
-                    .onFailure { unreadable += id; if (++problems == 4) return@launch }
+                attempt { coverSlots.withPermit { readTags(song) } }.onSuccess { if (it != null) learn(id, it) }.onFailure { unreadable += id; if (++problems == 4) return@launch }
                 delay(200)
             }
+            problems = 0
+            // In groups, so songs from the same album can agree on which one it is.
+            for (group in lone.filter { it !in unlisted && tags[it]?.nameless != false }.chunked(GROUP)) {
+                val found = HashMap<String, List<Tags>>()
+                for (id in group) {
+                    val song = _state.value.songs[id] ?: continue
+                    attempt { identify(song.artist ?: return@attempt emptyList(), song.title) }
+                        .onSuccess { if (it.isEmpty()) unlisted += id else found[id] = it }.onFailure { problems++ }
+                    if (problems == 4) break
+                    delay(200)
+                }
+                if (found.isNotEmpty()) name(found)
+                if (problems == 4) return@launch
+            }
         }
+    }
+    /** Looked for, but nobody knows them. */
+    private val unlisted = HashSet<String>()
+
+    /** Gives songs the names that were found. An album that's already here comes first, then the one most of them are on. */
+    private suspend fun name(found: Map<String, List<Tags>>) {
+        val before = _state.value.songs
+        lock.withLock {
+            val here = _state.value.albums.filter { a -> a.songs.any { it.id !in found } }.mapTo(HashSet()) { nameKey(it.title, it.artist) }
+            fun key(t: Tags) = nameKey(t.album.orEmpty(), t.artist)
+            val votes = found.values.flatMap { albums -> albums.map(::key).distinct() }.groupingBy { it }.eachCount()
+            tags = tags + found.mapValues { (id, albums) ->
+                (albums.firstOrNull { key(it) in here } ?: albums.maxBy { votes.getValue(key(it)) }).copy(durationMs = tags[id]?.durationMs ?: 0)
+            }
+            publish()
+            saveTagsSoon()
+        }
+        // Under its new name a cover may well be found.
+        withContext(Dispatchers.IO) {
+            found.keys.flatMap { listOfNotNull(before[it], _state.value.songs[it]) }.map(::coverKey).distinct().forEach { noCover.remove(it); missingFile(it).delete() }
+        }
+        _covers.update { it + 1 }
     }
 
     private var saving = false
@@ -279,6 +323,7 @@ class MusicLibrary(
     companion object {
         private val NAMES = MapSerializer(String.serializer(), String.serializer())
         private const val LOOK_AGAIN_MS = 7 * 24 * 3_600_000L
+        private const val GROUP = 25
         private const val TRY_AGAIN_MS = 5 * 60_000L
 
         /** What a song's cover is kept under: its album or, for a single, the song itself. */
@@ -307,7 +352,7 @@ class MusicLibrary(
                 )
             }
             album.copy(title = title, artist = artist, year = known.firstNotNullOfOrNull { it.year } ?: album.year, songs = songs)
-        }.turnedAround(tags.keys).joined()
+        }.turnedAround(tags.filterValues { it.album != null || it.artist != null }.keys).joined()
     }
 }
 

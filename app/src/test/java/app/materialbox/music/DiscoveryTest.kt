@@ -42,7 +42,7 @@ class DiscoveryTest {
     }
     @After fun stop() { box.close(); scope.cancel() }
 
-    private fun song(title: String, artist: String) = Song("1/1/$title", title, artist, "x", "Night Bus", null, 1, "FLAC", 1)
+    private fun song(title: String, artist: String) = Song("torrent:1:$title", title, artist, "x", "Night Bus", null, 1, "FLAC", 1)
     private val library = listOf(Album("x", "Night Bus", "Ivy Lane", 2003, listOf("Harbour", "Transfer", "Last Stop", "Window Seat").map { song(it, "Ivy Lane") }))
 
     @Test fun suggestsAlbumsYouDontHave() = runBlocking {

@@ -3,6 +3,7 @@ package app.materialbox.music
 import app.materialbox.music.data.AddonAlbum
 import app.materialbox.music.data.Addons
 import app.materialbox.music.data.Album
+import app.materialbox.music.data.CoverSearch
 import app.materialbox.music.data.MusicLibrary
 import app.materialbox.music.data.ReadTags
 import app.materialbox.music.data.Tags
@@ -29,7 +30,7 @@ import java.nio.file.Files
 
 class WholeAlbumTest {
     private fun album(id: String, title: String, vararg songs: String, numbered: Boolean = false, artist: String = "Ivy Lane", added: String = id) =
-        Album(id, title, artist, null, songs.mapIndexed { i, s -> Song("$id/$s", s, artist, id, title, null, if (numbered) i + 1 else null, "M4A", 1) }, addedAt = added)
+        Album(id, title, artist, null, songs.mapIndexed { i, s -> Song("torrent:$id:$i", s, artist, id, title, null, if (numbered) i + 1 else null, "M4A", 1) }, addedAt = added)
     private val ten = Array(10) { "Song number ${'a' + it}" }
 
     @Test fun songsAddedOneByOneBecomeOneAlbum() {
@@ -68,6 +69,34 @@ class WholeAlbumTest {
         val album = library.state.value.albums.single()
         assertEquals("Night Bus", album.title); assertEquals("Ivy Lane", album.artist); assertEquals(listOf("Harbour", "Rain", "Transfer"), album.songs.map { it.title })
         scope.cancel(); box.close()
+    }
+
+    @Test fun songsWithoutAnyNamesAreLookedUp() = runBlocking {
+        val songs = listOf("Harbour - Ivy Lane", "Transfer - Ivy Lane", "Rain - Ivy Lane", "Unheard - Nobody")
+        var looked = 0
+        val box = FakeTorBox { path, q, _ -> when {
+            path == "/search" -> { looked++; 200 to if ("artist:\"Ivy Lane\"" in q["q"]!!) {
+                val t = q["q"]!!.substringAfter("track:\"").dropLast(1)
+                """{"data":[{"title":"$t","artist":{"name":"Ivy Lane"},"album":{"title":"$t, the single"}},{"title":"$t","artist":{"name":"Ivy Lane"},"album":{"title":"Night Bus"}}]}""" } else """{"data":[]}""" }
+            path.endsWith("/mylist") -> ok(songs.withIndex().joinToString(",", "[", "]") { (i, n) -> """{"id":${i + 1},"name":"$n","download_type":"torrent","created_at":"2026-01-0${i + 1}","cached":true,"files":[{"id":0,"name":"$n/$n.m4a","size":9}]}""" })
+            else -> ok("[]") } }
+        val scope = CoroutineScope(Dispatchers.Default.limitedParallelism(1)); val dir = Files.createTempDirectory("nameless").toFile()
+        val blank = { s: Song -> ReadTags(Tags(durationMs = 5), null) }
+        fun library() = MusicLibrary(dir, TorBox(OkHttpClient(), box.url) { "t" }, scope, { blank(it) }, { ByteArray(1) }, { it }, identify = CoverSearch(OkHttpClient(), box.url)::albumsOf)
+        val library = library(); library.refresh()
+        withTimeout(10_000) { library.state.first { s -> s.albums.any { it.songs.size == 3 } } }
+        val album = library.state.value.albums.first { it.songs.size == 3 }
+        assertEquals("Night Bus", album.title); assertEquals("Ivy Lane", album.artist); assertEquals(setOf("Harbour", "Transfer", "Rain"), album.songs.map { it.title }.toSet())
+        assertTrue("Put together, so there may be more", album.looksPartial)
+        library.learn("torrent:2:0", ReadTags(Tags(durationMs = 9), null))
+        assertEquals("Playing it doesn't undo that", 3, library.state.value.album(album.id)!!.songs.size); assertEquals(9L, library.state.value.songs["torrent:2:0"]!!.durationMs)
+        scope.cancel(); box.close()
+    }
+
+    @Test fun aWholeAlbumStillGetsItsOrder() {
+        val full = album("addon:k:album:x", "Night Bus", "Rain", "Harbour", numbered = true)
+        assertEquals(listOf("Rain" to 1, "Harbour" to 2), album("1", "Night Bus", "Harbour", "Rain").filledFrom(full)!!.songs.map { it.title to it.track })
+        assertNull(album("1", "Night Bus", "Harbour", "Rain", numbered = true).filledFrom(full))
     }
 
     @Test fun oneSongIsNotTheAlbum() {

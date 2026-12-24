@@ -4,7 +4,7 @@ An Android music player for the music in your own [TorBox](https://torbox.app) a
 
 ![Home, the player, lyrics and the library, with made-up albums](docs/screens.webp)
 
-- **Your library, sorted out:** folders and files become artists, albums and songs. Titles, covers and years are read from the songs themselves where possible. Albums without a cover get one from Deezer: the app sends it the artist and title, which you can turn off in Settings.
+- **Your library, sorted out:** folders and files become artists, albums and songs. Titles, covers and years are read from the songs themselves where possible. Songs saved to TorBox one by one come together as albums. Missing covers and names are looked up on Deezer: the app sends it the artist and title, which you can turn off in Settings.
 - **Add music from the app:** paste a magnet or web link, choose a torrent file, or open one from another app. TorBox fetches it, and it shows up in your library.
 - **Addons:** paste an addon's `manifest.json` link in Settings to use music from other places together with yours: one search covers everything, and Home suggests albums you don't have yet, by artists you play and similar ones (looked up on Deezer, with the same switch as covers). Turn each one on or off. Works with web addons in the format BeatBoss and Eclipse Music use. The app comes with none, and their songs can be downloaded in the app, but are never added to TorBox.
 - **Lyrics** that follow the song, from the free [LRCLIB](https://lrclib.net) collection. Tap a line to jump there. The app sends it the song's name, artist, album and length, and only when you open the lyrics.

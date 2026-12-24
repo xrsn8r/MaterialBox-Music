@@ -25,6 +25,17 @@ class CoverSearch(private val http: OkHttpClient, private val base: String = "ht
         get(url).use { it.body.bytes() }
     }
 
+    /** The albums a song is on, by its artist and title. Which is which can be the wrong way round in a file name, so both are tried. */
+    suspend fun albumsOf(artist: String, title: String): List<Tags> = runInterruptible(Dispatchers.IO) {
+        listOf(artist to title, title to artist).firstNotNullOfOrNull { (by, name) ->
+            results("search", """artist:"${quoted(by)}" track:"${quoted(core(name))}"""").mapNotNull { t ->
+                val found = (t["artist"] as? JsonObject)?.text("name")?.takeIf { same(it, by) } ?: return@mapNotNull null
+                val called = t.text("title")?.takeIf { sameTitle(it, name) } ?: return@mapNotNull null
+                Tags(called, found, (t["album"] as? JsonObject)?.text("title") ?: return@mapNotNull null, found, guessed = true)
+            }.ifEmpty { null }
+        }.orEmpty()
+    }
+
     /** Artists that people who play [artist] play too. */
     suspend fun similar(artist: String): List<String> = runInterruptible(Dispatchers.IO) {
         val id = results("search/artist", artist).firstOrNull { same(it.text("name").orEmpty(), artist) }?.text("id") ?: return@runInterruptible emptyList()

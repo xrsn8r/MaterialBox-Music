@@ -75,4 +75,8 @@ data class Tags(
     val track: Int? = null,
     val disc: Int? = null,
     val durationMs: Long = 0,
-)
+    /** The names were looked up, because the song itself has none. */
+    val guessed: Boolean = false,
+) {
+    val nameless get() = album == null && !guessed
+}

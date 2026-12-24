@@ -7,11 +7,12 @@ internal fun nameKey(title: String, artist: String?) = "${titleKey(title)}\n${Co
 /** "Ivy Lane" for "Ivy Lane, Moss". Only good for comparing: some bands have a comma in their name. */
 private fun mainArtist(artist: String) = artist.split(MORE_ARTISTS, 2).first().ifBlank { artist }
 private val MORE_ARTISTS = Regex("""[,;/]|\s+(?:feat|ft|featuring|with)\b\.?|\s+&\s+""", RegexOption.IGNORE_CASE)
+internal fun sameTitle(a: String, b: String) = titleKey(a) == titleKey(b)
 private fun titleKey(title: String) = CoverSearch.plain(CoverSearch.core(title).replace(GUESTS, "")).ifEmpty { title.trim().lowercase() }
 
-/** Only a few songs, or numbers missing between them: probably not all there. It may still be a real single. */
+/** Only a few songs, numbers missing between them, or put together from several downloads: probably not all there. It may still be a real single. */
 val Album.looksPartial: Boolean get() = id != MusicParser.LOOSE && !fromAddon &&
-    (songs.size <= 3 || songs.groupBy { it.disc ?: 1 }.values.any { d -> (d.maxOfOrNull { it.track ?: 0 } ?: 0) > d.size })
+    (songs.size <= 3 || songs.distinctBy { it.id.substringBeforeLast(':') }.size > 1 || songs.groupBy { it.disc ?: 1 }.values.any { d -> (d.maxOfOrNull { it.track ?: 0 } ?: 0) > d.size })
 
 fun Album.isSameAs(title: String, artist: String?): Boolean = titleKey(this.title) == titleKey(title) && this.artist != null && (artist == null || CoverSearch.same(artist, this.artist))
 
@@ -23,7 +24,8 @@ fun Album.filledFrom(full: Album): Album? {
         val own = mine[titleKey(s.title)]?.removeFirstOrNull() ?: return@map s
         matched++; own.copy(track = s.track ?: own.track, disc = s.disc ?: own.disc)
     }
-    if (matched == 0 || matched == all.size) return null
+    // All there already: the other one can still know the order.
+    if (matched == 0 || matched == all.size && songs.none { it.track == null }) return null
     return copy(songs = all + mine.values.flatten(), year = year ?: full.year)
 }
 

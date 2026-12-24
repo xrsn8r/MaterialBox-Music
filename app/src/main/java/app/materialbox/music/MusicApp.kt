@@ -98,7 +98,8 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
     val lyrics = LyricsFinder(http, File(app.filesDir, "lyrics"), lyricsUrl)
     val library = MusicLibrary(File(app.filesDir, "library"), torbox, scope, ::tagsOf, ::fetch, ::shrink,
         saved = { offline.songs.value.filterValues { it.done }.keys },
-        lookup = { artist, title, single -> if (settings.prefs.value?.findCovers == true) covers.find(artist, title, single) else null })
+        lookup = { artist, title, single -> if (settings.prefs.value?.findCovers == true) covers.find(artist, title, single) else null },
+        identify = { artist, title -> if (settings.prefs.value?.findCovers == true) covers.albumsOf(artist, title) else emptyList() })
     /** A link or torrent file that another app opened or shared, waiting to be added. */
     val incoming = MutableStateFlow<Addition?>(null)
     val player = PlayerConnection(app, scope, File(app.filesDir, "queue.json"))
