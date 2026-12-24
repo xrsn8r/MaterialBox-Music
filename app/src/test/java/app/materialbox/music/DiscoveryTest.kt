@@ -43,7 +43,7 @@ class DiscoveryTest {
     @After fun stop() { box.close(); scope.cancel() }
 
     private fun song(title: String, artist: String) = Song("1/1/$title", title, artist, "x", "Night Bus", null, 1, "FLAC", 1)
-    private val library = listOf(Album("x", "Night Bus", "Ivy Lane", 2003, listOf(song("Harbour", "Ivy Lane"))))
+    private val library = listOf(Album("x", "Night Bus", "Ivy Lane", 2003, listOf("Harbour", "Transfer", "Last Stop", "Window Seat").map { song(it, "Ivy Lane") }))
 
     @Test fun suggestsAlbumsYouDontHave() = runBlocking {
         var now = 1_000_000L
@@ -63,7 +63,7 @@ class DiscoveryTest {
         // Off means gone right away, and so is an album that was added since.
         val on = addons.installed.value
         assertTrue(later.found.value.toShow(Owned(library), on.filter { it.key != a.key }).rows.flatMap { it.albums }.none { it.addon == a.key })
-        assertEquals(listOf("Sundial"), later.found.value.toShow(Owned(library + Album("y", "Kites", "Saltwind", null, emptyList())), on).rows.first().albums.map { it.title })
+        assertEquals(listOf("Sundial"), later.found.value.toShow(Owned(library + Album("y", "Kites", "Saltwind", null, List(4) { song("Kite $it", "Saltwind") })), on).rows.first().albums.map { it.title })
         // Without an answer the old suggestions stay.
         down = true; now += 13 * 60 * 60_000L
         later.refresh(library, listOf("Ivy Lane")); assertEquals(d.found.value, later.found.value)

@@ -2,6 +2,7 @@ package app.materialbox.music.data
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -92,7 +93,7 @@ class MusicLibrary(
     suspend fun refresh(quiet: Boolean = false, thorough: Boolean = false) {
         if (_state.value.refreshing) return
         if (!quiet) _state.update { it.copy(refreshing = true, error = null) }
-        if (thorough) forgetMissingCovers()
+        if (thorough) { forgetMissingCovers(); unreadable.clear() }
         try {
             attempt { torbox.list(fresh = quiet || thorough || adding.isNotEmpty()) }.onSuccess { all ->
                 lock.withLock {
@@ -101,6 +102,7 @@ class MusicLibrary(
                     withContext(Dispatchers.IO) { write(listFile, ListSerializer(Download.serializer()), downloads) }
                     publish()
                 }
+                readLoneSongs()
             }.onFailure { e -> if (!quiet) _state.update { it.copy(error = e.message ?: "Couldn't read your TorBox library") } }
         } finally {
             if (!quiet) _state.update { it.copy(refreshing = false) }
@@ -165,6 +167,7 @@ class MusicLibrary(
     }
 
     suspend fun clear() = lock.withLock {
+        reading?.cancel(); unreadable.clear()
         withContext(Dispatchers.IO) { dir.deleteRecursively(); dir.mkdirs(); coverDir.mkdirs() }
         downloads = emptyList(); tags = emptyMap(); adding = emptyMap(); noCover.clear()
         _state.value = LibraryState()
@@ -181,6 +184,27 @@ class MusicLibrary(
             }
         }
         if (read.picture != null && !coverFile(coverKey(song)).exists()) save(coverKey(song), read.picture)
+    }
+
+    private var reading: Job? = null
+    private val unreadable = HashSet<String>()
+
+    /** A song that was added by itself says in its tags which album it belongs to. Read slowly, and only once. */
+    private fun readLoneSongs() {
+        if (reading?.isActive == true) return
+        reading = scope.launch {
+            var problems = 0
+            for (d in downloads) {
+                val audio = d.files.singleOrNull { it.path.substringAfterLast('.').lowercase() in MusicParser.AUDIO } ?: continue
+                val id = "${FileRef(d.type, d.id, audio.id)}"
+                if (id in tags || id in unreadable) continue
+                val song = _state.value.songs[id] ?: continue
+                attempt { coverSlots.withPermit { readTags(song) } }.onSuccess { if (it != null) learn(id, it) else unreadable += id }
+                    // Likely no connection, or TorBox wants a break. The next refresh carries on after these.
+                    .onFailure { unreadable += id; if (++problems == 4) return@launch }
+                delay(200)
+            }
+        }
     }
 
     private var saving = false
@@ -269,7 +293,8 @@ class MusicLibrary(
             val artist = when {
                 loose -> null
                 else -> known.firstNotNullOfOrNull { it.albumArtist?.ifBlank { null } }
-                    ?: album.artist ?: known.mapNotNull { it.artist?.ifBlank { null } }.distinct().let { if (it.size > 1) "Various artists" else it.firstOrNull() }
+                    // The folder of a lone song is often "Title - Artist", so its own tags know better.
+                    ?: known[0].artist?.ifBlank { null }?.takeIf { album.songs.size == 1 } ?: album.artist ?: known.mapNotNull { it.artist?.ifBlank { null } }.distinct().let { if (it.size > 1) "Various artists" else it.firstOrNull() }
             }
             val songs = album.songs.map { s ->
                 val t = tags[s.id]
@@ -282,7 +307,7 @@ class MusicLibrary(
                 )
             }
             album.copy(title = title, artist = artist, year = known.firstNotNullOfOrNull { it.year } ?: album.year, songs = songs)
-        }
+        }.turnedAround(tags.keys).joined()
     }
 }
 

@@ -81,8 +81,10 @@ class ScreensTest {
     private val tracks = listOf("Harbour", "Rain on the Depot", "Last Stop", "Yellow Coat", "Transfer", "Window Seat", "Night Bus", "Morning, Somewhere", "The Long Way Home")
     private val flac = javaClass.getResource("/tagged.flac")!!.readBytes()
 
+    @Volatile private var oneSong = false
     private val torbox = FakeTorBox { path, q, _ ->
         when {
+            path.endsWith("/mylist") && oneSong -> ok("""[{"id":9,"name":"Wren Hollow - Lanterns","download_type":"torrent","created_at":"2026-01-01","cached":true,"files":[{"id":3,"name":"Wren Hollow - Lanterns/Yellow Coat.flac","size":${flac.size}}]}]""")
             path.endsWith("/mylist") -> ok(names.withIndex().joinToString(",", "[", "]") { (i, n) ->
                 val songs = tracks.mapIndexed { t, s -> """{"id":$t,"name":"$n/0${t + 1} - $s.flac","size":${flac.size}}""" }
                 """{"id":${i + 1},"name":"$n","download_type":"torrent","created_at":"2026-01-0${9 - i}","cached":true,"files":[${(songs + if (art(i) != null) listOf("""{"id":50,"name":"$n/cover.jpg","size":9000}""") else emptyList()).joinToString(",")}]}"""
@@ -96,6 +98,8 @@ class ScreensTest {
             path.endsWith("/createtorrent") -> ok("""{"torrent_id":90}""")
             path.endsWith("/checkcached") -> ok("""[{"hash":"x"}]""")
             path.endsWith("/requestdl") -> ok("\"${self()}/cdn/${q["torrent_id"]}/${q["file_id"]}\"")
+            // Its tags would name it after the sample file.
+            path.startsWith("/cdn/9/") -> 404 to ""
             path.startsWith("/cdn/") -> { val (id, file) = path.removePrefix("/cdn/").split('/').map { it.toInt() }; if (file == 50) 200 to art(id - 1)!! else 200 to flac }
             else -> no(404, "NOT_FOUND")
         }
@@ -257,6 +261,13 @@ class ScreensTest {
         val asked = torbox.asked.size
         compose.onNodeWithText("Lanterns").performClick(); compose.mainClock.advanceTimeBy(1_500); shows("Transfer")
         assertEquals("The addon isn't needed for this", asked, torbox.asked.size)
+    }
+
+    @Test fun anAlbumWithOneSongIsFilledFromTheAddons() {
+        oneSong = true
+        show { val state by container.library.state.collectAsState(); state.albums.firstOrNull()?.let { app.materialbox.music.ui.AlbumScreen(it.id, androidx.compose.foundation.layout.PaddingValues(), Actions({}, {}, { _, _, _ -> })) {} } }
+        container.scope.launch { container.signIn("tok"); container.addons.install("${torbox.url}/shelf/manifest.json") }
+        shows("1 from your TorBox, 8 from your addons"); shows("Harbour"); settle(); shot("filled")
     }
 
     @Test fun discoveringOnHome() {

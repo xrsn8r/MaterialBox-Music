@@ -22,4 +22,6 @@
 
 **The TorBox token** goes into link requests as part of the address, because the API wants it there. So network errors are never passed on as they are, and `TorBoxSource` reports only the lasting address.
 
+**Songs that arrive one by one** (`WholeAlbum.kt`): each TorBox item starts as an album of its own. The tags of items with a single song are read in the background, one at a time, and parts of the same album are then joined under the id of the oldest one. Guests in the artist's name don't count. An album that still looks incomplete (three songs or fewer, or numbers missing) is filled from the addons when it's opened: your own songs keep their places and play from TorBox. It also doesn't count as owned, so addons still offer the whole one.
+
 **Opening an album** (`CoverTransition.kt`): the page grows out of the cover that was tapped and folds back into it. It's one scaled and clipped layer, so nothing is laid out again on the way, and a back swipe drives the same animation. Pages that weren't opened from a cover slide instead.

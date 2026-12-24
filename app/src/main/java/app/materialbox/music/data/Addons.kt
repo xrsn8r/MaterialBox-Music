@@ -63,6 +63,7 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
     private val listFile = File(dir, "addons.json")
     private val songsFile = File(dir, "addon-songs.json")
     private val oneAtATime = Dispatchers.IO.limitedParallelism(1)
+    private val wholes = ConcurrentHashMap<String, Album>()
     private val streams = ConcurrentHashMap<String, AddonStream>()
 
     suspend fun load() = withContext(Dispatchers.IO) {
@@ -141,6 +142,16 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         val artist = a.text("artist") ?: of.artist
         val songs = a.list("tracks").mapIndexedNotNull { i, t -> song(addon, t, id, title, cover, i + 1)?.let { it.copy(artist = it.artist ?: artist) } }.distinctBy { it.id }
         return Album(id, title, artist, a.text("year", "releaseDate")?.take(4)?.toIntOrNull() ?: of.year, songs, coverUrl = cover)
+    }
+
+    /** The same album from the addons that are on, when one of them has more of it. */
+    suspend fun whole(mine: Album): Album? {
+        val artist = mine.artist ?: return null
+        val on = _installed.value.filter { it.on }
+        wholes[mine.id]?.takeIf { w -> on.any { w.id.startsWith("$PREFIX${it.key}:") } }?.let { return it }
+        return on.mapNotNull { a ->
+            attempt { search(a, "$artist ${CoverSearch.core(mine.title)}").albums.firstOrNull { it.kind == "album" && mine.isSameAs(it.title, it.artist) }?.let { album(it) } }.getOrNull()
+        }.filter { mine.filledFrom(it) != null }.maxByOrNull { it.songs.size }?.also { wholes[mine.id] = it }
     }
 
     /** Blocks; for the player's own thread. [fresh] asks again after an address was refused. */

@@ -31,15 +31,13 @@ data class Discovered(val at: Long = 0, val from: Set<String> = emptySet(), val 
     }
 }
 
-/** The music in your library by name, to leave it out of what the addons offer. */
+/** The music in your library by name, to leave it out of what the addons offer. One song of an album isn't the album. */
 class Owned(albums: List<Album>) {
-    private val titles = albums.mapTo(HashSet()) { nameKey(it.title, it.artist) }
+    private val titles = albums.filterNot { it.looksPartial }.mapTo(HashSet()) { nameKey(it.title, it.artist) }
     private val songs = albums.flatMapTo(HashSet()) { a -> a.songs.map { nameKey(it.title, it.artist) } }
     operator fun contains(a: AddonAlbum) = a.kind == "album" && nameKey(a.title, a.artist) in titles
     operator fun contains(s: Song) = nameKey(s.title, s.artist) in songs
 }
-
-private fun nameKey(title: String, artist: String?) = "${CoverSearch.plain(CoverSearch.core(title))}\n${CoverSearch.plain(artist.orEmpty()).removePrefix("the")}"
 
 /** The answers of several addons as one: they take turns, and the same album or song is only listed once. */
 fun List<AddonPage>.merged(owned: Owned? = null): AddonPage = AddonPage(
