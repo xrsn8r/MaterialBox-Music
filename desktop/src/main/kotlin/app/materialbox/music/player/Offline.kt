@@ -133,7 +133,9 @@ class Offline(
             running.forEach { it.join() }
             for ((_, e) in gone) {
                 val f = File(e.path)
-                f.delete(); File(e.path + ".part").delete()
+                File(e.path + ".part").delete()
+                // Windows keeps a file while something is reading it, like a virus scanner.
+                for (again in 0..20) { if (f.delete() || !f.exists()) break; delay(500) }
                 // The album's folder and the artist's, but only when nothing else is in them.
                 f.parentFile?.let { album -> if (album.list()?.isEmpty() == true && album.delete()) album.parentFile?.takeIf { it.list()?.isEmpty() == true }?.delete() }
             }

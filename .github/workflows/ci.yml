@@ -66,6 +66,10 @@ jobs:
           ./gradlew -p desktop test packageMsi
           ls -l desktop/build/compose/binaries/main/msi
 
+      - name: Install it, start it and close it
+        shell: pwsh
+        run: ./scripts/try-installer.ps1
+
       - uses: actions/upload-artifact@v7
         if: always()
         with:
@@ -73,4 +77,5 @@ jobs:
           path: |
             desktop/build/compose/binaries/main/msi/*.msi
             desktop/build/reports/tests/test/**
+            installed.png
           retention-days: 7

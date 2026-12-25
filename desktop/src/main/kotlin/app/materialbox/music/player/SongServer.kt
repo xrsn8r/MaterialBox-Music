@@ -4,7 +4,8 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
+import java.nio.channels.Channels
+import java.nio.file.Files
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.URLDecoder
@@ -87,13 +88,14 @@ class SongServer(private val source: SongSource, private val cache: SongCache, p
     }
 
     private fun fromDisk(x: HttpExchange, file: File, ranged: Boolean, from: Long) {
-        RandomAccessFile(file, "r").use { f ->
-            val size = f.length()
+        // Opened like this, a download can still be removed on Windows while it plays.
+        Files.newByteChannel(file.toPath()).use { f ->
+            val size = f.size()
             if (from >= size) { x.sendResponseHeaders(416, -1); return }
             head(x, ranged, from, size)
-            f.seek(from)
-            val buffer = ByteArray(64 * 1024)
-            x.responseBody.use { out -> while (true) { val n = f.read(buffer); if (n < 0) break; out.write(buffer, 0, n) } }
+            f.position(from)
+            val songs = Channels.newInputStream(f); val buffer = ByteArray(64 * 1024)
+            x.responseBody.use { out -> while (true) { val n = songs.read(buffer); if (n < 0) break; out.write(buffer, 0, n) } }
         }
     }
 

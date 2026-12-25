@@ -55,7 +55,7 @@ class AppContainer(private val dir: File = home(), services: Services = Services
     override fun clearCache() = cache.clear()
 
     override val offline = Offline(File(dir, "offline.json"), { downloadFolder }, source, ::song, scope, played = cache::file)
-    private val server = SongServer(source, cache, offline::file) { id -> if (id == player.now.value.songId) learn(id) }
+    internal val server = SongServer(source, cache, offline::file) { id -> if (id == player.now.value.songId) learn(id) }
     private val tags = TagReader(server::url)
 
     override val player: PlayerConnection = PlayerConnection(scope, File(dir, "queue.json"), server::url, ::song, desk.value.volume,

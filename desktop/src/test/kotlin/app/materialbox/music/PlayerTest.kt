@@ -176,13 +176,28 @@ class PlayerTest {
         until("downloads") { app.offline.songs.value.let { m -> m.size == 3 && m.values.all { it.done } } }
         val files = File(dir, "Music").walkTopDown().filter { it.isFile }.toList()
         assertEquals(3, files.size)
-        assertTrue(files.toString(), files.all { it.path.contains("Ivy Lane/Night Bus/0") && it.extension == "flac" && it.length() == flac.size.toLong() })
+        assertTrue(files.toString(), files.all { it.invariantSeparatorsPath.contains("Ivy Lane/Night Bus/0") && it.extension == "flac" && it.length() == flac.size.toLong() })
         val before = fromCdn
         main { player.play(ids) }
         until("playing from the disk") { now.playing && player.positionMs > 100 }
         assertEquals(before, fromCdn)
         main { app.offline.removeAll() }
         until("gone") { !File(dir, "Music/Ivy Lane").exists() }
+    }
+
+    /** Windows is strict about files that something has open. */
+    @Test fun aDownloadCanGoWhileItsBeingRead() = runBlocking {
+        main { app.download(listOfNotNull(app.song(ids[0]))) }
+        until("the download") { app.offline.songs.value[ids[0]]?.done == true }
+        val file = File(dir, "Music").walkTopDown().single { it.isFile }
+        file.appendBytes(ByteArray(30_000_000)) // too big to be handed over in one go
+        java.net.URI(app.server.url(ids[0])).toURL().openStream().use { song ->
+            assertEquals(1, song.readNBytes(1).size)
+            main { app.offline.remove(listOf(ids[0])) }
+            until("gone") { !file.exists() }
+            assertTrue("The rest can still be read", song.readAllBytes().size > 30_000_000)
+        }
+        until("its folders too") { !File(dir, "Music/Ivy Lane").exists() }
     }
 
     @Test fun namesWindowsAccepts() {
