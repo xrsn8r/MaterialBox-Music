@@ -131,9 +131,9 @@ class SoundProcessor(private val sound: Sound) : BaseAudioProcessor() {
         out.flip()
     }
 
-    /** Only this. The player's own ones are for changing the speed and skipping silence. */
-    class Chain(sound: Sound) : AudioProcessorChain {
-        private val processors = arrayOf<AudioProcessor>(SoundProcessor(sound))
+    /** Only these. The player's own ones are for changing the speed and skipping silence. */
+    class Chain(sound: Sound, blend: BlendProcessor) : AudioProcessorChain {
+        private val processors = arrayOf<AudioProcessor>(SoundProcessor(sound), blend)
         override fun getAudioProcessors() = processors
         override fun applyPlaybackParameters(parameters: PlaybackParameters): PlaybackParameters = PlaybackParameters.DEFAULT
         override fun applySkipSilenceEnabled(on: Boolean) = false

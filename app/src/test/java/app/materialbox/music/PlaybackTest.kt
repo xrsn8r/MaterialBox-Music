@@ -2,6 +2,7 @@ package app.materialbox.music
 
 import android.content.ComponentName
 import android.content.Intent
+import android.media.AudioFormat
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Looper
@@ -54,6 +55,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowAudioTrack
 import org.robolectric.shadows.ShadowNetworkCapabilities
 
 /** The whole path of a song: a tap, the background service, TorBox's link, the file, and what's learned from it. */
@@ -156,11 +158,11 @@ class PlaybackTest {
     // The settings are shared by all tests, so an app that goes on listening to them would get in the way of the next one.
     @After fun stop() { serviceController.destroy(); container.scope.cancel(); box.close() }
 
-    private fun until(what: String, done: () -> Boolean) {
+    private fun until(what: String, wait: Long = 5, done: () -> Boolean) {
         val end = System.currentTimeMillis() + 15_000
         while (!done()) {
             assertTrue("$what: ${container.player.now.value} ${container.playbackError.value} ${box.asked}", System.currentTimeMillis() < end)
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(5)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(wait)
         }
     }
 
@@ -186,16 +188,51 @@ class PlaybackTest {
         return b.array()
     }
 
+    /** Puts these in the library instead. While it's still looking after signing in, asking again does nothing. */
+    private fun loadTones(vararg all: ByteArray) {
+        until("the first look") { !container.library.state.value.refreshing }
+        tones = all.toList(); container.scope.launch { container.library.refresh() }
+        until("tones") { container.library.state.value.songs.keys == all.indices.map { "torrent:${it + 5}:0" }.toSet() }
+    }
+
     /** Through the real player, where one song follows another without a gap. */
     @Test fun everySongGetsItsOwnLoudness() {
-        tones = listOf(tone(-20.0), tone(-8.0)); container.scope.launch { container.library.refresh() }
-        val ids = listOf("torrent:5:0", "torrent:6:0"); until("tones") { container.library.state.value.songs.keys == ids.toSet() }
+        loadTones(tone(-20.0), tone(-8.0))
+        val ids = listOf("torrent:5:0", "torrent:6:0")
         assertFalse(container.sound.level(ids[0]).sure)
         container.player.play(ids)
         until("the first") { container.sound.level(ids[0]).sure }
         until("the end") { container.sound.level(ids[1]).sure }
         assertEquals(6f, container.sound.level(ids[0]).gain, 0.1f); assertEquals(-6f, container.sound.level(ids[1]).gain, 0.1f)
         assertFalse(container.sound.level(ids[1]).measure)
+    }
+
+    /** Through the real player: how much reaches the speaker, and what the app shows meanwhile. */
+    @Config(shadows = [RealTimeSpeaker::class])
+    @Test fun songsBlendIntoEachOther() {
+        container.scope.launch { container.settings.setEvenVolume(false); container.settings.setCrossfade(1) }; until("set") { container.settings.prefs.value?.let { it.crossfade == 1 && !it.evenVolume } == true }
+        loadTones(tone(-14.0), tone(-14.0), tone(-14.0))
+        val ids = container.library.state.value.albums.sortedBy { it.title }.map { it.songs.single().id }
+        var bytes = 0L; var width = 0; ShadowAudioTrack.addAudioDataListener { _, data, format -> bytes += data.size; width = format.channelCount * if (format.encoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2 }
+        val seen = ArrayList<Triple<Int, Long, Boolean>>()
+        fun hear(songs: List<String>): Double {
+            container.own.stop(); until("quiet") { container.player.now.value.queue.isEmpty() }; bytes = 0; seen.clear()
+            container.player.play(songs); container.player.toggle(); until("loaded") { box.asked.count { "/tone/" in it } >= songs.toSet().size || container.cachedBytes >= songs.toSet().size * tones!![0].size }
+            repeat(40) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(3) }
+            container.player.toggle()
+            // As fast as it's really heard, or the player's own thread couldn't keep up.
+            until("over", 20) { container.player.now.value.let { n -> seen += Triple(n.index, container.player.positionMs, n.loading); n.index == songs.lastIndex && !n.playing && container.player.positionMs > 1_900 } }
+            return bytes / 44_100.0 / width
+        }
+        assertEquals("Each pair shares a third of its two seconds", 6 - 2 * 2 / 3.0, hear(ids), 0.06)
+        assertEquals(listOf(0, 1, 2), seen.map { it.first }.distinct())
+        // Not the first one: the clock here stands still while play is pressed, so its position isn't trusted until there's news.
+        // The player also looks at the real clock, which runs a little ahead of this one.
+        val at = seen.filter { it.first == 1 }.map { it.second }; assertTrue("It counts up from the beginning: $at", at.first() < 500 && at == at.sorted()); assertEquals("until the next one begins: $at", 1_334.0, (at.last() - at.first()).toDouble(), 150.0)
+        assertFalse("It never says loading: $seen", seen.any { it.third })
+        assertEquals("Again and again stays whole", 2.0, hear(ids.take(1)), 0.01)
+        container.scope.launch { container.settings.setCrossfade(0) }; until("off") { container.settings.prefs.value?.crossfade == 0 }
+        assertEquals("As before without it", 6.0, hear(ids), 0.01)
     }
 
     @Test fun takesOverWhatPlayedElsewhere() {
@@ -349,7 +386,7 @@ class PlaybackTest {
     }
 
     @Test fun swipingChangesTheSong() {
-        tones = List(3) { tone(-14.0) }; container.scope.launch { container.library.refresh() }; until("albums") { container.library.state.value.albums.size == 3 }
+        loadTones(*Array(3) { tone(-14.0) })
         val ids = container.library.state.value.albums.sortedBy { it.title }.map { it.songs.single().id }
         container.player.play(ids, 1); until("playing") { container.player.now.value.playing }; container.player.toggle(); until("paused") { !container.player.now.value.wanted }
         compose.setContent {
@@ -382,8 +419,8 @@ class PlaybackTest {
 
     /** Pressing anything in any order, with slow and broken links in between. */
     @Test fun staysInStepWhateverIsPressed() {
-        tones = List(6) { tone(-14.0) }; container.scope.launch { container.library.refresh() }
-        val ids = List(6) { "torrent:${it + 5}:0" }; until("tones") { container.library.state.value.songs.keys == ids.toSet() }
+        loadTones(*Array(6) { tone(-14.0) })
+        val ids = List(6) { "torrent:${it + 5}:0" }
         val r = kotlin.random.Random(17); val did = ArrayList<String>()
         fun n() = container.own.now.value
         repeat(25) { round ->

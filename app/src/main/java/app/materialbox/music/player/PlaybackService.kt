@@ -33,20 +33,24 @@ import app.materialbox.music.data.ReadTags
 import app.materialbox.music.data.TorBoxException
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Plays in the background, with controls on the lock screen, headphones and watches. */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    private var blending: Blending? = null
     private val container get() = (application as MusicApp).container
 
     override fun onCreate() {
         super.onCreate()
         setMediaNotificationProvider(DefaultMediaNotificationProvider(this).apply { setSmallIcon(R.drawable.ic_notification) })
+        val blend = BlendProcessor()
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
-                DefaultAudioSink.Builder(context).setAudioProcessorChain(SoundProcessor.Chain(container.sound)).build()
+                BlendProcessor.Sink(DefaultAudioSink.Builder(context).setAudioProcessorChain(SoundProcessor.Chain(container.sound, blend)).build(), blend)
         }
         val player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(container.audio))
@@ -55,6 +59,7 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.addListener(Learning(player))
+        Blending(player, blend).let { player.addListener(it); blending = it }
         player.setShuffleOrder(QueueOrder(emptyList()))
         player.addListener(object : Player.Listener {
             private var given = false
@@ -87,12 +92,49 @@ class PlaybackService : MediaSessionService() {
             .build()
     }
 
+    private companion object {
+        const val AHEAD_MS = 2_000L
+        const val SPARE_MS = 1_000L
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
+        blending?.stop()
         session?.run { player.release(); release() }
         session = null
         super.onDestroy()
+    }
+
+    /** Tells [blend] in time when the current song is to blend into the next one. */
+    private inner class Blending(private val player: ExoPlayer, private val blend: BlendProcessor) : Player.Listener {
+        private var waiting: Job? = null
+        private val watching = container.scope.launch { container.crossfade.changes.collect { look() } }
+        fun stop() { watching.cancel(); waiting?.cancel() }
+
+        override fun onEvents(player: Player, events: Player.Events) = look()
+
+        private fun look() {
+            blend.on = container.crossfade.on
+            val id = player.currentMediaItem?.mediaId; val length = player.duration
+            val next = if (player.repeatMode == Player.REPEAT_MODE_ONE) null else player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let { player.getMediaItemAt(it).mediaId }
+            val ms = container.crossfade.between(id, length, next)
+            val plan = if (ms > 0) BlendProcessor.Plan(id!!, next!!, ms, length) else null
+            if (plan == blend.plan) return
+            blend.plan = null; waiting?.cancel()
+            if (plan == null || !player.isPlaying) return
+            waiting = container.scope.launch {
+                while (true) {
+                    // The sound is worked out a moment before it's heard.
+                    val left = length - player.currentPosition; val early = left - ms * 2 - AHEAD_MS
+                    if (early > 0) { delay(early); continue }
+                    if (left < ms) return@launch
+                    // Only once enough of the next song is here, or it would get stuck in between.
+                    if (player.totalBufferedDuration >= left + ms + SPARE_MS) { blend.plan = plan; return@launch }
+                    delay(250)
+                }
+            }
+        }
     }
 
     /** Passes on what the playing song says about itself, and what went wrong. */

@@ -1,5 +1,6 @@
 package app.materialbox.music
 
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.onRoot
@@ -144,6 +145,7 @@ class ScreensTest {
         onNode(hasText("Settings") and hasClickAction()).tap(this); waitForIdle(); shot("settings")
         onNode(hasText("Downloads and storage") and hasClickAction()).tap(this); waitForIdle(); Thread.sleep(400); shot("settings-open")
         onNodeWithText("Change folder").assertExists()
+        onNode(hasText("Playback") and hasClickAction()).tap(this); waitForIdle(); Thread.sleep(400); onNodeWithText("Crossfade").performScrollTo(); app.settings.let { kotlinx.coroutines.runBlocking { it.setCrossfade(5) } }; waitUntil("the length", 5_000) { onAllNodesWithText("5 s").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(400); shot("settings-playback")
         assertTrue(runOnUiThread { back.back() }); waitForIdle()
         onNode(hasText("Library") and hasClickAction()).assertExists()
         onNode(hasText("Search") and hasClickAction()).tap(this); waitForIdle()

@@ -59,7 +59,7 @@ class AppContainer(private val dir: File = home(), services: Services = Services
     internal val server = SongServer(source, cache, offline::file) { id -> if (id == own.now.value.songId) learn(id) }
     private val tags = TagReader(server::url)
 
-    override val own: PlayerConnection = PlayerConnection(scope, File(dir, "queue.json"), server::url, ::song, sound, desk.value.volume,
+    override val own: PlayerConnection = PlayerConnection(scope, File(dir, "queue.json"), server::url, ::song, sound, { crossfade }, desk.value.volume,
         // Its tags are read once it's all here, so nothing is loaded twice.
         onLoaded = { if (server.local(it) != null) learn(it) }, onTags = sound::learnTags,
         onProblem = { id, reason -> playbackError.value = if (reason == null) null else problem(id, reason) }, options = playerOptions)

@@ -36,6 +36,7 @@ import app.materialbox.music.data.TorBoxException
 import app.materialbox.music.data.Unison
 import app.materialbox.music.data.attempt
 import app.materialbox.music.data.nameKey
+import app.materialbox.music.player.Crossfade
 import app.materialbox.music.player.Links
 import app.materialbox.music.player.MusicPlayer
 import app.materialbox.music.player.Offline
@@ -133,6 +134,8 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
     }
     /** How loud songs are played, and the equalizer. */
     val sound: Sound by lazy { Sound(File(files, "loudness.json"), scope, settings, ::song) { own.now.value } }
+    private val timer by lazy { SleepTimer(own, scope) }
+    val crossfade: Crossfade by lazy { Crossfade(settings.prefs, { timer.at }, ::song) { library.state.value.album(it)?.songs.orEmpty() } }
     val history = History(File(files, "history"), scope, { settings.prefs.value?.history == true })
     /** What the listening history is made into: playlists that fill themselves, and the [year] to look back on now, if any. */
     class Made(val lists: Map<Smart, List<SmartSong>>, val year: Int?)
@@ -182,7 +185,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
     /** A song in TorBox can be played by its id alone. */
     protected fun known(id: String) = FileRef.parse(id) != null || song(id)?.fromAddon == true
 
-    val connect: Connect by lazy { Connect(File(files, "connect.json"), scope, kind, own, SleepTimer(own, scope), volume, playbackError, ::song, ::meet, refused = { sync.request(0) }, wire = { quiet -> Link(http, ::online, quiet) }) }
+    val connect: Connect by lazy { Connect(File(files, "connect.json"), scope, kind, own, timer, volume, playbackError, ::song, ::meet, refused = { sync.request(0) }, wire = { quiet -> Link(http, ::online, quiet) }) }
     val player: MusicPlayer get() = connect.player
 
     private val met = HashSet<String>()

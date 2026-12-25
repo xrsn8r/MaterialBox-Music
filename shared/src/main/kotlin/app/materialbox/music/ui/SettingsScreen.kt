@@ -42,11 +42,14 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.key
@@ -57,19 +60,24 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.music.data.LibraryState
 import app.materialbox.music.data.ThemeMode
+import app.materialbox.music.player.Crossfade
 import app.materialbox.music.update.UpdateState
 import app.materialbox.music.update.Updates
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -102,7 +110,7 @@ fun SettingsScreen(padding: PaddingValues, scroll: ScrollState = rememberScrollS
             Group("Downloads and storage", Icons.Rounded.Download, saved.values.count { it.done }.let { if (it == 0) "Nothing downloaded yet" else "${songCount(it)} on this $thisDevice" }) { StorageSettings() },
         ))
         Section("Listening", listOf(
-            Group("Playback", Icons.Rounded.GraphicEq, "Even volume, equalizer, endless queue") { PlaybackSettings() },
+            Group("Playback", Icons.Rounded.GraphicEq, "Even volume, crossfade, equalizer") { PlaybackSettings() },
             Group("Covers and lyrics", Icons.Rounded.Lyrics, "Where they come from, artist signatures") { DetailSettings() },
             Group("AI playlists", Icons.Rounded.AutoAwesome, if (prefs?.aiKey == null) "Not set up" else prefs?.aiModel?.name ?: "No model yet") { AiSetup() },
         ))
@@ -193,6 +201,7 @@ private fun PlaybackSettings() {
     if (shaping) EqualizerSheet { shaping = false }
     Part("Sound")
     Setting("Even volume", "Plays quiet and loud songs about equally loud. An album keeps its own quiet and loud songs", prefs?.evenVolume == true) { container.settings.setEvenVolume(it) }
+    CrossfadeSetting(prefs?.crossfade)
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { shaping = true }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text("Equalizer", style = MaterialTheme.typography.bodyLarge); Note("${equalizer.label()} on this $thisDevice") }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -203,6 +212,28 @@ private fun PlaybackSettings() {
     if (prefs?.endless == true && prefs?.findCovers == false) Note("Looking things up is turned off under Covers and lyrics, so it only knows your own songs by the same artists.")
     Setting("Listening history", "For your most played songs, artists and albums. With sync, all your devices count together, and the server can't read it", prefs?.history == true) { container.settings.setHistory(it) }
     ClearHistory()
+}
+
+@Composable
+private fun CrossfadeSetting(seconds: Int?) {
+    val container = LocalAppContainer.current
+    var pulled by remember { mutableStateOf<Int?>(null) }
+    val now = pulled ?: seconds ?: 0
+    // It lets go once the new one was saved, so the handle doesn't jump back for a moment.
+    LaunchedEffect(seconds) { pulled = null }
+    Column(Modifier.padding(vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.weight(1f)) { Text("Crossfade", style = MaterialTheme.typography.bodyLarge); Note("Songs blend into each other. An album played in order stays as it was made") }
+            Text(if (now == 0) "Off" else "$now s", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+        }
+        Slider(
+            now.toFloat(), { pulled = it.roundToInt() },
+            Modifier.fillMaxWidth().semantics { contentDescription = "Crossfade"; stateDescription = when (now) { 0 -> "Off"; 1 -> "1 second"; else -> "$now seconds" } },
+            onValueChangeFinished = { pulled?.let { container.scope.launch { container.settings.setCrossfade(it) }; if (it == seconds) pulled = null } },
+            valueRange = 0f..Crossfade.MOST.toFloat(), steps = Crossfade.MOST - 1,
+            colors = SliderDefaults.colors(activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent),
+        )
+    }
 }
 
 @Composable

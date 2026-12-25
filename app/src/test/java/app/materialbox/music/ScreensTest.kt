@@ -1,6 +1,9 @@
 package app.materialbox.music
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTextClearance
 import app.materialbox.music.data.Smart
@@ -328,7 +331,12 @@ class ScreensTest {
         show { AppRoot(signedIn = true) }; settle()
         compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); open("Playback"); shot("settings-sound")
         compose.onNodeWithText("Even volume").performClick(); until { compose.waitForIdle(); container.settings.prefs.value?.evenVolume == false }
-        compose.onNodeWithText("Off on this phone").performClick(); compose.mainClock.advanceTimeBy(1_000); settle()
+        compose.onNodeWithContentDescription("Crossfade").assert(hasStateDescription("Off")).performTouchInput { down(Offset(width * 0.05f, height / 2f)); repeat(10) { moveBy(Offset(width / 20f, 0f)) }; up() }
+        settle(); val pulled = container.settings.prefs.value?.crossfade; assertTrue("$pulled", pulled in 4..7)
+        // Six seconds exactly, the way a screen reader sets it.
+        compose.onNodeWithContentDescription("Crossfade").performSemanticsAction(SemanticsActions.SetProgress) { it(6f) }
+        until { compose.waitForIdle(); container.settings.prefs.value?.crossfade == 6 }; settle(); compose.onNodeWithText("6 s").assertIsDisplayed(); compose.onNodeWithContentDescription("Crossfade").assert(hasStateDescription("6 seconds")); shot("settings-crossfade")
+        compose.onNodeWithText("Listening history").performScrollTo(); settle(); compose.onNodeWithText("Off on this phone").performClick(); compose.mainClock.advanceTimeBy(1_000); settle()
         compose.onNodeWithText("Warm").performScrollTo().performClick(); until { compose.waitForIdle(); container.settings.prefs.value?.equalizer?.preset == Preset.WARM }
         // Up with a finger, without the sheet coming along.
         compose.onNodeWithContentDescription("400 hertz").performTouchInput { down(center); repeat(10) { moveBy(Offset(0f, 12f)) }; up() }; settle()
@@ -618,12 +626,13 @@ class ScreensTest {
     /** The TorBox sign-in and what's about this phone stay here; the rest reads back the same. */
     @Test fun onlySharedSettingsAreSynced() = kotlinx.coroutines.runBlocking {
         val s = container.settings
-        s.setToken("torbox-secret"); s.setAiKey("ai-key"); s.playedAlbum("Night Bus")
+        s.setToken("torbox-secret"); s.setAiKey("ai-key"); s.playedAlbum("Night Bus"); s.setCrossfade(4)
         val all = s.sharedValues()
         assertTrue(all.toString(), "torbox-secret" !in all.toString() && "wifi_only" !in all && "ai-key" in all.toString())
         assertTrue("Everything that's sent can be taken over", all.keys.all { it in app.materialbox.music.data.Settings.shared })
-        s.setAiKey("another"); s.takeOver(all + ("torbox_token" to kotlinx.serialization.json.JsonPrimitive("theirs")) + ("theme" to kotlinx.serialization.json.JsonPrimitive(3)))
-        assertEquals(all, s.sharedValues()); until { s.prefs.value?.token == "torbox-secret" }
+        s.setAiKey("another"); s.setCrossfade(9); s.takeOver(all + ("torbox_token" to kotlinx.serialization.json.JsonPrimitive("theirs")) + ("theme" to kotlinx.serialization.json.JsonPrimitive(3)))
+        assertEquals(all, s.sharedValues()); until { s.prefs.value?.token == "torbox-secret" && s.prefs.value?.crossfade == 4 }
+        s.takeOver(mapOf("crossfade" to kotlinx.serialization.json.JsonPrimitive(500))); until { s.prefs.value?.crossfade == 12 }; s.setCrossfade(0)
         s.takeOver(mapOf("openrouter_key" to null)); assertTrue("openrouter_key" !in s.sharedValues())
     }
 

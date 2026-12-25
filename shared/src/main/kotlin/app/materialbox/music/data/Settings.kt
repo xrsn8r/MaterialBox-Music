@@ -3,14 +3,17 @@ package app.materialbox.music.data
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.core.DataStore
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonArray
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
+import app.materialbox.music.player.Crossfade
 import app.materialbox.music.player.Equalizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -20,7 +23,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.Json
 
-data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false, val aiKey: String? = null, val aiModel: AiModel? = null, /** Lyrics collections that aren't asked. */ val lyricsOff: Set<String> = emptySet(), val signatures: Boolean = true, val endless: Boolean = true, /** It may use songs from addons too. */ val endlessAddons: Boolean = true, val history: Boolean = true, val evenVolume: Boolean = true, val equalizer: Equalizer = Equalizer())
+data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false, val aiKey: String? = null, val aiModel: AiModel? = null, /** Lyrics collections that aren't asked. */ val lyricsOff: Set<String> = emptySet(), val signatures: Boolean = true, val endless: Boolean = true, /** It may use songs from addons too. */ val endlessAddons: Boolean = true, val history: Boolean = true, val evenVolume: Boolean = true, val equalizer: Equalizer = Equalizer(), /** In seconds, 0 is off. */ val crossfade: Int = 0)
 
 /** Everything the app remembers besides the library. It isn't backed up anywhere, so the sign-in never leaves the device. */
 class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope) {
@@ -41,6 +44,7 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
     private val history = booleanPreferencesKey("listening_history")
     private val evenVolume = booleanPreferencesKey("even_volume")
     private val equalizer = stringPreferencesKey("equalizer")
+    private val crossfade = intPreferencesKey("crossfade")
     private val searches = stringPreferencesKey("recent_searches")
 
     /** What was searched for on this device, the last one first. */
@@ -53,6 +57,7 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
             p[recent]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(), p[wifi] ?: true, p[covers] ?: true, p[airlock] ?: false, p[aiKey],
             p[aiModel]?.let { runCatching { json.decodeFromString(AiModel.serializer(), it) }.getOrNull() }, p[lyricsOff].orEmpty(), p[signatures] ?: true, p[endless] ?: true, p[endlessAddons] ?: true, p[history] ?: true, p[evenVolume] ?: true,
             p[equalizer]?.let { runCatching { json.decodeFromString(Equalizer.serializer(), it).sane() }.getOrNull() } ?: Equalizer(),
+            (p[crossfade] ?: 0).coerceIn(0, Crossfade.MOST),
         )
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -65,6 +70,7 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
         k.name to when (v) {
             is String -> JsonPrimitive(v)
             is Boolean -> JsonPrimitive(v)
+            is Int -> JsonPrimitive(v)
             is Set<*> -> JsonArray(v.map { it.toString() }.sorted().map(::JsonPrimitive))
             else -> return@mapNotNull null
         }
@@ -77,6 +83,7 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
                 name in texts && v == null -> p.remove(stringPreferencesKey(name))
                 name in texts -> (v as? JsonPrimitive)?.takeIf { it.isString }?.let { p[stringPreferencesKey(name)] = it.content }
                 name in switches -> (v as? JsonPrimitive)?.booleanOrNull?.let { p[booleanPreferencesKey(name)] = it }
+                name in numbers -> (v as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull?.let { p[intPreferencesKey(name)] = it }
                 name in lists -> (v as? JsonArray)?.let { a -> p[stringSetPreferencesKey(name)] = a.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet() }
             }
         }
@@ -88,7 +95,8 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
         private val texts = setOf("theme", "recent_albums", AI_KEY, "openrouter_model")
         private val switches = setOf("pure_black", "find_covers", "endless_queue", "endless_addons", "artist_signatures", "listening_history", "even_volume")
         private val lists = setOf("lyrics_off")
-        val shared = texts + switches + lists
+        private val numbers = setOf("crossfade")
+        val shared = texts + switches + lists + numbers
     }
 
     suspend fun setToken(value: String?) { store.edit { if (value == null) { it.remove(token); it.remove(recent); it.remove(airlock); it.remove(searches) } else it[token] = value } }
@@ -102,6 +110,7 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
     suspend fun setEvenVolume(value: Boolean) { store.edit { it[evenVolume] = value } }
     /** Only for this device, because every speaker and headphone needs something else. */
     suspend fun setEqualizer(value: Equalizer) { store.edit { it[equalizer] = json.encodeToString(Equalizer.serializer(), value) } }
+    suspend fun setCrossfade(seconds: Int) { store.edit { it[crossfade] = seconds.coerceIn(0, Crossfade.MOST) } }
     suspend fun setEndless(value: Boolean) { store.edit { it[endless] = value } }
     suspend fun setEndlessAddons(value: Boolean) { store.edit { it[endlessAddons] = value } }
     suspend fun setFindCovers(value: Boolean) { store.edit { it[covers] = value } }

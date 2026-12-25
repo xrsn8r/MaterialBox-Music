@@ -19,6 +19,7 @@ A music player for Android and Windows, for the music in your own [TorBox](https
 - **Playlists that fill themselves:** what's on repeat, your most played, what's new, what you haven't heard in a while and what you've never played. They're on Home and in the library.
 - **Your year in music:** how long you listened, your top artists, songs and albums, and when you listen most, with a card to share. Home shows it in December and January, and the listening history has every year.
 - **Even volume:** quiet and loud songs play about equally loud. The app uses what a file says about its loudness, or measures a song the first time it plays. An album keeps its own quiet and loud songs. Turn it off under **Settings → Playback**.
+- **Crossfade:** songs blend into each other for up to 12 seconds. An album played in its order stays as it was made. Turn it on under **Settings → Playback**.
 - **Equalizer:** seven bands you can drag, and presets to start from. It's in the player's menu, and each device keeps its own.
 - **Sleep timer:** the music fades out after a set time, or stops at the end of the song. It's in the player's menu, and works for a device you control with Connect too.
 - **Liked Songs:** tap the star on the player, and the song goes into a playlist in your library.

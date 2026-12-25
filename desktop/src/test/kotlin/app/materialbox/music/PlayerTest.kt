@@ -3,7 +3,14 @@ package app.materialbox.music
 import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.Offline
 import app.materialbox.music.player.Repeat
+import app.materialbox.music.player.SleepTimer
 import app.materialbox.music.player.findMpv
+import app.materialbox.music.player.isWindows
+import java.net.StandardProtocolFamily
+import java.net.UnixDomainSocketAddress
+import java.nio.channels.Channels
+import java.nio.channels.SocketChannel
+import kotlin.math.pow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -143,6 +150,70 @@ class PlayerTest {
         delay(500); assertFalse(now.playing); assertEquals(2, now.index); assertEquals(2000L, main { player.positionMs }); assertFalse(now.shuffle)
         main { player.toggle() }; until("when asked") { now.songId == ids[2] && now.playing && player.positionMs in 2100..3900 }
         main { player.load(NowPlaying(), 0, play = false) }; assertNull(now.songId)
+    }
+
+    /** What one mpv does right now, asked from outside of the app: its loudness, 0 to 1, and where it is. Null while it plays nothing. */
+    private class Voice(val loud: Double, val at: Double)
+    private fun voices(): Map<String, Voice?> = File(System.getProperty("java.io.tmpdir")).listFiles { f -> f.name.startsWith("mbmusic-mpv-${ProcessHandle.current().pid()}-") }.orEmpty().mapNotNull { f ->
+        runCatching {
+            SocketChannel.open(StandardProtocolFamily.UNIX).use { c ->
+                c.connect(UnixDomainSocketAddress.of(f.path)); val lines = Channels.newInputStream(c).bufferedReader()
+                fun ask(what: String): String? { Channels.newOutputStream(c).write("{\"command\":[\"get_property\",\"$what\"],\"request_id\":7}\n".toByteArray()); while (true) { val l = lines.readLine() ?: return null; if ("\"request_id\":7" in l) return Regex("\"data\":([^,}]+)").find(l)?.groupValues?.get(1) } }
+                // The one that reads tags says nothing here.
+                if (ask("options/audio-client-name") != "\"MB Music\"") null else f.name to if (ask("pause") == "true") null else ask("time-pos")?.toDoubleOrNull()?.let { Voice((ask("volume")!!.toDouble() / 100).pow(3), it) }
+            }
+        }.getOrNull()
+    }.toMap()
+
+    @Test fun songsBlendIntoEachOther() = runBlocking {
+        main { app.settings.setCrossfade(1); player.setVolume(100) }; until("set") { app.crossfade.on }
+        val mixed = listOf(ids[0], ids[2], ids[1]); val turns = ArrayList<Long>()
+        main { player.play(mixed) }; until("playing") { now.playing && player.positionMs > 100 }
+        var loading = 0; var most = 0
+        for (i in 1..2) {
+            var last = 0L
+            until("song $i") { if (now.loading) loading++; if (now.index < i) last = player.positionMs; now.index == i }
+            turns += last; assertTrue("$i begins at its beginning", main { player.positionMs } < 400); assertTrue(now.playing)
+            if (!isWindows) {
+                val heard = ArrayList<List<Voice>>(); val end = System.nanoTime() + 900_000_000
+                while (System.nanoTime() < end) { val all = voices(); val playing = all.values.filterNotNull(); if (playing.isNotEmpty()) heard += playing; if (playing.size == 2) most = maxOf(most, all.size); delay(20) }
+                val both = heard.filter { it.size == 2 }; assertTrue("Both are heard: ${heard.map { it.size }}", both.size > 5)
+                // Asked one after the other, so they're not from exactly the same moment.
+                both.forEach { (a, b) -> assertEquals(1.0, a.loud * a.loud + b.loud * b.loud, 0.25) }
+                val old = both.map { it.maxBy(Voice::at).loud }; val new = both.map { it.minBy(Voice::at).loud }
+                assertTrue("$old", old == old.sortedDescending() && old.first() > 0.7 && old.last() < 0.5); assertTrue("$new", new == new.sorted() && new.first() < 0.6 && new.last() > 0.85)
+                delay(400); voices().values.filterNotNull().let { v -> assertEquals("One is left", 1, v.size); assertEquals("as loud as before", 1.0, v.single().loud, 0.001) }
+            }
+        }
+        turns.forEach { assertTrue("$turns", it in 2_400..2_750) }; assertEquals("Never loading", 0, loading); assertTrue("The next one isn't made ready while two play: $most", most <= 2)
+        until("the end") { !now.playing && !now.loading && now.index == 2 }; assertNull(app.playbackError.value)
+    }
+
+    @Test fun whatIsPressedWhileSongsBlend() = runBlocking {
+        main { app.settings.setCrossfade(1); player.setVolume(100) }; until("set") { app.crossfade.on }
+        val mixed = listOf(ids[0], ids[2], ids[1])
+        // They're short, so the second mpv has much less time to get ready than usual.
+        suspend fun blending() {
+            main { player.load(NowPlaying(mixed, 0), 300, play = true) }; until("blending") { now.index == 1 && player.positionMs in 200..500 }
+            if (!isWindows) assertEquals("Both are heard", 2, voices().values.filterNotNull().size)
+        }
+        blending(); main { player.toggle() }; delay(300)
+        val at = main { player.positionMs }; if (!isWindows) assertEquals("Both wait", listOf(null, null), voices().values.toList())
+        delay(1_200); assertEquals(at.toDouble(), main { player.positionMs }.toDouble(), 60.0); assertFalse(now.playing)
+        main { player.toggle() }; until("on it goes") { now.playing && player.positionMs in at + 100..3_000 }; delay(1_000); if (!isWindows) assertEquals("One plays, another may get ready", 1, voices().values.filterNotNull().size)
+        // Skipping, seeking and stopping end it at once.
+        blending(); main { player.next() }; until("the one after") { now.index == 2 && now.playing }; delay(200); if (!isWindows) assertEquals(1.0, voices().values.filterNotNull().single().loud, 0.001)
+        blending(); main { player.seekTo(2_000) }; until("there") { now.playing && player.positionMs in 2_100..2_800 }; assertEquals(1, now.index); if (!isWindows) assertEquals(1.0, voices().values.filterNotNull().single().loud, 0.001)
+        blending(); main { player.setVolume(50) }; delay(1_200); if (!isWindows) assertEquals(0.125, voices().values.filterNotNull().single().loud, 0.001); main { player.setVolume(100) }
+        blending(); main { player.stop() }; delay(400); assertNull(now.songId); assertEquals(0L, main { player.positionMs })
+        // The next song changes at the last moment, or there is none any more.
+        main { player.load(NowPlaying(mixed, 0), 300, play = true) }; until("soon") { now.playing && player.positionMs > 2_100 }; main { player.playNext(listOf(ids[1])) }; until("the new one") { now.index == 1 && now.playing }; assertEquals(ids[1], now.songId)
+        main { player.load(NowPlaying(mixed, 0), 300, play = true) }; until("soon") { now.playing && player.positionMs > 2_100 }; main { app.connect.setSleep(SleepTimer.END_OF_SONG) }
+        until("its very end") { !now.playing }; assertTrue("$now ${main { player.positionMs }}", if (now.index == 0) main { player.positionMs } > 3_300 else main { player.positionMs } < 300)
+        main { app.connect.setSleep(null) }
+        // Songs of an album in their order don't blend.
+        main { player.load(NowPlaying(ids, 0), 2_500, play = true) }; var last = 0L; until("the second song") { if (now.index == 0) last = player.positionMs; now.index == 1 }; assertTrue("$last", last > 3_200)
+        assertNull(app.playbackError.value)
     }
 
     @Test fun theVeryEndOfASong() = runBlocking {

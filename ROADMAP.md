@@ -2,10 +2,6 @@
 
 Roughly in this order, but nothing is promised and the order can change.
 
-**Everyday listening**
-
-- **Crossfade:** songs blend into each other.
-
 **Your collection**
 
 - **New releases** by the artists you play.
