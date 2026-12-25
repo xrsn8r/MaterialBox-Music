@@ -18,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -53,6 +54,8 @@ import app.materialbox.music.data.Song
 import app.materialbox.music.ui.Actions
 import app.materialbox.music.ui.AppRoot
 import app.materialbox.music.ui.ArtistScreen
+import app.materialbox.music.ui.SongRow
+import app.materialbox.music.ui.LocalOpenArtist
 import app.materialbox.music.ui.FindLyrics
 import app.materialbox.music.ui.LocalAppContainer
 import app.materialbox.music.ui.LocalSheetBackdrop
@@ -112,9 +115,9 @@ class ScreensTest {
             path == "/artist/5/top" -> 200 to """{"data":[${listOf("Rain on the Depot", "Harbour", "Yellow Coat", "Kite Weather", "Window Seat", "Undertow").mapIndexed { i, t -> """{"title":"$t","duration":${200 + i * 9},"album":{"title":"${if (i % 2 == 0) "Paper Boats" else "Lantern Season"}","md5_image":"a","cover_medium":"${self()}/cdn/${i % 4 + 2}/50"}}""" }.joinToString(",")}]}"""
             path == "/artist/5/related" -> 200 to """{"data":[${listOf("Wren Hollow", "Saltwind", "Moss & Ferry", "Kestrel").mapIndexed { i, n -> """{"name":"$n","picture_medium":"${self()}/cdn/${i + 2}/50"}""" }.joinToString(",")}]}"""
             path == "/unison/lyrics/search" && byWord && q["song"] != "Last Stop" -> 200 to """{"success":true,"data":[{"id":1,"song":"${q["song"]}","artist":"${q["artist"]}","format":"ttml","syncType":"richsync","effectiveScore":1,"lyrics":"<tt><body dur='224s'>${words.withIndex().joinToString("") { (i, l) -> "<p begin='${8 + i * 5}'>" + l.split(" ").withIndex().joinToString(" ") { (n, w) -> "<span begin='${8 + i * 5 + n * 0.4}'>$w</span>" } + "</p>" }}</body></tt>"}]}"""
-            path == "/sign/v1/signatures" -> 200 to """{"artist":{"name":"${q["artist"]}"},"signatures":[{"asset":{"url":"${self()}/sign/ink.${if (q["artist"] == "Nobody Special") "svg" else "png"}"}}]}"""
-            path == "/sign/ink.png" -> 200 to scribble
-            path == "/sign/ink.svg" -> 200 to """<svg xmlns="http://www.w3.org/2000/svg" width="300" height="120" viewBox="0 0 300 120"><path d="M20 90C40 0 60 0 60 95C90 40 110 40 110 95C150 10 190 10 180 95C220 60 240 70 280 50" fill="none" stroke="#000" stroke-width="5"/></svg>"""
+            path == "/sign/v1/signatures" -> 200 to """{"artist":{"name":"${q["artist"]}"},"signatures":[{"asset":{"url":"${self()}/sign/${if (q["artist"] == "Nobody Special") "Nobody_Special_signature.svg" else "The%20Meadowlarks.png"}"}}]}"""
+            path.startsWith("/sign/The") -> 200 to scribble
+            path.startsWith("/sign/Nobody") -> 200 to """<svg xmlns="http://www.w3.org/2000/svg" width="300" height="120" viewBox="0 0 300 120"><path d="M20 90C40 0 60 0 60 95C90 40 110 40 110 95C150 10 190 10 180 95C220 60 240 70 280 50" fill="none" stroke="#000" stroke-width="5"/></svg>"""
             path == "/ai/key" -> 200 to """{"data":{}}"""
             path == "/ai/models" -> 200 to """{"data":[{"id":"~a/quick-latest","name":"Example: Quick Latest","pricing":{"prompt":"0.0000005","completion":"0.000002"}},{"id":"~b/deep-latest","name":"Sample: Deep Latest","pricing":{"prompt":"0.000003","completion":"0.000015"}},{"id":"c/small:free","name":"Demo: Small","pricing":{"prompt":"0","completion":"0"}}]}"""
             path == "/ai/chat/completions" -> 200 to """{"choices":[{"finish_reason":"stop","message":{"content":"{\"name\":\"Rain on glass\",\"songs\":[${
@@ -345,6 +348,20 @@ class ScreensTest {
         assertTrue("It never came from Spotify", compose.onAllNodesWithText("Update from Spotify").fetchSemanticsNodes().isEmpty())
     }
 
+    @Test fun fromAnySongToItsArtist() {
+        container.scope.launch { container.signIn("tok") }
+        until { container.library.state.value.albums.size == names.size }
+        val song = container.library.state.value.albums[1].songs[1]
+        val opened = ArrayList<String>(); var own by mutableStateOf(false)
+        show { androidx.compose.runtime.CompositionLocalProvider(LocalOpenArtist provides if (own) null else { a -> opened += a }) { Column(Modifier.padding(top = 48.dp)) { SongRow(song, {}) {} } } }
+        compose.onNodeWithContentDescription("Options for ${song.title}").performClick()
+        compose.onNodeWithText("Go to artist").performClick()
+        assertEquals(listOf("The Meadowlarks"), opened)
+        own = true
+        compose.onNodeWithContentDescription("Options for ${song.title}").performClick()
+        compose.onNodeWithText("Play next").assertIsDisplayed(); assertTrue("Not on the artist's own page", compose.onAllNodesWithText("Go to artist").fetchSemanticsNodes().isEmpty())
+    }
+
     @Test fun artistPages() {
         kotlinx.coroutines.runBlocking { container.addons.install(torbox.url + "/shelf/manifest.json") }
         container.scope.launch { container.signIn("tok") }
@@ -541,6 +558,32 @@ class ScreensTest {
 
     @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
     @Test fun nowPlayingSideways() = playing(ThemeMode.DARK, "playing-wide")
+
+    /** The blur behind the controls changes from one cover to the next without going dark in between. */
+    @Test fun changingSongsNeverGoesBlack() {
+        container.scope.launch { container.signIn("tok") }
+        until { container.library.state.value.albums.size == names.size }
+        val albums = container.library.state.value.albums.filter { it.id != "loose" }.take(4)
+        val songs = albums.map { it.songs.first() }
+        var now by mutableStateOf(NowPlaying(songs.map { it.id }, 0, durationMs = 224_000, playing = true))
+        show { val sheet = rememberPlayerSheet(); LaunchedEffect(Unit) { sheet.open.snapTo(1f) }
+            Box { NowPlayingPage(now, songs[now.index], sheet, 2673f, Actions({}, {}, { _, _, _ -> })) } }
+        fun step(ms: Long) { compose.mainClock.advanceTimeBy(ms); Thread.sleep(25); shadowOf(Looper.getMainLooper()).idle() }
+        fun light(): Float { val m = compose.onAllNodes(isRoot()).onFirst().captureToImage().toPixelMap(); return listOf(20, m.width / 2, m.width - 20).map { m[it, m.height - 12] }.maxOf { maxOf(it.red, it.green, it.blue) } }
+        repeat(50) { step(100) }
+        // Or taking a picture would let the fade finish first.
+        compose.mainClock.autoAdvance = false
+        val seen = ArrayList<String>(); var before = light()
+        for (next in 1..3) {
+            now = now.copy(index = next)
+            val during = (1..30).map { step(80); if (next == 2 && it in listOf(4, 6, 8, 10)) shot("switching$it"); light() }
+            val after = during.last()
+            assertTrue("Settled at $after", after > 0.05f)
+            if (during.min() < minOf(before, after) * 0.6f) seen += "from $before to $after it fell to ${during.min()}"
+            before = after
+        }
+        assertEquals(emptyList<String>(), seen)
+    }
 
     private fun playing(mode: ThemeMode, name: String) {
         container.scope.launch { container.signIn("tok") }

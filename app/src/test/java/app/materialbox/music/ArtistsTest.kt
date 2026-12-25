@@ -1,7 +1,10 @@
 package app.materialbox.music
 
+import app.materialbox.music.data.Album
 import app.materialbox.music.data.Artists
 import app.materialbox.music.data.CoverSearch
+import app.materialbox.music.data.LibraryState
+import app.materialbox.music.data.Song
 import app.materialbox.music.ui.Ink
 import java.io.IOException
 import java.nio.file.Files
@@ -9,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -28,7 +32,7 @@ class ArtistsTest {
             path.endsWith("/top") -> 200 to """{"data":[{"title":"Rain","duration":200,"album":{"title":"Night Bus","md5_image":"a","cover_medium":"http://c/1"}},{"title":"Rain (2020 Remaster)","duration":201,"album":{"title":"Night Bus"}}]}"""
             path.endsWith("/related") -> 200 to """{"data":[{"name":"Saltwind","picture_medium":"http://p/artist/x/250.jpg"},{"name":"Moss","picture_medium":"http://p/artist//250.jpg"}]}"""
             path == "/v1/signatures" -> when (q["artist"]) {
-                "Ivy Lane" -> 200 to """{"artist":{"name":"Ivy Lane"},"signatures":[{"asset":{"url":"http://s/ivy.svg"}}]}"""
+                "Ivy Lane" -> 200 to """{"artist":{"name":"Ivy Lane"},"signatures":[{"asset":{"url":"http://s/Sig_of_Moss_%26_Ferry.svg"}},{"asset":{"url":"http://s/Ivy_Lane_signature.svg?x=1"}}]}"""
                 "Moss" -> 200 to """{"matches":[{"name":"Moss & Ferry"}]}"""
                 "Kestrel" -> 200 to """{"artist":{"name":"Kestrels"},"signatures":[{"asset":{"url":"http://s/no.svg"}}]}"""
                 else -> 404 to "{}"
@@ -65,8 +69,25 @@ class ArtistsTest {
     }
 
     @Test fun onlyTheirOwnSignature() = runBlocking {
-        assertEquals("http://s/ivy.svg", artists.signature("Ivy Lane"))
+        assertEquals("Not the one that belongs to someone else", "http://s/Ivy_Lane_signature.svg?x=1", artists.signature("Ivy Lane"))
         assertNull(artists.signature("Moss")); assertNull(artists.signature("Kestrel")); assertNull(artists.signature("Saltwind"))
+    }
+
+    @Test fun knowsWhoseSongItIs() {
+        fun song(artist: String?, album: String) = Song("$album-$artist", "Rain", artist, album, album, null, 1, "FLAC", 1)
+        val albums = listOf("a" to "Ivy Lane", "b" to "Finch, The Tailor", "c" to "Various Artists", "d" to "Moss").map { (id, by) -> Album(id, id, by, null, listOf(song(null, id))) }
+        val library = LibraryState(albums)
+        fun of(artist: String?, album: String) = library.artistOf(song(artist, album))
+        assertEquals("Ivy Lane", of(null, "a")); assertEquals("Ivy Lane", of("IVY LANE", "x")); assertEquals("Ivy Lane", of("Ivy Lane feat. Kestrel", "a"))
+        assertEquals("A comma inside a name", "Finch, The Tailor", of("Finch, The Tailor", "x")); assertEquals("Finch, The Tailor", of("Finch, The Tailor, Moss", "b"))
+        assertEquals("Moss", of("Moss, Kestrel", "x")); assertEquals("Nobody you have", "Kestrel, Wren", of("Kestrel, Wren", "x")); assertEquals("Kestrel", of("Kestrel ft. Wren", "x"))
+        assertNull(of(null, "c")); assertNull(of(null, "x")); assertEquals("Kestrel", of("Kestrel", "c"))
+    }
+
+    @Test fun picturesAreNamedAfterTheArtist() {
+        assertTrue(Artists.named("https://s/a/The%20Hollow%20Pines.webp", "The Hollow Pines")); assertTrue(Artists.named("https://s/Hollow_Pines_autograph.svg?u=2", "The Hollow Pines"))
+        assertTrue(Artists.named("https://s/%C3%89lise_Marlow%27s_signature.svg", "Élise Marlow"))
+        for (no in listOf("https://s/Sig_of_%C3%89lise_Marlow.svg", "https://s/Hollow_Pines_exhibit.jpg", "https://s/%ZZ.svg")) assertFalse(no, Artists.named(no, "The Hollow Pines"))
     }
 
     @Test fun asksWikimediaForPreviews() {

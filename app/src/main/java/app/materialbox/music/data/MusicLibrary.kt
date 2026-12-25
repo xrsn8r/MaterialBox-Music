@@ -39,6 +39,14 @@ data class LibraryState(
     }
 
     fun album(id: String?): Album? = byId[id]
+
+    /** Whose page belongs to a song: without its guests, and as the library spells it. Null when it isn't known. */
+    fun artistOf(song: Song): String? {
+        val all = (song.artist ?: album(song.albumId)?.artist)?.takeIf { !it.startsWith("Various", ignoreCase = true) } ?: return null
+        fun known(name: String) = artists.firstOrNull { CoverSearch.plain(it.name) == CoverSearch.plain(name) }?.name
+        // "Finch, The Tailor" is one artist and "Ivy Lane, Moss" are two. What's left open here, the page finds out.
+        return known(all) ?: album(song.albumId)?.artist?.takeIf { CoverSearch.plain(all).startsWith(CoverSearch.plain(it).ifEmpty { "?" }) } ?: known(mainArtist(all)) ?: all.replace(GUESTS, "").trim().ifEmpty { all }
+    }
 }
 
 data class Artist(val name: String, val albums: List<Album>)

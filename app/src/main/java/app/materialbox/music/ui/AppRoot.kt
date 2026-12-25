@@ -164,7 +164,7 @@ private fun Player() {
             else if (initialState.destination.isPage()) slideOutHorizontally { it / 6 } + fadeOut() else fadeOut()
         }
         val comeBack: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = { if (fromCover(initialState)) EnterTransition.None else fadeIn() }
-        CompositionLocalProvider(LocalCoverSpots provides spots) { NavHost(
+        CompositionLocalProvider(LocalCoverSpots provides spots, LocalOpenArtist provides actions.artist) { NavHost(
             nav, HomeRoute, Modifier.fillMaxSize().sheetBackdrop().hazeSource(haze).nestedScroll(shrink),
             enterTransition = { if (fromCover(targetState)) EnterTransition.None else if (targetState.destination.isPage()) slideInHorizontally { it / 6 } + fadeIn() else fadeIn() },
             exitTransition = { if (fromCover(targetState)) ExitTransition.KeepUntilTransitionsFinished else fadeOut() },

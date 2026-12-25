@@ -1,5 +1,15 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.Modifier
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Box
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.Animatable
 import app.materialbox.music.data.attempt
 import android.content.Context
 import android.graphics.Bitmap
@@ -76,6 +86,25 @@ object SoftArt {
         return out
     }
 }
+
+/**
+ * Fades [now] in on top of what was there before, which stays until it's covered. Fading one out and the
+ * other in, as Crossfade does, gets darker halfway, and its layers cut off anything taller than itself.
+ * Each [content] draws itself with the alpha it's given.
+ */
+@Composable
+internal fun <T : Any> Dissolve(now: T?, millis: Int, modifier: Modifier = Modifier, content: @Composable BoxScope.(T, alpha: () -> Float) -> Unit) = Box(modifier) {
+    val layers = remember { mutableStateListOf<Layer<T>>().apply { if (now != null) add(Layer(now, Animatable(1f))) } }
+    LaunchedEffect(now) {
+        if (now == null) { layers.clear(); return@LaunchedEffect }
+        if (layers.lastOrNull()?.what != now) layers.add(Layer(now, Animatable(0f)))
+        layers.last().alpha.animateTo(1f, tween(millis))
+        layers.removeRange(0, layers.lastIndex)
+    }
+    layers.forEach { l -> key(l) { content(l.what) { l.alpha.value } } }
+}
+
+private class Layer<T>(val what: T, val alpha: Animatable<Float, AnimationVector1D>)
 
 /** [SoftArt] for an image URL; null until it's ready. */
 @Composable

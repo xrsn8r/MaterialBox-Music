@@ -1,5 +1,7 @@
 package app.materialbox.music.ui
 
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -151,6 +153,9 @@ fun AlbumCard(album: Album, onClick: () -> Unit, modifier: Modifier = Modifier) 
     }
 }
 
+/** Opens the page of an artist from the menu of any song. Null where that makes no sense. */
+val LocalOpenArtist = staticCompositionLocalOf<((String) -> Unit)?> { null }
+
 /** One song in a list. [leading] is its track number or cover. */
 @Composable
 fun SongRow(
@@ -185,12 +190,16 @@ fun SongRow(
                 val liked = isLiked(song)
                 DropdownMenuItem({ Text(if (liked) "Remove star" else "Add star") }, { menu = false; stars.toggle(song) }, leadingIcon = { Icon(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, null) })
                 more { menu = false }
-                if (!playable) return@DropdownMenu
+                val openArtist = LocalOpenArtist.current
+                val by = remember(song) { container.library.state.value.artistOf(song) }
+                val toArtist: @Composable () -> Unit = { if (openArtist != null && by != null) DropdownMenuItem({ Text("Go to artist") }, { menu = false; openArtist(by) }, leadingIcon = { Icon(Icons.Rounded.Person, null) }) }
+                if (!playable) { toArtist(); return@DropdownMenu }
                 DropdownMenuItem({ Text("Play next") }, { menu = false; next() }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) })
                 DropdownMenuItem({ Text("Add to queue") }, { menu = false; queue() }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) })
                 if (saved == null || saved.failed) DropdownMenuItem({ Text(if (saved == null) "Download" else "Try download again") }, { menu = false; container.download(listOf(song)) }, leadingIcon = { Icon(Icons.Rounded.Download, null) })
                 else DropdownMenuItem({ Text(if (saved.done) "Remove download" else "Cancel download") }, { menu = false; offline.remove(listOf(song.id)) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
                 if (onAlbum != null) DropdownMenuItem({ Text("Go to album") }, { menu = false; onAlbum() }, leadingIcon = { Icon(Icons.Rounded.Album, null) })
+                toArtist()
             }
         }
     } }

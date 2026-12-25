@@ -1,6 +1,6 @@
 package app.materialbox.music.data
 
-private val GUESTS = Regex("""\s+(?:feat|ft|featuring)\b.*$""", RegexOption.IGNORE_CASE)
+internal val GUESTS = Regex("""\s+(?:feat|ft|featuring)\b.*$""", RegexOption.IGNORE_CASE)
 
 /** An album or song by name: capitals, accents, guests and "(Deluxe Edition)" don't matter. */
 internal fun nameKey(title: String, artist: String?) = "${titleKey(title)}\n${CoverSearch.plain(mainArtist(artist.orEmpty())).removePrefix("the")}"

@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -109,8 +110,9 @@ internal fun ArtistScreen(name: String, padding: PaddingValues, actions: Actions
     val info by produceState<Result<ArtistInfo?>?>(null, name, ask, state.loaded) {
         value = when { ask == null || !state.loaded -> null; !ask || name.startsWith("Various", ignoreCase = true) -> Result.success(null); else -> attempt { container.artists.about(name, albums.map { it.title }) } }
     }
-    val signature by produceState<String?>(null, name, sign) { value = if (sign == true) attempt { container.artists.signature(name) }.getOrNull() else null }
     val about = info?.getOrNull()
+    val who = about?.name ?: name
+    val signature by produceState<String?>(null, who, sign) { value = if (sign == true) attempt { container.artists.signature(who) }.getOrNull() else null }
     val everywhere = rememberEverywhere(on, about?.name ?: name, owned)
     val offered = remember(everywhere, name) { everywhere?.page?.albums.orEmpty().filter { it.kind == "album" && it.artist != null && CoverSearch.same(it.artist, name) } }
 
@@ -146,7 +148,8 @@ internal fun ArtistScreen(name: String, padding: PaddingValues, actions: Actions
     // The photo arrives a moment later. A cover isn't shown in the meantime, or it would flash by.
     val cover = rememberCover(albums.firstOrNull())
     val picture = photo ?: cover.takeIf { info != null }
-    ArtworkTheme(rememberArtworkSeed(picture)) {
+    // No way from here to here in the menus of the songs.
+    CompositionLocalProvider(LocalOpenArtist provides null) { ArtworkTheme(rememberArtworkSeed(picture)) {
         var all by rememberSaveable(name) { mutableStateOf(false) }
         LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentPadding = padding) {
             item("header") {
@@ -189,7 +192,7 @@ internal fun ArtistScreen(name: String, padding: PaddingValues, actions: Actions
                 if (asking) Busy() else if (info?.isFailure == true) Message("Couldn't look up this artist", "Check your connection.") else Message("Nothing here yet", "Albums by this artist show up here once you have some.")
             }
         }
-    }
+    } }
 }
 
 private const val SHOWN = 5
@@ -205,11 +208,9 @@ private fun Header(name: String, picture: String?, /** Leaves room for a photo. 
     // Not the whole screen on a tablet or a phone on its side.
     val size = min(maxWidth, 460.dp); val left = (maxWidth - size) / 2
     if (tall) Box(Modifier.fillMaxWidth().height(size * 1.24f)) {
-        Crossfade(rememberSoftArt(picture), animationSpec = tween(600), label = "reflection") { art ->
-            if (art != null) {
-                val fill = rememberMirrored(art, size, left)
-                Box(Modifier.fillMaxSize().drawBehind { drawRect(fill) })
-            }
+        Dissolve(rememberSoftArt(picture), 600, Modifier.fillMaxSize()) { art, alpha ->
+            val fill = rememberMirrored(art, size, left)
+            Box(Modifier.fillMaxSize().drawBehind { drawRect(fill, alpha = alpha()) })
         }
         Crossfade(picture, Modifier.align(Alignment.TopCenter).size(size), animationSpec = tween(600), label = "photo") { p ->
             if (p != null) AsyncImage(p, null, Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
@@ -262,7 +263,7 @@ private fun TopRow(top: Top, album: Album?, looking: Boolean, actions: Actions, 
         }
         if (looking) LoadingIndicator(Modifier.size(32.dp)) else if (top.about.durationMs > 0) Text(time(top.about.durationMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         // Lines the times up with rows that have a menu.
-        Spacer(Modifier.width(20.dp))
+        Spacer(Modifier.width(36.dp))
     }
 }
 

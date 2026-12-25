@@ -2,6 +2,7 @@ package app.materialbox.music.data
 
 import java.io.File
 import java.io.IOException
+import java.net.URLDecoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -60,7 +61,7 @@ class Artists(
     private class Found(val artist: CoverSearch.ArtistHit, val releases: List<Release>)
 
     /** The address of a picture of the artist's signature, or null. Only for exactly this name: another artist's would be worse than none. */
-    suspend fun signature(name: String): String? = kept("signature", name, String.serializer()) {
+    suspend fun signature(name: String): String? = kept("ink", name, String.serializer()) {
         runInterruptible(Dispatchers.IO) {
             val url = "$signatureUrl/v1/signatures".toHttpUrl().newBuilder().addQueryParameter("artist", name).build()
             http.newCall(Request.Builder().url(url).header("User-Agent", "MaterialBox-Music").build()).execute().use {
@@ -68,7 +69,7 @@ class Artists(
                 if (!it.isSuccessful) throw IOException("The signatures service answered ${it.code}")
                 val answer = Json.parseToJsonElement(it.body.string()).jsonObject
                 if (CoverSearch.plain((answer["artist"] as? JsonObject)?.text("name") ?: return@use null) != CoverSearch.plain(name)) return@use null
-                (answer["signatures"] as? JsonArray)?.filterIsInstance<JsonObject>()?.firstNotNullOfOrNull { s -> (s["asset"] as? JsonObject)?.text("url")?.takeIf { u -> u.startsWith("http") } }?.let(::preview)
+                (answer["signatures"] as? JsonArray)?.filterIsInstance<JsonObject>()?.firstNotNullOfOrNull { s -> (s["asset"] as? JsonObject)?.text("url")?.takeIf { u -> u.startsWith("http") && named(u, name) } }?.let(::preview)
             }
         }
     }
@@ -91,6 +92,16 @@ class Artists(
     internal companion object {
         private const val GOOD_FOR_MS = 7 * 86_400_000L
         private val DRAWING = Regex("""(https://upload\.wikimedia\.org/wikipedia/commons)/(\w/\w\w)/([^/?]+\.svg)(?:\?.*)?""", RegexOption.IGNORE_CASE)
+
+        /**
+         * Whether a picture is named after the artist. The service files some under someone else, and the name
+         * of the file still says whose it is. Photos are left out too: they show a signed thing, not the signature.
+         */
+        fun named(url: String, artist: String): Boolean {
+            val file = runCatching { URLDecoder.decode(url.substringBefore('?').substringAfterLast('/').replace("+", "%2B"), "UTF-8") }.getOrNull() ?: return false
+            val who = CoverSearch.plain(artist).removePrefix("the")
+            return who.isNotEmpty() && file.substringAfterLast('.').lowercase() !in setOf("jpg", "jpeg") && who in CoverSearch.plain(file.substringBeforeLast('.'))
+        }
 
         /** Wikimedia asks apps to use its ready-made previews instead of the original drawings. */
         fun preview(url: String) = DRAWING.matchEntire(url)?.destructured?.let { (site, folder, file) -> "$site/thumb/$folder/$file/500px-$file.png" } ?: url

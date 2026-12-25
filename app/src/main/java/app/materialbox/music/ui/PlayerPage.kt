@@ -1,5 +1,7 @@
 package app.materialbox.music.ui
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.Animatable
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -221,15 +223,17 @@ private fun LightStatusIcons(sheet: PlayerSheet) {
 /** The blurred cover, darkened just enough for white text. Bright covers need more of that than dark ones. */
 @Composable
 private fun Backdrop(cover: String?) = Box(Modifier.fillMaxSize().background(Night)) {
-    Crossfade(rememberSoftArt(cover), animationSpec = tween(900), label = "backdrop") { art ->
-        if (art != null) {
-            val shade = remember(art) { shade(art) }
+    Dissolve(rememberSoftArt(cover), FADE_MS, Modifier.fillMaxSize()) { art, alpha ->
+        val shade = remember(art) { shade(art) }
+        Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha() }) {
             Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, colorFilter = Vivid)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = shade), 0.55f to Color.Black.copy(alpha = shade), 1f to Color.Black.copy(alpha = (shade + 0.15f).coerceAtMost(0.88f)))))
         }
     }
 }
 
+/** How long one cover's colours take to become the next one's. */
+private const val FADE_MS = 600
 private val Night = Color(0xFF1B1B21)
 private val Vivid = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.2f) })
 
@@ -269,33 +273,36 @@ private fun Stage(
     val solid = (min(end, big) / big).coerceIn(0.1f, 1f)
     val apart by remember { derivedStateOf { aside > 0.5f } }
     val heavy = rememberSoftArt(picture)
-    val shade = remember(heavy) { heavy?.let(::shade) ?: 0f }
+    val shade by animateFloatAsState(remember(heavy) { heavy?.let(::shade) ?: 0f }, tween(FADE_MS), label = "shade")
+    // The sharp picture comes in together with its colours, except when the page opens.
+    val opened = remember { booleanArrayOf(false) }
+    val sharp = remember(picture) { Animatable(if (opened[0]) 0f else 1f).also { opened[0] = true } }
+    LaunchedEffect(sharp) { sharp.animateTo(1f, tween(FADE_MS)) }
+    val whole = Modifier.wrapContentHeight(Alignment.Top, unbounded = true).fillMaxWidth().height(page)
     fun DrawScope.darken(amount: Float) {
         // The picture itself stays bright. Only what's behind the text has to be dark.
         val from = shade * aside.coerceIn(0f, 1f)
         fun at(f: Float) = Color.Black.copy(alpha = lerp(from, shade, f) * amount)
         drawRect(Brush.verticalGradient(0f to at(0f), 0.55f to at(0f), 0.7f to at(0.2f), 0.85f to at(0.68f), 1f to at(1f), startY = 0f, endY = (big * solid).toPx()))
     }
-    Crossfade(heavy, animationSpec = tween(900), label = "backdrop") { art ->
-        if (art != null) {
-            val fill = rememberMirrored(art, big, left)
-            Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).fillMaxWidth().height(page).drawBehind { drawRect(fill, colorFilter = Vivid) })
-        }
+    Dissolve(heavy, FADE_MS, whole) { art, alpha ->
+        val fill = rememberMirrored(art, big, left)
+        Box(Modifier.fillMaxSize().drawBehind { drawRect(fill, alpha = alpha(), colorFilter = Vivid) })
     }
     // Halfway between sharp and blurred, or you'd see the picture and its blur on top of each other.
-    Crossfade(rememberSoftArt(picture, SoftArt.LIGHT), animationSpec = tween(900), label = "soft") { art ->
-        if (art != null && !apart) {
-            val fill = rememberMirrored(art, big, left)
-            Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).fillMaxWidth().height(page).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = (1 - aside * 2).coerceIn(0f, 1f) }.drawBehind {
-                drawRect(fill)
-                drawRect(Brush.verticalGradient(0f to Color.Black, 0.74f to Color.Black, 0.9f to Color.Black.copy(alpha = 0.45f), 1f to Color.Transparent, startY = 0f, endY = (big * solid).toPx() * 1.08f), blendMode = BlendMode.DstIn)
-            })
-        }
+    val soft = rememberSoftArt(picture, SoftArt.LIGHT)
+    if (!apart) Dissolve(soft, FADE_MS, whole.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = (1 - aside * 2).coerceIn(0f, 1f) }.drawWithContent {
+        drawContent()
+        drawRect(Brush.verticalGradient(0f to Color.Black, 0.74f to Color.Black, 0.9f to Color.Black.copy(alpha = 0.45f), 1f to Color.Transparent, startY = 0f, endY = (big * solid).toPx() * 1.08f), blendMode = BlendMode.DstIn)
+    }) { art, alpha ->
+        val fill = rememberMirrored(art, big, left)
+        Box(Modifier.fillMaxSize().drawBehind { drawRect(fill, alpha = alpha()) })
     }
-    Box(Modifier.wrapContentHeight(Alignment.Top, unbounded = true).fillMaxWidth().height(page).drawBehind { darken(1f) })
+    Box(whole.drawBehind { darken(1f) })
     Cover(
         album,
         Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).graphicsLayer {
+            alpha = sharp.value
             transformOrigin = TransformOrigin(0f, 0f)
             val scale = lerp(1f, SmallCover / big, aside)
             scaleX = scale; scaleY = scale
@@ -307,13 +314,13 @@ private fun Stage(
             compositingStrategy = CompositingStrategy.Offscreen
         }.drawWithContent {
             drawContent()
-            val whole = (1f - aside).coerceIn(0f, 1f)
-            if (whole > 0f) {
+            val full = (1f - aside).coerceIn(0f, 1f)
+            if (full > 0f) {
                 // Dark enough at the top for the clock, whatever the picture is.
-                fun dim(a: Float) = Color.Black.copy(alpha = a * whole)
+                fun dim(a: Float) = Color.Black.copy(alpha = a * full)
                 drawRect(Brush.verticalGradient(0f to dim(0.38f), 0.35f to dim(0.27f), 0.7f to dim(0.08f), 1f to dim(0f), startY = 0f, endY = (top + 40.dp).toPx()))
-                darken(whole)
-                fun keep(a: Float) = Color.Black.copy(alpha = 1f - (1f - a) * whole)
+                darken(full)
+                fun keep(a: Float) = Color.Black.copy(alpha = 1f - (1f - a) * full)
                 drawRect(Brush.verticalGradient(solid * 0.6f to Color.Black, solid * 0.7f to keep(0.75f), solid * 0.8f to keep(0.25f), solid * 0.88f to keep(0f)), blendMode = BlendMode.DstIn)
             }
         }.size(big).then(if (apart) Modifier.clickable(onClickLabel = "Show the cover", onClick = onCover) else Modifier),
@@ -349,7 +356,7 @@ private fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: PlayerS
     val container = LocalAppContainer.current
     val error by container.playbackError.collectAsStateWithLifecycle()
     val artist = song.artist
-    val toArtist: (() -> Unit)? = if (artist == null) null else ({ sheet.close(); actions.artist(album?.artist ?: artist) })
+    val toArtist: (() -> Unit)? = if (artist == null) null else ({ sheet.close(); actions.artist(container.library.state.value.artistOf(song) ?: artist) })
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
             Text(song.title, Modifier.basicMarquee(), style = if (large) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
