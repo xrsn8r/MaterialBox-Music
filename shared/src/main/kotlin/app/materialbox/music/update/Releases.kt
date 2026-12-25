@@ -70,8 +70,11 @@ class Releases(private val http: OkHttpClient, /** How this platform's file ends
             releases.filter { !it.draft && !it.prerelease }.mapNotNull { r -> versionCode(r.tag)?.let { r to it } }.filter { it.second > installed }.sortedByDescending { it.second }.firstNotNullOfOrNull { (r, _) ->
                 val file = r.assets.firstOrNull { it.name.endsWith(ending) } ?: return@firstNotNullOfOrNull null
                 val sums = r.assets.firstOrNull { it.name == "SHA256SUMS.txt" } ?: return@firstNotNullOfOrNull null
-                Update(r.tag.removePrefix("v"), r.body.orEmpty().lines().filterNot { it.startsWith("**Full Changelog**") }.joinToString("\n").trim(), file.url, file.name, file.size, sums.url)
+                Update(r.tag.removePrefix("v"), plain(r.body.orEmpty()), file.url, file.name, file.size, sums.url)
             }
+
+        /** Without the marks GitHub needs for headings and bold words. */
+        fun plain(notes: String) = notes.lines().filterNot { it.startsWith("**Full Changelog**") }.joinToString("\n") { it.replace(Regex("^#+ +"), "").replace("**", "") }.replace(Regex("\n{3,}"), "\n\n").trim()
 
         /** Same formula as app/build.gradle.kts: v1.2.3 is 10203. */
         fun versionCode(tag: String): Int? {

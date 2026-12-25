@@ -26,4 +26,7 @@ class UpdatesTest {
         assertNull(Releases.checksum("def  other.apk", "MaterialBox-Music-0.2.0.apk"))
         assertEquals(10203, Releases.versionCode("v1.2.3"))
     }
+
+    @Test fun notesAreShownWithoutMarks() =
+        assertEquals("Playlists\n\nYour own. Make one.\n- Two * three", Releases.plain("### Playlists\n\n\n**Your own.** Make one.\n- Two * three\n\n**Full Changelog**: https://x"))
 }
