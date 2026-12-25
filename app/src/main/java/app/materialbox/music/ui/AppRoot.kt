@@ -70,6 +70,7 @@ import kotlinx.serialization.Serializable
 @Serializable internal data object SettingsRoute
 @Serializable internal data object SearchRoute
 @Serializable internal data object LikedRoute
+@Serializable internal data class PlaylistRoute(val id: String)
 @Serializable internal data class AlbumRoute(val id: String)
 @Serializable internal data class ArtistRoute(val name: String)
 @Serializable internal data class AddonAlbumRoute(val addon: String, val kind: String, val id: String, val title: String, val artist: String? = null, val year: Int = 0, val cover: String? = null)
@@ -142,6 +143,7 @@ private fun Player() {
             },
             add = { adding = true },
             liked = { nav.navigate(LikedRoute) { launchSingleTop = true } },
+            playlist = { nav.navigate(PlaylistRoute(it)) { launchSingleTop = true } },
         )
     }
 
@@ -170,6 +172,7 @@ private fun Player() {
             composable<SearchRoute> { SearchScreen(padding, actions, ::open) }
             composable<AlbumRoute> { e -> FromCover(spots[e.id]) { AlbumScreen(e.toRoute<AlbumRoute>().id, padding, actions) { nav.popBackStack() } } }
             composable<LikedRoute> { LikedScreen(padding, actions) { nav.popBackStack() } }
+            composable<PlaylistRoute> { PlaylistScreen(it.toRoute<PlaylistRoute>().id, padding, actions) { nav.popBackStack() } }
             composable<AddonAlbumRoute> { e -> val r = e.toRoute<AddonAlbumRoute>(); FromCover(spots[e.id]) { AddonAlbumScreen(AddonAlbum(r.addon, r.kind, r.id, r.title, r.artist, r.year.takeIf { y -> y > 0 }, r.cover), padding, actions) { nav.popBackStack() } } }
             composable<ArtistRoute> { ArtistScreen(it.toRoute<ArtistRoute>().name, padding, actions) { nav.popBackStack() } }
         } }
@@ -188,7 +191,7 @@ private fun Player() {
             if (sheet.shown) NowPlayingPage(now, song, sheet, height, actions)
         }
     }
-    if (adding || incoming != null) key(incoming) { AddMusicSheet(incoming) { adding = false; container.incoming.value = null } }
+    if (adding || incoming != null) key(incoming) { AddMusicSheet(incoming, actions.playlist) { adding = false; container.incoming.value = null } }
 }
 
 /** Downloads show their progress in a notification, so the first one asks whether that's all right. They work either way. */
@@ -203,4 +206,4 @@ private fun AskToNotify() {
     }
 }
 
-private fun androidx.navigation.NavDestination.isPage() = hasRoute(LikedRoute::class) || hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)
+private fun androidx.navigation.NavDestination.isPage() = hasRoute(LikedRoute::class) || hasRoute(PlaylistRoute::class) || hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)

@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.materialbox.music.data.Addition
 import app.materialbox.music.data.Arriving
+import app.materialbox.music.data.Spotify
 import app.materialbox.music.data.attempt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -52,12 +53,12 @@ import kotlinx.coroutines.launch
 /** Hands TorBox a link or torrent file. [start] is one that was opened or shared from another app. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddMusicSheet(start: Addition?, onDismiss: () -> Unit) {
-    GlassSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { AddMusic(start, onDismiss) }
+fun AddMusicSheet(start: Addition?, onPlaylist: (String) -> Unit = {}, onDismiss: () -> Unit) {
+    GlassSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { AddMusic(start, onPlaylist, onDismiss) }
 }
 
 @Composable
-fun AddMusic(start: Addition?, onAdded: () -> Unit) {
+fun AddMusic(start: Addition?, onPlaylist: (String) -> Unit = {}, onAdded: () -> Unit) {
     val container = LocalAppContainer.current
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
@@ -66,7 +67,8 @@ fun AddMusic(start: Addition?, onAdded: () -> Unit) {
     var file by remember { mutableStateOf(start as? Addition.Torrent) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
-    val what = file ?: remember(text) { Addition.parse(text) }
+    val spotify = file == null && remember(text) { Spotify.isLink(text) }
+    val what = if (spotify) null else file ?: remember(text) { Addition.parse(text) }
     val ready by produceState(false, what) { value = false; if (what != null) value = attempt { container.torbox.isReady(what) }.getOrDefault(false) }
     val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) scope.launch {
@@ -76,7 +78,7 @@ fun AddMusic(start: Addition?, onAdded: () -> Unit) {
     }
     Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Add music", style = MaterialTheme.typography.headlineSmall)
-        Text("TorBox fetches it, and it shows up in your library.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (spotify) "The songs of this Spotify playlist are found in your TorBox and addons." else "TorBox fetches it, and it shows up in your library.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         val picked = file
         if (picked != null) Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f)) {
             Row(Modifier.padding(start = 16.dp, end = 4.dp).height(56.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -85,7 +87,7 @@ fun AddMusic(start: Addition?, onAdded: () -> Unit) {
             }
         } else TextField(
             text, { text = it; problem = null }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, maxLines = 3,
-            placeholder = { Text("Magnet or web link") },
+            placeholder = { Text("Magnet, web or Spotify playlist link") },
             trailingIcon = {
                 if (text.isEmpty()) IconButton({ scope.launch { clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.let { text = it.toString() } } }) { Icon(Icons.Rounded.ContentPaste, "Paste") }
                 else IconButton({ text = ""; problem = null }) { Icon(Icons.Rounded.Close, "Clear") }
@@ -96,12 +98,22 @@ fun AddMusic(start: Addition?, onAdded: () -> Unit) {
             ),
         )
         val hint = problem ?: when {
-            text.isNotBlank() && what == null -> "That doesn't look like a link."
+            text.isNotBlank() && what == null && !spotify -> "That doesn't look like a link."
             ready -> "Ready instantly: TorBox already has this."
             else -> null
         }
         if (hint != null) Text(hint, style = MaterialTheme.typography.bodyMedium, color = if (ready && problem == null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
-        Button(
+        if (spotify) Button(
+            {
+                busy = true; problem = null
+                container.scope.launch {
+                    attempt { container.playlists.import(text) }.onSuccess { onAdded(); onPlaylist(it) }.onFailure { problem = it.message ?: "Couldn't read this playlist." }
+                    busy = false
+                }
+            },
+            Modifier.fillMaxWidth().height(56.dp), enabled = !busy,
+        ) { Text(if (busy) "Reading the playlist…" else "Import playlist") }
+        else Button(
             {
                 busy = true; problem = null
                 // Not the sheet's own scope: closing it mustn't stop halfway.
@@ -112,8 +124,8 @@ fun AddMusic(start: Addition?, onAdded: () -> Unit) {
             },
             Modifier.fillMaxWidth().height(56.dp), enabled = what != null && !busy,
         ) { Text(if (busy) "Adding…" else "Add to TorBox") }
-        if (file == null) FilledTonalButton({ pick.launch("*/*") }, Modifier.fillMaxWidth().height(56.dp), enabled = !busy) { Text("Choose a torrent file") }
-        Text("Only add music you have the right to use.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (file == null && !spotify) FilledTonalButton({ pick.launch("*/*") }, Modifier.fillMaxWidth().height(56.dp), enabled = !busy) { Text("Choose a torrent file") }
+        if (!spotify) Text("Only add music you have the right to use.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

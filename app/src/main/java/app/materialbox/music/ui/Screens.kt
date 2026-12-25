@@ -89,7 +89,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** What tapping things does, the same on every screen. */
-class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play: (songs: List<Song>, start: Int, shuffle: Boolean) -> Unit, val add: () -> Unit = {}, val liked: () -> Unit = {})
+class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play: (songs: List<Song>, start: Int, shuffle: Boolean) -> Unit, val add: () -> Unit = {}, val liked: () -> Unit = {}, val playlist: (String) -> Unit = {})
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -199,7 +199,7 @@ private fun CoverSongRow(song: Song, album: Album?, onClick: () -> Unit, onAlbum
 private val GridEdge = 8.dp
 private fun PaddingValues.sides() = PaddingValues(start = 16.dp - GridEdge, end = 16.dp - GridEdge, bottom = calculateBottomPadding())
 
-private enum class Shelf(val label: String) { ALBUMS("Albums"), ARTISTS("Artists"), SONGS("Songs"), DOWNLOADED("Downloaded") }
+private enum class Shelf(val label: String) { ALBUMS("Albums"), ARTISTS("Artists"), SONGS("Songs"), PLAYLISTS("Playlists"), DOWNLOADED("Downloaded") }
 
 enum class Order(val label: String) { TITLE("Title"), ARTIST("Artist"), NEWEST("Newest first"), ADDED("Recently added") }
 
@@ -227,6 +227,7 @@ private fun OrderButton(order: Order, onPick: (Order) -> Unit) = Box {
 fun LibraryScreen(padding: PaddingValues, actions: Actions) {
     val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
     val liked by LocalAppContainer.current.liked.songs.collectAsStateWithLifecycle()
+    val playlists by LocalAppContainer.current.playlists.all.collectAsStateWithLifecycle()
     var shelf by rememberSaveable { mutableStateOf(Shelf.ALBUMS) }
     var order by rememberSaveable { mutableStateOf(Order.TITLE) }
     val saved by LocalAppContainer.current.offline.songs.collectAsStateWithLifecycle()
@@ -248,7 +249,7 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions) {
             line("title") { ScreenTitle("Library", Modifier.padding(horizontal = GridEdge)) { AddButton(actions) } }
             if (state.arriving.isNotEmpty()) line("arriving") { Arrivals(state.arriving, Modifier.padding(horizontal = GridEdge)) }
             if (liked.isNotEmpty()) line("liked") { LikedRow(liked.size, GridEdge, actions.liked) }
-            if (state.albums.isEmpty() && added.isEmpty()) { line("none") { NoLibrary(state, actions) }; return@LazyVerticalGrid }
+            if (state.albums.isEmpty() && added.isEmpty() && playlists.isEmpty()) { line("none") { NoLibrary(state, actions) }; return@LazyVerticalGrid }
             line("shelves") {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = GridEdge, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Shelf.entries.forEach { FilterChip(shelf == it, { shelf = it }, { Text(it.label) }, shape = CircleShape) }
@@ -256,13 +257,20 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions) {
             }
             line("order") {
                 Row(Modifier.padding(horizontal = GridEdge), verticalAlignment = Alignment.CenterVertically) {
-                    val n = when (shelf) { Shelf.ALBUMS -> albums.size; Shelf.ARTISTS -> state.artists.size; Shelf.SONGS -> songs.size; Shelf.DOWNLOADED -> downloaded.sumOf { a -> a.songs.count { saved[it.id]?.done == true } } }
-                    val what = when (shelf) { Shelf.ALBUMS -> "album"; Shelf.ARTISTS -> "artist"; else -> "song" }
+                    val n = when (shelf) { Shelf.ALBUMS -> albums.size; Shelf.ARTISTS -> state.artists.size; Shelf.SONGS -> songs.size; Shelf.PLAYLISTS -> playlists.size; Shelf.DOWNLOADED -> downloaded.sumOf { a -> a.songs.count { saved[it.id]?.done == true } } }
+                    val what = when (shelf) { Shelf.ALBUMS -> "album"; Shelf.ARTISTS -> "artist"; Shelf.PLAYLISTS -> "playlist"; else -> "song" }
                     Text("$n $what${if (n == 1) "" else "s"}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (shelf != Shelf.ARTISTS) OrderButton(order) { order = it } else Spacer(Modifier.height(48.dp))
+                    if (shelf != Shelf.ARTISTS && shelf != Shelf.PLAYLISTS) OrderButton(order) { order = it } else Spacer(Modifier.height(48.dp))
                 }
             }
             when (shelf) {
+                Shelf.PLAYLISTS -> {
+                    playlists.forEach { p -> line("playlist:${p.id}") { PlaylistRow(p, GridEdge) { actions.playlist(p.id) } } }
+                    line("import") {
+                        if (playlists.isEmpty()) Message("Bring a playlist over", "Paste the link of a public Spotify playlist, and its songs are found in your TorBox and addons.") { Button(actions.add) { Text("Import from Spotify") } }
+                        else TextButton(actions.add, Modifier.padding(horizontal = GridEdge)) { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Import from Spotify") }
+                    }
+                }
                 Shelf.DOWNLOADED -> {
                     if (downloaded.isEmpty()) line("nothing") { Message("Nothing downloaded yet", "Open an album and tap the arrow next to Shuffle to keep it on your phone.") }
                     items(downloaded, key = { it.id }) { AlbumCard(it, { actions.album(it) }, Modifier.padding(horizontal = GridEdge)) }

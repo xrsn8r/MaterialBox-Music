@@ -95,6 +95,9 @@ class ScreensTest {
             path == "/shelf/album/1" -> 200 to """{"title":"Lanterns","artist":"Wren Hollow","year":2020,"tracks":[${tracks.mapIndexed { i, t -> """{"id":"$i","title":"$t","duration":${200 + i}}""" }.joinToString(",")}]}"""
             path == "/get" -> if (q["track_name"] == "Last Stop") 404 to "{}" else 200 to """{"syncedLyrics":"${words.withIndex().joinToString("\\n") { (i, w) -> "[00:%02d.00] %s".format(8 + i * 5, w) }}"}"""
             path == "/search" -> 200 to "[]"
+            path == "/embed/playlist/1234567890123456789012" -> 200 to """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"name":"Late trains","coverArt":{"sources":[]},"trackList":[${
+                listOf(Triple("Harbour", "Ivy Lane", 0), Triple("Rain on the Depot", "Wren Hollow", 201), Triple("Yellow Coat - Live", "Wren Hollow", 288), Triple("Last Stop", "Saltwind", 0), Triple("Paper Crown", "Kestrel", 190))
+                    .joinToString(",") { (t, a, d) -> """{"uri":"spotify:track:$t","title":"$t","subtitle":"$a","duration":${d * 1000}}""" }}]}}}}}}</script>"""
             path.endsWith("/createtorrent") -> ok("""{"torrent_id":90}""")
             path.endsWith("/checkcached") -> ok("""[{"hash":"x"}]""")
             path.endsWith("/requestdl") -> ok("\"${self()}/cdn/${q["torrent_id"]}/${q["file_id"]}\"")
@@ -110,7 +113,7 @@ class ScreensTest {
     private fun art(i: Int): ByteArray? = if (i !in 1..5) null else System.getenv("MB_ART")?.let { File(it, "c$i.jpg").readBytes() } ?: plainCover
     private lateinit var plainCover: ByteArray
 
-    private val container by lazy { AppContainer(RuntimeEnvironment.getApplication(), torbox.url, connectPlayer = false, coverUrl = torbox.url, lyricsUrl = torbox.url) }
+    private val container by lazy { AppContainer(RuntimeEnvironment.getApplication(), torbox.url, connectPlayer = false, coverUrl = torbox.url, lyricsUrl = torbox.url, spotifyUrl = torbox.url) }
     /** The first use of pictures has to be on the main thread, or Robolectric's graphics abort the process. */
     @Before fun warmUp() {
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocateDirect(4))
@@ -212,6 +215,38 @@ class ScreensTest {
             app.materialbox.music.ui.AddMusic(app.materialbox.music.data.Addition.Torrent("Lanterns.torrent", ByteArray(30))) {}
         } }
         shows("Ready instantly: TorBox already has this."); compose.onNodeWithText("Lanterns.torrent").assertIsDisplayed(); shot("add")
+    }
+
+    @Test fun importingAPlaylist() {
+        show { AppRoot(signedIn = true) }
+        signIn()
+        container.scope.launch { container.addons.install("${torbox.url}/shelf/manifest.json") }
+        until { container.addons.installed.value.isNotEmpty() }
+        container.incoming.value = app.materialbox.music.data.Addition.parse("https://open.spotify.com/playlist/1234567890123456789012?si=x")
+        shows("Import playlist"); settle(); shot("spotify-add")
+        compose.onNodeWithText("Import playlist").performClick()
+        until { compose.waitForIdle(); container.playlists.all.value.singleOrNull()?.looking == 0 }
+        val p = container.playlists.all.value.single()
+        assertEquals(listOf(true, true, false, true, false), p.entries.map { it.song != null })
+        shows("2 songs aren't certain"); compose.mainClock.advanceTimeBy(1_500); settle(); shot("playlist")
+        compose.onAllNodesWithText("Choose").onFirst().performClick()
+        shows("Which one is it?  1 of 2"); compose.mainClock.advanceTimeBy(1_000); settle()
+        compose.onNodeWithText("Search for it").performTextInput("window"); until { compose.waitForIdle(); compose.mainClock.advanceTimeBy(600); compose.onAllNodesWithText("Window Seat").fetchSemanticsNodes().isNotEmpty() }
+        settle()
+        compose.onAllNodesWithText("Window Seat").onFirst().performClick()
+        until { compose.waitForIdle(); container.playlists.all.value.single().entries[2].song?.title == "Window Seat" }
+        compose.onNodeWithText("Leave it out").performClick()
+        until { compose.waitForIdle(); container.playlists.all.value.single().entries.size == 4 }
+        assertTrue(container.playlists.all.value.single().unsure.isEmpty())
+    }
+
+    @Test fun theChoosingSheet() {
+        fun song(id: String, title: String, artist: String, album: String, seconds: Int, art: Int) = app.materialbox.music.data.Song("addon:k:$id", title, artist, "addon:k", album, null, null, "", 0, seconds * 1000L, "${torbox.url}/cdn/$art/50")
+        val maybe = listOf(song("1", "Yellow Coat", "Wren Hollow", "Lanterns", 203, 2), song("2", "Yellow Coat (Live at the Depot)", "Wren Hollow", "Live at the Depot", 241, 3), song("3", "Yellow Coat", "Saltwind", "Covers", 198, 4))
+        fun entry(title: String) = app.materialbox.music.data.Entry(title, "s", title, listOf("Wren Hollow"), 288_000, null, true, maybe)
+        val p = app.materialbox.music.data.Playlist("p", "Late trains", entries = listOf(entry("Yellow Coat - Live"), entry("Paper Crown")))
+        show { app.materialbox.music.ui.ChooseSong(p, "Yellow Coat - Live", {}, {}) }
+        compose.onNodeWithText("4:01").assertExists(); settle(); shot("playlist-choose")
     }
 
     @Test fun aLinkFromAnotherAppOpensTheSheet() {

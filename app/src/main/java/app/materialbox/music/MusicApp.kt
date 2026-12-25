@@ -29,6 +29,8 @@ import app.materialbox.music.data.FileRef
 import app.materialbox.music.data.Liked
 import app.materialbox.music.data.LyricsFinder
 import app.materialbox.music.data.MusicLibrary
+import app.materialbox.music.data.Playlists
+import app.materialbox.music.data.Spotify
 import app.materialbox.music.data.ReadTags
 import app.materialbox.music.data.Settings
 import app.materialbox.music.data.Song
@@ -50,6 +52,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import app.materialbox.music.data.attempt
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import okhttp3.OkHttpClient
@@ -64,7 +69,7 @@ open class MusicApp : Application() {
 
 /** Everything the app is made of, created once. */
 @OptIn(UnstableApi::class)
-class AppContainer(private val app: Application, torboxUrl: String = "https://api.torbox.app/v1/api", connectPlayer: Boolean = true, coverUrl: String = "https://api.deezer.com", lyricsUrl: String = "https://lrclib.net/api") {
+class AppContainer(private val app: Application, torboxUrl: String = "https://api.torbox.app/v1/api", connectPlayer: Boolean = true, coverUrl: String = "https://api.deezer.com", lyricsUrl: String = "https://lrclib.net/api", spotifyUrl: String = "https://open.spotify.com") {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     val settings = Settings(app, scope)
@@ -100,6 +105,9 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
         saved = { offline.songs.value.filterValues { it.done }.keys },
         lookup = { artist, title, single -> if (settings.prefs.value?.findCovers == true) covers.find(artist, title, single) else null },
         identify = { artist, title -> if (settings.prefs.value?.findCovers == true) covers.albumsOf(artist, title) else emptyList() })
+    val playlists = Playlists(File(app.filesDir, "playlists.json"), scope, Spotify(http, spotifyUrl), { library.state.value.songs }) { query ->
+        addons.installed.value.filter { it.on }.map { a -> scope.async { attempt { addons.search(a, query).songs } } }.awaitAll()
+    }
     /** A link or torrent file that another app opened or shared, waiting to be added. */
     val incoming = MutableStateFlow<Addition?>(null)
     val player = PlayerConnection(app, scope, File(app.filesDir, "queue.json"))
@@ -114,6 +122,7 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
             addons.load()
             discovery.load()
             offline.load()
+            playlists.load()
             if (connectPlayer) player.connect()
             if (settings.prefs.first { it != null }?.token != null) library.refresh()
         }

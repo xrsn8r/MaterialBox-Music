@@ -14,7 +14,7 @@ for route in HomeRoute LibraryRoute SettingsRoute SearchRoute LikedRoute; do
   else echo "::error::R8 removed parts of $route; the app would crash at launch"; status=1; fi
 done
 # Pages that take details have their serializer in a companion instead.
-for route in AlbumRoute ArtistRoute AddonAlbumRoute; do
+for route in AlbumRoute ArtistRoute AddonAlbumRoute PlaylistRoute; do
   if grep -qE "app\.materialbox\.music\.ui\.$route\\\$Companion .*serializer\(\)" <<< "$DEX"; then echo "route kept: $route"
   else echo "::error::R8 removed parts of $route; the app would crash at launch"; status=1; fi
 done

@@ -155,7 +155,7 @@ fun AlbumCard(album: Album, onClick: () -> Unit, modifier: Modifier = Modifier) 
 @Composable
 fun SongRow(
     song: Song, onClick: () -> Unit, modifier: Modifier = Modifier, subtitle: String? = song.artist,
-    onAlbum: (() -> Unit)? = null, inset: Dp = 16.dp, playable: Boolean = true, leading: @Composable (current: Boolean) -> Unit,
+    onAlbum: (() -> Unit)? = null, inset: Dp = 16.dp, playable: Boolean = true, more: @Composable (close: () -> Unit) -> Unit = {}, leading: @Composable (current: Boolean) -> Unit,
 ) {
     val addons = LocalAppContainer.current.addons
     val player = LocalAppContainer.current.player
@@ -182,6 +182,7 @@ fun SongRow(
             DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.large) {
                 val liked = isLiked(song)
                 DropdownMenuItem({ Text(if (liked) "Remove star" else "Add star") }, { menu = false; stars.toggle(song) }, leadingIcon = { Icon(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, null) })
+                more { menu = false }
                 if (!playable) return@DropdownMenu
                 DropdownMenuItem({ Text("Play next") }, { menu = false; addons.remember(listOf(song)); player.playNext(listOf(song.id)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) })
                 DropdownMenuItem({ Text("Add to queue") }, { menu = false; addons.remember(listOf(song)); player.addToQueue(listOf(song.id)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) })

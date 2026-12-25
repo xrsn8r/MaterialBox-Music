@@ -44,13 +44,17 @@ class Liked(private val file: File, private val scope: CoroutineScope) {
         fun Song.isIn(songs: List<Song>) = songs.any { it.sameAs(this) }
 
         /** The starred songs as the library knows them now, and whether each can be played. */
-        fun List<Song>.now(library: Map<String, Song>, addons: List<Addon>, downloaded: Set<String> = emptySet()): List<Pair<Song, Boolean>> {
+        fun List<Song>.now(library: Map<String, Song>, addons: List<Addon>, downloaded: Set<String> = emptySet()): List<Pair<Song, Boolean>> =
+            map(whereabouts(library, addons, downloaded)).distinctBy { it.first.id }
+
+        /** For a song that was kept: how it's known now, and whether it can be played. */
+        fun whereabouts(library: Map<String, Song>, addons: List<Addon>, downloaded: Set<String> = emptySet()): (Song) -> Pair<Song, Boolean> {
             val byName by lazy { library.values.associateBy { it.name() } }
             val on = addons.filter { it.on }.map { "${Addons.PREFIX}${it.key}:" }
-            return map { s ->
+            return { s ->
                 if (s.fromAddon) s to (s.id in downloaded || on.any { s.id.startsWith(it) })
                 else (library[s.id] ?: byName[s.name()])?.let { it to true } ?: (s to false)
-            }.distinctBy { it.first.id }
+            }
         }
 
         private fun Song.name() = Triple(title.lowercase(), artist?.lowercase(), album.lowercase())
