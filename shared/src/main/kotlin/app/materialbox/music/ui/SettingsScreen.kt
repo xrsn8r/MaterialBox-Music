@@ -1,5 +1,7 @@
 package app.materialbox.music.ui
 
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -52,7 +54,7 @@ fun SettingsScreen(padding: PaddingValues) {
     val downloaded by produceState(0L, saved.values.count { it.done }) { value = withContext(Dispatchers.IO) { container.offline.bytes } }
     var removeAll by remember { mutableStateOf(false) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).belowStatusBar().padding(horizontal = 16.dp).padding(padding),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).wrapContentWidth().widthIn(max = 720.dp).belowStatusBar().padding(horizontal = 16.dp).padding(padding),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ScreenTitle("Settings")
@@ -102,6 +104,7 @@ fun SettingsScreen(padding: PaddingValues) {
         Card("Downloads") {
             val done = saved.values.count { it.done }
             Note(if (done == 0) "Nothing downloaded yet." else "${songCount(done)} on this $thisDevice, using ${fileSize(downloaded)}.")
+            DownloadFolder()
             if (isPhone) Setting("Only on Wi-Fi", "Downloads wait until you're on Wi-Fi", prefs?.wifiOnly == true) { container.settings.setWifiOnly(it) }
             if (saved.isNotEmpty()) FilledTonalButton({ removeAll = true }) { Text("Remove all") }
         }

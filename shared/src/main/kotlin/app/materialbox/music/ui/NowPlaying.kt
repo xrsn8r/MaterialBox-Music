@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -37,6 +38,8 @@ import kotlinx.coroutines.launch
 @Stable
 class PlayerSheet(private val scope: CoroutineScope) {
     val open = Animatable(0f)
+    /** Lyrics or the queue, when that's what the page was opened for. */
+    var asked by mutableStateOf<PlayerView?>(null)
     val shown get() = open.value > 0f || open.targetValue > 0f
     fun open() { scope.launch { open.animateTo(1f) } }
     fun close() { scope.launch { open.animateTo(0f) } }

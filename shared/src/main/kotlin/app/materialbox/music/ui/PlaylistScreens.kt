@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -84,7 +85,7 @@ import kotlinx.coroutines.launch
 
 /** Its own picture, or else the covers of the first albums in it. */
 @Composable
-private fun PlaylistCover(p: Playlist, modifier: Modifier, shape: Shape) = Box(modifier.clip(shape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+internal fun PlaylistCover(p: Playlist, modifier: Modifier, shape: Shape) = Box(modifier.clip(shape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
     val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
     val songs = remember(p.entries) { if (p.cover != null) emptyList() else p.entries.mapNotNull { it.song }.distinctBy { it.albumId }.take(4) }
     @Composable fun One(s: Song, m: Modifier) = Cover(state.album(s.albumId), m, RectangleShape, s)
@@ -112,10 +113,12 @@ internal fun PlaylistRow(p: Playlist, inset: Dp, onClick: () -> Unit) = Pinnable
 
 /** Holding the playlist offers to pin or unpin it. */
 @Composable
-private fun Pinnable(p: Playlist, content: @Composable (hold: () -> Unit) -> Unit) = Box {
+private fun Pinnable(p: Playlist, content: @Composable (hold: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
-    content { open = true }
-    DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) { PinItem(p) { open = false } }
+    Box(Modifier.onMenuClick { open = true }) {
+        content { open = true }
+        DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) { PinItem(p) { open = false } }
+    }
 }
 
 @Composable
@@ -204,14 +207,14 @@ internal fun PlaylistScreen(id: String, padding: PaddingValues, actions: Actions
                     CoverHaze(cover, 480.dp)
                     Column(Modifier.belowStatusBar().padding(16.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { BackButton(onBack); PlaylistMenu(p, onBack) }
-                        PlaylistCover(p, Modifier.fillMaxWidth(0.56f).aspectRatio(1f), MaterialTheme.shapes.extraLarge)
-                        Spacer(Modifier.height(20.dp))
-                        Text(p.name, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        Text(songCount(p.entries.size), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        p.prompt?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-                        if (p.prompt != null && p.entries.isEmpty()) Message("None of its songs turned up", "Try describing it differently, or let it choose from your addons too.")
-                        Spacer(Modifier.height(20.dp))
-                        if (playable.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { PlayButtons(playable, actions, Modifier.weight(1f)); DownloadButton(playable, Modifier.size(56.dp)) }
+                        PageHead(0.56f, { PlaylistCover(p, it.aspectRatio(1f), MaterialTheme.shapes.extraLarge) }) { align ->
+                            Text(p.name, style = MaterialTheme.typography.headlineMedium, textAlign = align, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                            Text(songCount(p.entries.size), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            p.prompt?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = align, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                            if (p.prompt != null && p.entries.isEmpty()) Message("None of its songs turned up", "Try describing it differently, or let it choose from your addons too.")
+                            Spacer(Modifier.height(20.dp))
+                            if (playable.isNotEmpty()) Row(Modifier.widthIn(max = 440.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { PlayButtons(playable, actions, Modifier.weight(1f)); DownloadButton(playable, Modifier.size(56.dp)) }
+                        }
                         Progress(p) { choosing = it }
                     }
                 }

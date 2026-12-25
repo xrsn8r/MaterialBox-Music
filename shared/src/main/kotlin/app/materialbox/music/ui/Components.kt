@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.music.data.Album
@@ -174,7 +175,7 @@ fun SongRow(
     fun next() { addons.remember(listOf(song)); player.playNext(listOf(song.id)) }
     fun queue() { addons.remember(listOf(song)); player.addToQueue(listOf(song.id)) }
     SwipeToQueue(playable, ::queue, ::next, modifier) { Row(
-        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = inset, end = (inset - 12.dp).coerceAtLeast(0.dp)).heightIn(min = 64.dp),
+        Modifier.fillMaxWidth().onMenuClick { menu = true }.clickable(onClick = onClick).padding(start = inset, end = (inset - 12.dp).coerceAtLeast(0.dp)).heightIn(min = 64.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         leading(current)
@@ -251,9 +252,12 @@ fun TrackNumber(song: Song, current: Boolean) = Box(Modifier.width(28.dp), conte
 fun CoverHaze(path: String?, height: Dp, modifier: Modifier = Modifier, strength: Float = if (LocalDarkTheme.current) 0.55f else 0.4f) {
     val art = rememberSoftArt(path) ?: return
     val page = MaterialTheme.colorScheme.background
-    Box(modifier.fillMaxWidth().height(height)) {
+    // On a PC what stands on it is less tall.
+    Box(modifier.fillMaxWidth().height(if (isPhone) height else height.coerceAtMost(372.dp))) {
         androidx.compose.foundation.Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = strength)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to page.copy(alpha = 0.1f), 0.6f to page.copy(alpha = 0.6f), 1f to page)))
+        // Into the side bar next to it.
+        if (!isPhone) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to page, 0.3f to page.copy(alpha = 0f))))
     }
 }
 

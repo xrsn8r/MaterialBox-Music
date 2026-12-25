@@ -1,6 +1,6 @@
 # MaterialBox Music
 
-An Android music player for the music in your own [TorBox](https://torbox.app) account. It streams straight from TorBox, so there's nothing to download first and no server to run. Take albums offline when you want to.
+A music player for Android and Windows, for the music in your own [TorBox](https://torbox.app) account. It streams straight from TorBox, so there's nothing to download first and no server to run. Take albums offline when you want to.
 
 ![Home, the player, lyrics, an artist and a playlist made from a description, with made-up albums](docs/screens.webp)
 
@@ -15,26 +15,34 @@ An Android music player for the music in your own [TorBox](https://torbox.app) a
 - **Endless queue:** when the queue is almost over, related songs from your own music and your addons join it. Turn it off in the player's menu or at the end of the queue.
 - **Liked Songs:** tap the star on the player, and the song goes into a playlist in your library.
 - **Keep it for good:** a switch puts your music into TorBox's Airlock by itself, so it isn't deleted after 30 days without use.
-- **The same on every device:** sign in to your own [MaterialBox server](https://github.com/xrsn8r/MaterialBox/tree/main/server) (1.14.0 or later) to sync liked songs, playlists, addons and settings. It's all encrypted on the phone, so the server can't read it.
-- **Offline:** download albums or songs to your phone, on Wi-Fi only unless you say otherwise.
-- **Plays in the background**, with controls on the lock screen, headphones and watches.
+- **The same on every device:** sign in to your own [MaterialBox server](https://github.com/xrsn8r/MaterialBox/tree/main/server) (1.14.0 or later) to sync liked songs, playlists, addons and settings. It's all encrypted on your device first, so the server can't read it.
+- **Offline:** download albums or songs to your phone, on Wi-Fi only unless you say otherwise. On Windows they're ordinary music files in a folder you can open.
+- **Plays in the background**, with controls on the lock screen, headphones and watches, and with the media keys on a PC.
 - **Keeps what you've played** for a while (up to 2 GB), so hearing it again uses no data.
 - **Material 3 Expressive**, coloured by the album you're listening to.
 
-Plays FLAC, MP3, AAC (M4A), Ogg Vorbis, Opus and WAV on Android 12 and later.
+Plays FLAC, MP3, AAC (M4A), Ogg Vorbis, Opus and WAV on Android 12 and later, and on 64-bit Windows 10 and 11.
 
 It has no search for downloads. Only add music you have the right to use.
 
 ## Install
 
-Get the APK from [Releases](../../releases/latest). After that the app updates itself from **Settings → Updates**.
+Get the `.apk` for Android or the `.msi` for Windows from [Releases](../../releases/latest). After that the app updates itself from **Settings → Updates**.
 
-The first time, choose **Sign in with TorBox** and enter the code on TorBox's page. Your sign-in stays on your phone and isn't part of Android's backup.
+The Windows installer isn't signed with a paid certificate, so Windows may warn about it the first time: choose **More info**, then **Run anyway**. It needs no administrator rights and brings its own player, [mpv](https://mpv.io).
+
+The first time, choose **Sign in with TorBox** and enter the code on TorBox's page. Your sign-in stays on that device and isn't part of Android's backup.
 
 ## Build
 
 ```bash
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+
+The Windows app is a build of its own. It also runs on Linux for trying things out, with mpv installed:
+
+```bash
+./gradlew -p desktop test run
 ```
 
 What's planned is in [ROADMAP.md](ROADMAP.md). See [RELEASING.md](RELEASING.md) for signed releases and [docs/DESIGN.md](docs/DESIGN.md) for how it's put together.

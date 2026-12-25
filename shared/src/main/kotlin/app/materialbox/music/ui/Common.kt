@@ -1,5 +1,23 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.Modifier
+import androidx.compose.runtime.Composable
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /** True while the device saves power: blur, the ambient glow and idle animations stop. */
@@ -10,6 +28,26 @@ internal typealias AskPasskey = suspend (String) -> String
 
 /** Stands in for the system's prompt in tests. */
 internal val LocalAskPasskey = staticCompositionLocalOf<AskPasskey?> { null }
+
+/** The top of an album or playlist: the cover above its name on a phone, and next to it where there's more room. */
+@Composable
+internal fun ColumnScope.PageHead(share: Float, cover: @Composable (Modifier) -> Unit, text: @Composable ColumnScope.(TextAlign) -> Unit) {
+    if (isPhone) {
+        cover(Modifier.fillMaxWidth(share))
+        Spacer(Modifier.height(20.dp))
+        text(TextAlign.Center)
+    } else Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
+        cover(Modifier.size(232.dp))
+        Column(Modifier.weight(1f)) { text(TextAlign.Start) }
+    }
+}
+
+/** Cards side by side, running off the edge. */
+@Composable
+internal fun SideRow(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
+    val state = rememberLazyListState()
+    Sideways(state, modifier) { LazyRow(state = state, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), content = content) }
+}
 
 /** A picture as plain ARGB numbers, for working with its colours. */
 class Pixels(val argb: IntArray, val width: Int, val height: Int) {

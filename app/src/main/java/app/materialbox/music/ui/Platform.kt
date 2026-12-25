@@ -1,5 +1,7 @@
 package app.materialbox.music.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.gestures.ScrollableState
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -33,7 +35,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboard
@@ -90,12 +94,23 @@ internal suspend fun loadPixels(context: PlatformContext, url: String, size: Int
 internal fun Pixels.toImage(): ImageBitmap = Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()
 
 /** The middle square of [art], [scale] times as large and [left] from the edge, repeating as its own mirror image. */
-internal fun mirrored(art: ImageBitmap, scale: Float, left: Float): Shader {
+internal fun mirrored(art: ImageBitmap, scale: Float, left: Float): Brush {
     val whole = art.asAndroidBitmap()
     val edge = minOf(whole.width, whole.height)
     val square = if (whole.width == whole.height) whole else Bitmap.createBitmap(whole, (whole.width - edge) / 2, (whole.height - edge) / 2, edge, edge)
-    return BitmapShader(square, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply { setLocalMatrix(Matrix().apply { setScale(scale, scale); postTranslate(left, 0f) }) }
+    return ShaderBrush(BitmapShader(square, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply { setLocalMatrix(Matrix().apply { setScale(scale, scale); postTranslate(left, 0f) }) })
 }
+
+/** A finger scrolls [content] sideways by itself. */
+@Composable
+internal fun Sideways(state: ScrollableState, modifier: Modifier, content: @Composable () -> Unit) = Box(modifier) { content() }
+
+/** Phones have no right mouse button. */
+internal fun Modifier.onMenuClick(open: () -> Unit): Modifier = this
+
+/** Android keeps downloads inside the app. */
+@Composable
+internal fun DownloadFolder() = Unit
 
 @Composable
 internal fun OnBack(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled, onBack)

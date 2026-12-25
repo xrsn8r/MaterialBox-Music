@@ -1,7 +1,6 @@
 package app.materialbox.music.ui
 
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.AnimatedVisibility
@@ -27,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -198,7 +196,7 @@ internal fun ArtistScreen(name: String, padding: PaddingValues, actions: Actions
 private const val SHOWN = 5
 
 @Composable
-private fun CardRow(content: LazyListScope.() -> Unit) = LazyRow(Modifier.padding(bottom = 8.dp), contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), content = content)
+private fun CardRow(content: LazyListScope.() -> Unit) = SideRow(Modifier.padding(bottom = 8.dp), content)
 
 /** The photo from edge to edge, continued as its own blurred reflection that melts into the page. */
 @Composable
@@ -296,5 +294,5 @@ private fun Similar(artist: OtherArtist, onClick: () -> Unit) = Column(Modifier.
 private fun rememberMirrored(art: ImageBitmap, size: Dp, left: Dp): Brush {
     val density = LocalDensity.current
     // Photos are shown square, whatever shape the file has.
-    return remember(art, size, left, density) { with(density) { ShaderBrush(mirrored(art, size.toPx() / minOf(art.width, art.height), left.toPx())) } }
+    return remember(art, size, left, density) { with(density) { mirrored(art, size.toPx() / minOf(art.width, art.height), left.toPx()) } }
 }

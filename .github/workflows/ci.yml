@@ -37,3 +37,40 @@ jobs:
           name: materialbox-music-debug-${{ github.sha }}
           path: app/build/outputs/apk/debug/*.apk
           retention-days: 14
+
+  desktop:
+    # Windows is where it runs, and where mpv is controlled in another way.
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Download mpv for Windows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/get-mpv.sh
+
+      - name: Windows app tests and installer
+        run: |
+          export PATH="$PWD/desktop/app-resources/windows/mpv:$PATH"
+          ./gradlew -p desktop test packageMsi
+          ls -l desktop/build/compose/binaries/main/msi
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-${{ github.sha }}
+          path: |
+            desktop/build/compose/binaries/main/msi/*.msi
+            desktop/build/reports/tests/test/**
+          retention-days: 7

@@ -77,6 +77,8 @@ android {
 
     // Everything that isn't about Android itself is shared with the Windows app (../desktop).
     sourceSets["main"].kotlin.directories.add("../shared/src/main/kotlin")
+    sourceSets["test"].kotlin.directories.add("../shared/src/test/kotlin")
+    sourceSets["test"].resources.directories.add("../shared/src/test/resources")
 
     testOptions {
         unitTests.isIncludeAndroidResources = true

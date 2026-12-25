@@ -1,0 +1,49 @@
+package app.materialbox.music.player
+
+import app.materialbox.music.data.AddonException
+import app.materialbox.music.data.Addons
+import app.materialbox.music.data.FileRef
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
+
+/** Whoever has the file wouldn't hand it over. */
+class Refused(val code: Int, val torbox: Boolean) : IOException(Links.refusal(code, torbox))
+
+/** Opens songs on the internet, from TorBox or the addon they came from. The same steps as TorBoxSource and AddonSource on the phone. */
+class SongSource(private val http: OkHttpClient, private val links: Links, private val addons: Addons) {
+    /** The answer for the song from byte [from] on. The caller closes it. */
+    fun open(id: String, from: Long = 0): Response = if (id.startsWith(Addons.PREFIX)) addon(id, from) else torbox(FileRef.parse(id) ?: throw IOException("Not a song"), from)
+
+    private fun get(url: String, headers: Map<String, String>, from: Long, torbox: Boolean): Response {
+        val request = Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) }; if (from > 0) header("Range", "bytes=$from-") }.build()
+        val answer = http.newCall(request).execute()
+        if (!answer.isSuccessful) { answer.close(); throw Refused(answer.code, torbox) }
+        // A server that ignores the range starts over, so what's before it is skipped here.
+        if (from > 0 && answer.code != 206) answer.body.source().skip(from)
+        return answer
+    }
+
+    private fun torbox(ref: FileRef, from: Long): Response = try {
+        get(links.get(ref), emptyMap(), from, torbox = true)
+    } catch (e: Refused) {
+        if (!Links.refused(e.code)) throw e
+        links.forget(ref)
+        get(links.get(ref), emptyMap(), from, torbox = true)
+    }
+
+    private fun addon(id: String, position: Long): Response {
+        fun attempt(from: String, fresh: Boolean) = addons.stream(from, fresh).let { get(it.url, it.headers, position, torbox = false) }.also { addons.opened.tryEmit(Unit) }
+        val from = addons.standIn(id) ?: id
+        val broken = try { return attempt(from, false) } catch (e: Refused) { if (e.code == 416) throw e else e }
+        // The link may just be old. Failing that, the song may well be there a second time, on another album.
+        try { return attempt(from, true) } catch (_: Refused) {} catch (_: AddonException) {}
+        // Halfway through a song another copy won't do: it isn't the same file.
+        if (position > 0) throw broken
+        for (other in listOf(id) + addons.others(id)) if (other != from) try {
+            return attempt(other, false).also { addons.setStandIn(id, other.takeIf { it != id }) }
+        } catch (_: IOException) {}
+        throw broken
+    }
+}

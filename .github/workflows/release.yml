@@ -1,6 +1,6 @@
 name: Release
 
-# Three ways to release; each builds a signed APK and publishes a GitHub Release:
+# Three ways to release; each builds a signed APK and a Windows installer, and publishes a GitHub Release:
 #  - Bump version.txt on main (e.g. 0.1.0 -> 0.1.1) and push. Already-released versions are skipped.
 #  - Actions > Release > Run workflow, enter a version such as 0.2.0.
 #  - Push a tag such as v0.2.0.
@@ -58,7 +58,7 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "release=true" >> "$GITHUB_OUTPUT"
 
-  # The two jobs below run side by side; nothing is published unless all of them succeed.
+  # The three jobs below run side by side; nothing is published unless all of them succeed.
   tests:
     needs: prepare
     if: needs.prepare.outputs.release == 'true'
@@ -145,8 +145,50 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  windows:
+    needs: prepare
+    if: needs.prepare.outputs.release == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Download mpv for Windows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/get-mpv.sh
+
+      - name: Test and build the installer
+        env:
+          VERSION: ${{ needs.prepare.outputs.version }}
+          MB_VERSION: ${{ needs.prepare.outputs.version }}
+        run: |
+          # The player's tests run against the mpv that ships.
+          export PATH="$PWD/desktop/app-resources/windows/mpv:$PATH"
+          ./gradlew -p desktop test packageMsi
+          mkdir -p dist
+          cp desktop/build/compose/binaries/main/msi/*.msi "dist/MaterialBox-Music-${VERSION}.msi"
+          ls -l dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/*.msi
+          if-no-files-found: error
+          retention-days: 7
+
   publish:
-    needs: [prepare, tests, android]
+    needs: [prepare, tests, android, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -185,7 +227,7 @@ jobs:
           # Left over if an earlier attempt stopped halfway.
           if [ "$(gh release view "v$VERSION" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then gh release delete "v$VERSION" --yes; fi
           # A draft until every file is there, so an app never sees a release that is missing its download.
-          gh release create "v$VERSION" "dist/MaterialBox-Music-${VERSION}.apk" dist/SHA256SUMS.txt --draft \
+          gh release create "v$VERSION" "dist/MaterialBox-Music-${VERSION}.apk" "dist/MaterialBox-Music-${VERSION}.msi" dist/SHA256SUMS.txt --draft \
             --target "$GITHUB_SHA" \
             --title "MaterialBox Music v$VERSION" \
             "${NOTES_ARGS[@]}" $PRERELEASE

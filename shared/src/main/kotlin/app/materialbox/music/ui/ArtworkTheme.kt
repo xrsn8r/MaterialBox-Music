@@ -132,7 +132,9 @@ fun ArtworkTheme(seed: Int?, content: @Composable () -> Unit) {
     val dark = LocalDarkTheme.current
     val black = LocalPureBlack.current
     val target = remember(seed, dark, black, base) {
-        seed?.let { ArtworkColors.scheme(it, dark).let { s -> if (black) s.pureBlack() else s } } ?: base
+        seed?.let { ArtworkColors.scheme(it, dark).let { s -> if (black) s.pureBlack() else s } }
+            // Next to the side bar, a page of another black would stand out.
+            ?.let { if (isPhone) it else it.copy(background = base.background, surface = base.surface) } ?: base
     }
     MaterialExpressiveTheme(
         colorScheme = animateScheme(target),

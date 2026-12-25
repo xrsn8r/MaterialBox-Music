@@ -106,7 +106,7 @@ private fun Player() {
         )
         if (song != null) {
             MiniPlayer(now, song, sheet, height, haze, Modifier.align(Alignment.BottomCenter).padding(start = side, end = side, bottom = bottom.coerceAtLeast(0.dp)).fillMaxWidth())
-            if (sheet.shown) { NowPlayingPage(now, song, sheet, height, actions); LightStatusIcons(sheet) }
+            if (sheet.shown) NowPlayingPage(now, song, sheet, height, actions)
         }
     }
     AppSheets(app)

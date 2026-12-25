@@ -1,5 +1,9 @@
 package app.materialbox.music.ui
 
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.sizeIn
 import kotlin.math.sin
 import kotlin.math.PI
 import kotlinx.coroutines.delay
@@ -150,6 +154,7 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
     val album = state.album(song.albumId)
     val cover = rememberCover(album, song)
     var view by rememberSaveable { mutableStateOf(PlayerView.COVER) }
+    LaunchedEffect(sheet.asked) { sheet.asked?.let { view = it; sheet.asked = null } }
     var finding by remember(song.id) { mutableStateOf(false) }
     OnBackSwipe(sheet.shown, { sheet.open.snapTo(1f - it * 0.25f) }, onCancel = { sheet.open() }) { sheet.close() }
     OnBack(sheet.shown && view != PlayerView.COVER) { view = PlayerView.COVER }
@@ -167,16 +172,18 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                     val frame = Modifier.fillMaxSize().belowStatusBar().navigationBarsPadding()
                     val title: @Composable (Modifier, Boolean) -> Unit = { m, large -> SongTitle(now, song, album, sheet, actions, large, { finding = true }, m) }
                     val body: @Composable (Modifier) -> Unit = { m -> Body(view, now, song, { finding = true }, m) }
-                    if (wide) Row(frame.padding(24.dp), horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (wide) Row(frame.wrapContentWidth().widthIn(max = 1280.dp).padding(24.dp), horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
                         // There's no room for both, so lyrics and the queue take the cover's place.
                         Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                            if (view == PlayerView.COVER) Cover(album, Modifier.fillMaxHeight(), MaterialTheme.shapes.large, song) else body(Modifier.fillMaxSize())
+                            if (view == PlayerView.COVER) Cover(album, Modifier.sizeIn(maxWidth = 620.dp, maxHeight = 620.dp), MaterialTheme.shapes.large, song) else body(Modifier.fillMaxSize())
                         }
                         Column(Modifier.weight(1f).fillMaxHeight()) {
                             Grabber(sheet)
-                            title(Modifier, true)
                             Spacer(Modifier.weight(1f))
+                            title(Modifier.padding(bottom = 16.dp), true)
                             Controls(now, song, view, volume = this@BoxWithConstraints.maxHeight >= 480.dp) { view = it }
+                            // Next to the middle of the cover, where there's room for that.
+                            Spacer(Modifier.weight(1f))
                         }
                     } else Column(frame.padding(bottom = 24.dp)) {
                         Grabber(sheet)
@@ -220,7 +227,7 @@ private fun shade(art: ImageBitmap): Float {
 internal fun shadeFor(bright: Float) = (1f - 0.32f / bright.coerceAtLeast(0.01f)).coerceIn(0.45f, 0.78f)
 
 @Composable
-private fun Grabber(sheet: PlayerSheet) = Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.Center) {
+private fun Grabber(sheet: PlayerSheet) = if (!isPhone) Round(Icons.Rounded.KeyboardArrowDown, "Close player") { sheet.close() } else Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.Center) {
     Box(Modifier.size(width = 96.dp, height = 28.dp).clip(CircleShape).clickable(onClickLabel = "Close") { sheet.close() }.semantics { contentDescription = "Close player" }, contentAlignment = Alignment.Center) {
         Box(Modifier.size(width = 40.dp, height = 5.dp).background(Color.White.copy(alpha = 0.4f), CircleShape))
     }
@@ -378,7 +385,7 @@ private val Tint = Color.White.copy(alpha = 0.08f)
 
 /** Nearly white, with a hint of the cover's colour. */
 @Composable
-private fun accent() = lerp(MaterialTheme.colorScheme.primary, Color.White, 0.55f)
+internal fun accent() = lerp(MaterialTheme.colorScheme.primary, Color.White, 0.55f)
 
 @Composable
 private fun Tile(label: String, corner: Dp, fill: Color, modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) = Box(
@@ -392,7 +399,7 @@ private const val WAVE_NANOS = 2.4e9f
 /** A thin line with a small upright handle that grows under the finger. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Line(value: Float, label: String, state: String, modifier: Modifier = Modifier, enabled: Boolean = true, /** Null for a straight line. */ wave: Boolean? = null, touch: MutableInteractionSource = remember { MutableInteractionSource() }, onDone: () -> Unit = {}, onChange: (Float) -> Unit) {
+internal fun Line(value: Float, label: String, state: String, modifier: Modifier = Modifier, enabled: Boolean = true, /** Null for a straight line. */ wave: Boolean? = null, touch: MutableInteractionSource = remember { MutableInteractionSource() }, onDone: () -> Unit = {}, onChange: (Float) -> Unit) {
     val held by touch.collectIsDraggedAsState()
     val tall by animateDpAsState(if (held) 26.dp else 16.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "tall")
     // Waves while music plays, and straightens out under the finger so you can aim.
@@ -404,6 +411,7 @@ private fun Line(value: Float, label: String, state: String, modifier: Modifier 
         // About 30 times a second is smooth enough for something this slow, and easier on the battery.
         while (moving) { withInfiniteAnimationFrameNanos { t -> if (before != 0L) phase = (phase + (t - before) / WAVE_NANOS) % 1f; before = t }; delay(25) }
     }
+    val ink = LocalContentColor.current
     val path = remember { Path() }
     val slider = remember { SliderState() }
     slider.value = value
@@ -429,18 +437,18 @@ private fun Line(value: Float, label: String, state: String, modifier: Modifier 
                         if (at >= end) break
                         at = (at + 2.dp.toPx()).coerceAtMost(end)
                     }
-                    drawPath(path, Color.White.copy(alpha = 0.9f), style = Stroke(line, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                } else bar(0f, x - handle / 2 - gap, Color.White.copy(alpha = 0.9f))
-                bar(x + handle / 2 + gap, size.width, Color.White.copy(alpha = 0.28f))
+                    drawPath(path, ink.copy(alpha = 0.9f), style = Stroke(line, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                } else bar(0f, x - handle / 2 - gap, ink.copy(alpha = 0.9f))
+                bar(x + handle / 2 + gap, size.width, ink.copy(alpha = 0.28f))
                 val h = tall.toPx().coerceAtLeast(line)
-                drawRoundRect(Color.White, Offset(x - handle / 2, middle - h / 2), Size(handle, h), CornerRadius(handle / 2))
+                drawRoundRect(ink, Offset(x - handle / 2, middle - h / 2), Size(handle, h), CornerRadius(handle / 2))
             }
         },
     )
 }
 
 @Composable
-private fun Position(now: NowPlaying, song: Song) {
+internal fun Position(now: NowPlaying, song: Song) {
     val player = LocalAppContainer.current.player
     val at = rememberPosition(now)
     val length = now.durationMs.takeIf { it > 0 } ?: song.durationMs
