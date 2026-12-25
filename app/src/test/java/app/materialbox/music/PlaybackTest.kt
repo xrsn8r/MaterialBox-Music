@@ -45,6 +45,7 @@ class PlaybackTest {
     /** Links that TorBox "closed": the file host answers 403 to them. */
     @Volatile private var closedUpTo = 0
     @Volatile private var limit = false
+    @Volatile private var holdMix = false
     private lateinit var box: FakeTorBox
     private val serviceController = Robolectric.buildService(PlaybackService::class.java)
     private val app get() = RuntimeEnvironment.getApplication() as App
@@ -61,6 +62,8 @@ class PlaybackTest {
                 path.startsWith("/shelf/stream/l") -> { wrongCopies++; 200 to """{"url":"${box.url}/broken"}""" }
                 path == "/broken" -> { brokenAsked++; 500 to """{"success":false,"error":"DATABASE_ERROR"}""" }
                 path == "/shelf/search" -> 200 to """{"tracks":[{"id":"1","title":"Borrowed","artist":"Guest"}]}"""
+                path == "/search/artist" -> 200 to """{"data":[{"id":7,"name":"Ivy Lane","nb_fan":3}]}"""
+                path == "/artist/7/radio" -> { while (holdMix) Thread.sleep(10); 200 to """{"data":[{"title":"Lanterns","duration":4,"artist":{"name":"Guest"},"album":{"title":"Whole Year"}}]}""" }
                 path == "/shelf/stream/1" -> 200 to """{"url":"${box.url}/cdn/${++linksGiven}/0","headers":{"X-Shelf":"yes"}}""".also { shelfAsked++ }
                 path.endsWith("/requestdl") -> if (limit) no(429, "DAILY_BANDWIDTH_LIMIT_EXCEEDED") else ok("\"${box.url}/cdn/${++linksGiven}/${q["file_id"]}\"")
                 path.startsWith("/cdn/") -> {
@@ -80,6 +83,31 @@ class PlaybackTest {
         shadowOf(app).setComponentNameAndServiceForBindService(ComponentName(app, PlaybackService::class.java), service.onBind(Intent(MediaSessionService.SERVICE_INTERFACE)))
         container.scope.launch { container.signIn("tok") }
         until("library") { container.library.state.value.albums.isNotEmpty() }
+        endless(false)
+    }
+
+    private fun endless(on: Boolean) { container.scope.launch { container.settings.setEndless(on) }; until("setting") { container.settings.prefs.value?.endless == on } }
+
+    @Test fun relatedSongsCarryOnAfterTheLastOne() {
+        container.scope.launch { container.addons.install("${box.url}/shelf/manifest.json") }
+        until("addon") { container.addons.installed.value.isNotEmpty() }
+        holdMix = true; endless(true)
+        container.player.play(songs.take(1))
+        // The answer only comes once the music has already run out.
+        until("the end") { container.player.now.value.let { it.durationMs > 0 && it.wanted && !it.playing && !it.loading } }
+        holdMix = false
+        until("goes on") { container.player.now.value.let { it.index >= 1 && it.playing } }
+        until("joined") { container.player.now.value.added.isNotEmpty() }
+        val now = container.player.now.value
+        assertEquals(songs[0], now.queue.first()); assertEquals("Lanterns", container.addons.songs.value.getValue(now.queue[1]).title)
+        assertEquals(now.queue.drop(1).toSet(), now.added)
+        // What you queue yourself comes before what joined.
+        until("over again") { !container.player.now.value.playing }
+        val at = container.player.now.value.index
+        container.player.addToQueue(songs.take(1))
+        until("queued") { container.player.now.value.queue.count { it == songs[0] } == 2 }
+        assertEquals(songs[0], container.player.now.value.queue[at + 1])
+        container.player.play(songs.take(1)); until("another queue") { container.player.now.value.let { it.queue.size == 1 && it.added.isEmpty() } }
     }
 
     @After fun stop() { serviceController.destroy(); box.close() }

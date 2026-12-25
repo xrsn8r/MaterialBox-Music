@@ -12,6 +12,7 @@ An Android music player for the music in your own [TorBox](https://torbox.app) a
 - **Artist pages:** a photo, the most played songs, what you have, what your addons could play, and similar artists, looked up on Deezer with the same switch as covers. Some have the artist's signature, from a [volunteer collection](https://github.com/PandaFron-t/bitchord-artist-signatures-api) that isn't checked; Settings has a switch for that.
 - **Lyrics** that follow the song, some of them word by word, from two free collections: [LRCLIB](https://lrclib.net) and [Unison](https://unison.boidu.dev). Turn each on or off in Settings. Tap a line to jump there. When it isn't certain that the words belong to the song, none are shown, and you can search for the right ones yourself. The app sends them the song's name, artist, album and length, and only when you open the lyrics.
 - **Close at hand:** Liked Songs, up to four pinned playlists and the albums you played last are at the top of Home. Swipe a song right to queue it, or left to play it next.
+- **Endless queue:** when the queue is almost over, related songs from your own music and your addons join it. Turn it off in the player's menu or at the end of the queue.
 - **Liked Songs:** tap the star on the player, and the song goes into a playlist in your library.
 - **Keep it for good:** a switch puts your music into TorBox's Airlock by itself, so it isn't deleted after 30 days without use.
 - **Offline:** download albums or songs to your phone, on Wi-Fi only unless you say otherwise.

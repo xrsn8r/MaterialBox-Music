@@ -80,6 +80,11 @@ fun SettingsScreen(padding: PaddingValues) {
         }
         Card("Addons") { AddonSettings() }
         Card("AI playlists") { AiSetup() }
+        Card("Endless queue") {
+            Setting("Keep the music going", "Adds related songs when the queue is almost over. Deezer is asked which artists go together", prefs?.endless == true) { container.settings.setEndless(it) }
+            if (prefs?.endless == true) Setting("Use songs from addons", "Turn this off to only hear your own music. If an addon saves what you play to TorBox, the songs it adds end up there too", prefs?.endlessAddons == true) { container.settings.setEndlessAddons(it) }
+            if (prefs?.endless == true && prefs?.findCovers == false) Note("Looking things up is turned off below, so it only knows your own songs by the same artists.")
+        }
         Card("Look") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeMode.entries.forEach { m ->

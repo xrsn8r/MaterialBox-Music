@@ -70,6 +70,16 @@ class CoverSearch(private val http: OkHttpClient, private val base: String = "ht
         results("artist/${to.id}/related", null, 12).mapNotNull { a -> OtherArtist(a.text("name") ?: return@mapNotNull null, a.photo("picture_medium")) }
     }
 
+    /** A mix of songs by [artist] and by others who go with them, different every time. */
+    suspend fun mix(artist: String): List<TopSong> {
+        val hit = artists(artist).firstOrNull() ?: mainArtist(artist).takeIf { it != artist }?.let { artists(it).firstOrNull() } ?: return emptyList()
+        return runInterruptible(Dispatchers.IO) {
+            results("artist/${hit.id}/radio", null, 40).mapNotNull { t ->
+                TopSong(t.text("title") ?: return@mapNotNull null, (t["artist"] as? JsonObject)?.text("name") ?: return@mapNotNull null, (t["album"] as? JsonObject)?.text("title").orEmpty(), (t.text("duration")?.toLongOrNull() ?: 0) * 1000, null)
+            }
+        }
+    }
+
     /** Without a picture of its own, the address leads to a grey stand-in. */
     private fun JsonObject.photo(size: String = "picture_xl") = text(size)?.takeIf { "/artist//" !in it }
     private fun JsonObject.cover(size: String) = if (text("md5_image").isNullOrEmpty()) null else text(size)

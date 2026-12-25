@@ -1,5 +1,13 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.ImageBitmap
+import android.graphics.Shader
+import android.graphics.Matrix
+import android.graphics.BitmapShader
+import android.graphics.Bitmap
 import androidx.compose.runtime.CompositionLocalProvider
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -289,4 +297,20 @@ private fun Similar(artist: OtherArtist, onClick: () -> Unit) = Column(Modifier.
         else Icon(Icons.Rounded.Person, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Text(artist.name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+}
+
+/** The picture at the photo's place and size, continued as its own mirror image in every direction. */
+@Composable
+private fun rememberMirrored(art: ImageBitmap, size: Dp, left: Dp): Brush {
+    val density = LocalDensity.current
+    return remember(art, size, left, density) {
+        // Photos are shown square, whatever shape the file has.
+        val whole = art.asAndroidBitmap()
+        val edge = minOf(whole.width, whole.height)
+        val square = if (whole.width == whole.height) whole else Bitmap.createBitmap(whole, (whole.width - edge) / 2, (whole.height - edge) / 2, edge, edge)
+        val scale = with(density) { size.toPx() } / edge
+        ShaderBrush(BitmapShader(square, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply {
+            setLocalMatrix(Matrix().apply { setScale(scale, scale); postTranslate(with(density) { left.toPx() }, 0f) })
+        })
+    }
 }

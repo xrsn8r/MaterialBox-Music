@@ -617,18 +617,24 @@ class ScreensTest {
         compose.onNodeWithText("Rain on the Depot").assertIsDisplayed()
         if (byWord) assertTrue(kotlinx.coroutines.runBlocking { container.lyrics.find("The Meadowlarks", "Rain on the Depot", album.title, 224_000) }.lyrics!!.byWord)
 
-        compose.onNodeWithText("Queue").performClick(); look("$name-queue")
-        compose.onNodeWithText("Yellow Coat").assertIsDisplayed()
+        compose.onNodeWithText("Queue").performClick()
+        container.player.pretend(container.player.now.value.copy(queue = album.songs.take(3).map { it.id } + state.albums[2].songs.take(2).map { it.id }, added = state.albums[2].songs.take(2).map { it.id }.toSet()), positionMs = 29_000); look("$name-queue")
+        if (!name.endsWith("wide")) { compose.onNodeWithText("Related songs").assertIsDisplayed(); compose.onNodeWithText("Endless queue").assertExists() }
+
+        // Far enough along to see the whole wave.
+        compose.onNodeWithText("Queue").performClick()
+        container.player.pretend(container.player.now.value.copy(playing = false)); repeat(3) { compose.mainClock.advanceTimeBy(300) }
+        container.player.pretend(container.player.now.value.copy(playing = true), positionMs = 141_000); look("$name-far")
 
         // A song without lyrics says so.
         compose.onNodeWithText("Lyrics").performClick()
-        container.player.pretend(container.player.now.value.copy(index = 2, playing = false))
+        container.player.pretend(container.player.now.value.copy(queue = album.songs.map { it.id }, added = emptySet(), index = 2, playing = false))
         until { compose.mainClock.advanceTimeBy(100); compose.onAllNodesWithText("No lyrics for this song").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Lyrics").performClick(); look("$name-paused")
         compose.onNodeWithContentDescription("Play").assertIsDisplayed()
 
         compose.onNodeWithContentDescription("More").performClick(); repeat(4) { compose.mainClock.advanceTimeBy(200) }
-        for (item in listOf("Shuffle", "Repeat", "Go to album", "Go to artist", "Search lyrics", "Download")) assertTrue(item, compose.onAllNodesWithText(item).fetchSemanticsNodes().isNotEmpty())
+        for (item in listOf("Shuffle", "Repeat", "Endless queue", "Go to album", "Go to artist", "Search lyrics", "Download")) assertTrue(item, compose.onAllNodesWithText(item).fetchSemanticsNodes().isNotEmpty())
         look("$name-menu")
     }
 }

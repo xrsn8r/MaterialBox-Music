@@ -38,13 +38,12 @@ object SoftArt {
     private val cache = LruCache<String, ImageBitmap>(16)
 
     /** How far the colours run into each other, in pixels of the tiny picture. */
-    const val HEAVY = 7
-    const val LIGHT = 2
+    private const val RADIUS = 7
 
-    fun cached(url: String?, radius: Int = HEAVY): ImageBitmap? = url?.let { cache["$radius $it"] }
+    fun cached(url: String?): ImageBitmap? = url?.let { cache[it] }
 
-    suspend fun load(context: Context, url: String, radius: Int = HEAVY): ImageBitmap? {
-        cached(url, radius)?.let { return it }
+    suspend fun load(context: Context, url: String): ImageBitmap? {
+        cached(url)?.let { return it }
         val request = ImageRequest.Builder(context).data(url).size(SIZE).allowHardware(false).build()
         val result = SingletonImageLoader.get(context).execute(request) as? SuccessResult ?: return null
         return withContext(Dispatchers.Default) {
@@ -53,8 +52,8 @@ object SoftArt {
             val small = source.scale(SIZE, h)
             val pixels = IntArray(SIZE * h)
             small.getPixels(pixels, 0, SIZE, 0, 0, SIZE, h)
-            Bitmap.createBitmap(blur(pixels, SIZE, h, radius), SIZE, h, Bitmap.Config.ARGB_8888).asImageBitmap()
-        }.also { cache.put("$radius $url", it) }
+            Bitmap.createBitmap(blur(pixels, SIZE, h, RADIUS), SIZE, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+        }.also { cache.put(url, it) }
     }
 
     /** Pure: three box blurs each way, which is close to a gaussian. Edges repeat. Alpha is dropped. */
@@ -108,10 +107,10 @@ private class Layer<T>(val what: T, val alpha: Animatable<Float, AnimationVector
 
 /** [SoftArt] for an image URL; null until it's ready. */
 @Composable
-fun rememberSoftArt(url: String?, radius: Int = SoftArt.HEAVY): ImageBitmap? {
+fun rememberSoftArt(url: String?): ImageBitmap? {
     val context = LocalContext.current
-    val art by produceState(SoftArt.cached(url, radius), url, radius) {
-        if (url != null) attempt { SoftArt.load(context, url, radius) }.getOrNull()?.let { value = it }
+    val art by produceState(SoftArt.cached(url), url) {
+        if (url != null) attempt { SoftArt.load(context, url) }.getOrNull()?.let { value = it }
     }
     return art
 }

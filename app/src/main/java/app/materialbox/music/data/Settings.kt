@@ -16,7 +16,7 @@ import kotlinx.serialization.json.Json
 
 private val Context.store by preferencesDataStore("settings")
 
-data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false, val aiKey: String? = null, val aiModel: AiModel? = null, /** Lyrics collections that aren't asked. */ val lyricsOff: Set<String> = emptySet(), val signatures: Boolean = true)
+data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false, val aiKey: String? = null, val aiModel: AiModel? = null, /** Lyrics collections that aren't asked. */ val lyricsOff: Set<String> = emptySet(), val signatures: Boolean = true, val endless: Boolean = true, /** It may use songs from addons too. */ val endlessAddons: Boolean = true)
 
 /** Everything the app remembers besides the library. Android's backup is off, so the sign-in never leaves the phone. */
 class Settings(private val context: Context, scope: CoroutineScope) {
@@ -31,6 +31,8 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     private val json = Json { ignoreUnknownKeys = true }
     private val recent = stringPreferencesKey("recent_albums")
     private val lyricsOff = stringSetPreferencesKey("lyrics_off")
+    private val endless = booleanPreferencesKey("endless_queue")
+    private val endlessAddons = booleanPreferencesKey("endless_addons")
     private val signatures = booleanPreferencesKey("artist_signatures")
 
     /** Null until it was read from storage. */
@@ -38,7 +40,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
         Prefs(
             p[token], ThemeMode.entries.firstOrNull { it.name == p[theme] } ?: ThemeMode.SYSTEM, p[black] ?: false,
             p[recent]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(), p[wifi] ?: true, p[covers] ?: true, p[airlock] ?: false, p[aiKey],
-            p[aiModel]?.let { runCatching { json.decodeFromString(AiModel.serializer(), it) }.getOrNull() }, p[lyricsOff].orEmpty(), p[signatures] ?: true,
+            p[aiModel]?.let { runCatching { json.decodeFromString(AiModel.serializer(), it) }.getOrNull() }, p[lyricsOff].orEmpty(), p[signatures] ?: true, p[endless] ?: true, p[endlessAddons] ?: true,
         )
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -49,6 +51,8 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     suspend fun setWifiOnly(value: Boolean) { context.store.edit { it[wifi] = value } }
     suspend fun setLyricsFrom(collection: String, on: Boolean) { context.store.edit { it[lyricsOff] = it[lyricsOff].orEmpty().let { o -> if (on) o - collection else o + collection } } }
     suspend fun setSignatures(value: Boolean) { context.store.edit { it[signatures] = value } }
+    suspend fun setEndless(value: Boolean) { context.store.edit { it[endless] = value } }
+    suspend fun setEndlessAddons(value: Boolean) { context.store.edit { it[endlessAddons] = value } }
     suspend fun setFindCovers(value: Boolean) { context.store.edit { it[covers] = value } }
 
     /** Returns once [prefs] has it too. */

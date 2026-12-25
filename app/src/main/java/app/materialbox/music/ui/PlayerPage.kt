@@ -1,15 +1,33 @@
 package app.materialbox.music.ui
 
+import kotlin.math.sin
+import kotlin.math.PI
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.Path
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
+import androidx.compose.ui.draw.drawBehind
+import app.materialbox.music.data.sameTitle
+import app.materialbox.music.data.MusicParser
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.foundation.Canvas
+import kotlinx.coroutines.launch
+import app.materialbox.music.data.Endless
+import app.materialbox.music.AppContainer
+import androidx.compose.material3.Switch
+import androidx.compose.material.icons.rounded.AllInclusive
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.Bitmap
-import android.graphics.BitmapShader
-import android.graphics.Matrix
-import android.graphics.Shader
 import android.media.AudioManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
@@ -34,8 +52,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -43,12 +59,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -62,8 +74,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.FastForward
-import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
@@ -100,7 +110,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -111,26 +120,22 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.coerceIn
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.util.lerp
@@ -177,7 +182,7 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                     Modifier.fillMaxSize().graphicsLayer { translationY = (1f - sheet.open.value) * size.height }.pointerInput(Unit) {}.dragsSheet(sheet, height),
                 ) {
                     val wide = maxWidth > maxHeight
-                    if (wide) Backdrop(cover) else Box(Modifier.fillMaxSize().background(Night))
+                    Backdrop(cover)
                     val frame = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
                     val title: @Composable (Modifier, Boolean) -> Unit = { m, large -> SongTitle(now, song, album, sheet, actions, large, { finding = true }, m) }
                     val body: @Composable (Modifier) -> Unit = { m -> Body(view, now, song, { finding = true }, m) }
@@ -192,13 +197,10 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                             Spacer(Modifier.weight(1f))
                             Controls(now, song, view, volume = this@BoxWithConstraints.maxHeight >= 480.dp) { view = it }
                         }
-                    } else {
-                        // The cover runs up behind the clock.
-                        Column(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 32.dp)) {
-                            Stage(song, album, cover, this@BoxWithConstraints.maxHeight, view, { view = PlayerView.COVER }, title, body, Modifier.weight(1f).fillMaxWidth())
-                            Controls(now, song, view, Modifier.padding(horizontal = 28.dp)) { view = it }
-                        }
-                        Grabber(sheet, Modifier.statusBarsPadding())
+                    } else Column(frame.padding(bottom = 24.dp)) {
+                        Grabber(sheet)
+                        Stage(now, song, album, cover, view, { view = PlayerView.COVER }, title, body, Modifier.weight(1f).fillMaxWidth())
+                        Controls(now, song, view, Modifier.padding(horizontal = Side)) { view = it }
                     }
                 }
             }
@@ -220,22 +222,25 @@ private fun LightStatusIcons(sheet: PlayerSheet) {
     }
 }
 
-/** The blurred cover, darkened just enough for white text. Bright covers need more of that than dark ones. */
+/** Almost black, with the blurred cover glowing in from the edges. */
 @Composable
 private fun Backdrop(cover: String?) = Box(Modifier.fillMaxSize().background(Night)) {
     Dissolve(rememberSoftArt(cover), FADE_MS, Modifier.fillMaxSize()) { art, alpha ->
         val shade = remember(art) { shade(art) }
-        Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha() }) {
-            Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, colorFilter = Vivid)
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = shade), 0.55f to Color.Black.copy(alpha = shade), 1f to Color.Black.copy(alpha = (shade + 0.15f).coerceAtMost(0.88f)))))
+        Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha() }.background(Night)) {
+            Image(art, null, Modifier.fillMaxSize().graphicsLayer { this.alpha = 1f - shade }, contentScale = ContentScale.Crop, colorFilter = Vivid)
         }
     }
+    Box(Modifier.fillMaxSize().drawBehind {
+        // Darkest behind the text and buttons in the middle.
+        drawRect(Brush.radialGradient(0f to Night.copy(alpha = 0.8f), 0.55f to Night.copy(alpha = 0.6f), 1f to Night.copy(alpha = 0f), center = Offset(size.width / 2, size.height * 0.52f), radius = size.maxDimension * 0.6f))
+    })
 }
 
 /** How long one cover's colours take to become the next one's. */
 private const val FADE_MS = 600
-private val Night = Color(0xFF1B1B21)
-private val Vivid = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.2f) })
+private val Night = Color(0xFF0E0E11)
+private val Vivid = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.35f) })
 
 private fun shade(art: ImageBitmap): Float {
     val map = art.toPixelMap()
@@ -244,111 +249,55 @@ private fun shade(art: ImageBitmap): Float {
     return shadeFor(luma[(luma.size * 9) / 10])
 }
 
-/** How much black to put over a picture whose bright parts are this bright (0 to 1). */
-internal fun shadeFor(bright: Float) = (1f - 0.34f / bright.coerceAtLeast(0.01f)).coerceIn(0.25f, 0.75f)
+/** How much to darken a picture whose bright parts are this bright (0 to 1). */
+internal fun shadeFor(bright: Float) = (1f - 0.32f / bright.coerceAtLeast(0.01f)).coerceIn(0.45f, 0.78f)
 
 @Composable
-private fun Grabber(sheet: PlayerSheet, modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(GrabberHeight), contentAlignment = Alignment.Center) {
+private fun Grabber(sheet: PlayerSheet) = Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.Center) {
     Box(Modifier.size(width = 96.dp, height = 28.dp).clip(CircleShape).clickable(onClickLabel = "Close") { sheet.close() }.semantics { contentDescription = "Close player" }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(width = 40.dp, height = 5.dp).background(Color.White.copy(alpha = 0.6f), CircleShape))
+        Box(Modifier.size(width = 40.dp, height = 5.dp).background(Color.White.copy(alpha = 0.4f), CircleShape))
     }
 }
 
-/**
- * The cover fills the top of the screen from edge to edge. Where it ends it carries on upside down, more and
- * more blurred, behind the controls. When lyrics or the queue take its place, it shrinks into the corner.
- */
+/** One cover that shrinks into the corner when lyrics or the queue take its place. */
 @Composable
 private fun Stage(
-    song: Song, album: Album?, picture: String?, page: Dp, view: PlayerView, onCover: () -> Unit,
+    now: NowPlaying, song: Song, album: Album?, picture: String?, view: PlayerView, onCover: () -> Unit,
     title: @Composable (Modifier, Boolean) -> Unit, body: @Composable (Modifier) -> Unit, modifier: Modifier,
 ) = BoxWithConstraints(modifier) {
     val aside by animateFloatAsState(if (view == PlayerView.COVER) 0f else 1f, spring(stiffness = Spring.StiffnessMediumLow), label = "aside")
-    val side = 28.dp
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + GrabberHeight
-    // Zoomed in on tall screens, so it reaches down to the title. The sides run off the screen.
-    val end = maxHeight - TitleHeight + 8.dp
-    val big = end.coerceIn(maxWidth, maxWidth * 1.35f)
+    // It leans back while nothing plays.
+    val rest by animateFloatAsState(if (now.playing || now.loading) 1f else 0.82f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow), label = "rest")
+    val side = Side
+    val big = min(min(maxWidth - side * 2, maxHeight - TitleHeight - 16.dp), 520.dp).coerceAtLeast(SmallCover)
     val left = (maxWidth - big) / 2
-    val solid = (min(end, big) / big).coerceIn(0.1f, 1f)
+    // A little above the middle, closer to the edge than to the title.
+    val top = (maxHeight - TitleHeight - big) * 0.42f
     val apart by remember { derivedStateOf { aside > 0.5f } }
-    val heavy = rememberSoftArt(picture)
-    val shade by animateFloatAsState(remember(heavy) { heavy?.let(::shade) ?: 0f }, tween(FADE_MS), label = "shade")
-    // The sharp picture comes in together with its colours, except when the page opens.
-    val opened = remember { booleanArrayOf(false) }
-    val sharp = remember(picture) { Animatable(if (opened[0]) 0f else 1f).also { opened[0] = true } }
-    LaunchedEffect(sharp) { sharp.animateTo(1f, tween(FADE_MS)) }
-    val whole = Modifier.wrapContentHeight(Alignment.Top, unbounded = true).fillMaxWidth().height(page)
-    fun DrawScope.darken(amount: Float) {
-        // The picture itself stays bright. Only what's behind the text has to be dark.
-        val from = shade * aside.coerceIn(0f, 1f)
-        fun at(f: Float) = Color.Black.copy(alpha = lerp(from, shade, f) * amount)
-        drawRect(Brush.verticalGradient(0f to at(0f), 0.55f to at(0f), 0.7f to at(0.2f), 0.85f to at(0.68f), 1f to at(1f), startY = 0f, endY = (big * solid).toPx()))
-    }
-    Dissolve(heavy, FADE_MS, whole) { art, alpha ->
-        val fill = rememberMirrored(art, big, left)
-        Box(Modifier.fillMaxSize().drawBehind { drawRect(fill, alpha = alpha(), colorFilter = Vivid) })
-    }
-    // Halfway between sharp and blurred, or you'd see the picture and its blur on top of each other.
-    val soft = rememberSoftArt(picture, SoftArt.LIGHT)
-    if (!apart) Dissolve(soft, FADE_MS, whole.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = (1 - aside * 2).coerceIn(0f, 1f) }.drawWithContent {
-        drawContent()
-        drawRect(Brush.verticalGradient(0f to Color.Black, 0.74f to Color.Black, 0.9f to Color.Black.copy(alpha = 0.45f), 1f to Color.Transparent, startY = 0f, endY = (big * solid).toPx() * 1.08f), blendMode = BlendMode.DstIn)
-    }) { art, alpha ->
-        val fill = rememberMirrored(art, big, left)
-        Box(Modifier.fillMaxSize().drawBehind { drawRect(fill, alpha = alpha()) })
-    }
-    Box(whole.drawBehind { darken(1f) })
-    Cover(
-        album,
-        Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).graphicsLayer {
-            alpha = sharp.value
-            transformOrigin = TransformOrigin(0f, 0f)
-            val scale = lerp(1f, SmallCover / big, aside)
-            scaleX = scale; scaleY = scale
-            translationX = lerp(left.toPx(), side.toPx(), aside)
-            translationY = lerp(0f, top.toPx(), aside)
-            // The corners are scaled down with it, so they start out larger.
-            shape = RoundedCornerShape((aside * 12f).coerceAtLeast(0f).dp / scale)
-            clip = true
-            compositingStrategy = CompositingStrategy.Offscreen
-        }.drawWithContent {
-            drawContent()
-            val full = (1f - aside).coerceIn(0f, 1f)
-            if (full > 0f) {
-                // Dark enough at the top for the clock, whatever the picture is.
-                fun dim(a: Float) = Color.Black.copy(alpha = a * full)
-                drawRect(Brush.verticalGradient(0f to dim(0.38f), 0.35f to dim(0.27f), 0.7f to dim(0.08f), 1f to dim(0f), startY = 0f, endY = (top + 40.dp).toPx()))
-                darken(full)
-                fun keep(a: Float) = Color.Black.copy(alpha = 1f - (1f - a) * full)
-                drawRect(Brush.verticalGradient(solid * 0.6f to Color.Black, solid * 0.7f to keep(0.75f), solid * 0.8f to keep(0.25f), solid * 0.88f to keep(0f)), blendMode = BlendMode.DstIn)
-            }
-        }.size(big).then(if (apart) Modifier.clickable(onClickLabel = "Show the cover", onClick = onCover) else Modifier),
-        RectangleShape, song,
-    )
-    if (apart) body(Modifier.padding(top = top + SmallCover + 12.dp).fillMaxSize().graphicsLayer { alpha = (aside * 2 - 1).coerceIn(0f, 1f) })
-    if (apart) title(Modifier.padding(start = side + SmallCover + 14.dp, end = side, top = top).height(SmallCover).graphicsLayer { alpha = (aside * 2 - 1).coerceIn(0f, 1f) }, false)
+    if (apart) body(Modifier.padding(top = SmallCover + 12.dp).fillMaxSize().graphicsLayer { alpha = (aside * 2 - 1).coerceIn(0f, 1f) })
+    if (apart) title(Modifier.padding(start = side + SmallCover + 14.dp, end = side).height(SmallCover).graphicsLayer { alpha = (aside * 2 - 1).coerceIn(0f, 1f) }, false)
     else title(Modifier.align(Alignment.BottomCenter).padding(horizontal = side).height(TitleHeight).graphicsLayer { alpha = (1 - aside * 2).coerceIn(0f, 1f) }, true)
+    // The next cover fades in over the last one, inside the same frame.
+    val shown = remember(picture, album?.id) { album to song }
+    Dissolve(
+        shown, FADE_MS,
+        Modifier.size(big).graphicsLayer {
+            transformOrigin = TransformOrigin(0f, 0f)
+            val lean = lerp(rest, 1f, aside.coerceIn(0f, 1f))
+            val scale = lerp(1f, SmallCover / big, aside) * lean
+            scaleX = scale; scaleY = scale
+            val inset = big.toPx() * (1 - lean) / 2 * (1 - aside)
+            translationX = lerp(left.toPx(), side.toPx(), aside) + inset
+            translationY = lerp(top.toPx(), 0f, aside) + inset
+            // The corners are scaled down with it, so they start out larger.
+            shape = RoundedCornerShape(lerp(28f, 12f, aside).coerceAtLeast(0f).dp / scale)
+            clip = true
+        }.then(if (apart) Modifier.clickable(onClickLabel = "Show the cover", onClick = onCover) else Modifier),
+    ) { (of, one), alpha -> Cover(of, Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha() }, RectangleShape, one) }
 }
 
-/** The picture at the cover's place and size, continued as its own mirror image in every direction. */
-@Composable
-internal fun rememberMirrored(art: ImageBitmap, size: Dp, left: Dp): Brush {
-    val density = LocalDensity.current
-    return remember(art, size, left, density) {
-        // Covers are shown square, whatever shape the file has.
-        val whole = art.asAndroidBitmap()
-        val edge = minOf(whole.width, whole.height)
-        val square = if (whole.width == whole.height) whole else Bitmap.createBitmap(whole, (whole.width - edge) / 2, (whole.height - edge) / 2, edge, edge)
-        val scale = with(density) { size.toPx() } / edge
-        ShaderBrush(BitmapShader(square, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply {
-            setLocalMatrix(Matrix().apply { setScale(scale, scale); postTranslate(with(density) { left.toPx() }, 0f) })
-        })
-    }
-}
-
-private val GrabberHeight = 28.dp
-private val TitleHeight = 84.dp
+private val Side = 22.dp
+private val TitleHeight = 88.dp
 private val SmallCover = 64.dp
 
 @Composable
@@ -359,12 +308,20 @@ private fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: PlayerS
     val toArtist: (() -> Unit)? = if (artist == null) null else ({ sheet.close(); actions.artist(container.library.state.value.artistOf(song) ?: artist) })
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
-            Text(song.title, Modifier.basicMarquee(), style = if (large) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
+            Text(song.title, Modifier.basicMarquee(), style = if (large) MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
             if (error != null) Text(error!!, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            else if (artist != null) Text(
-                artist, if (toArtist != null) Modifier.clip(MaterialTheme.shapes.small).clickable(onClick = toArtist) else Modifier,
-                style = if (large) MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Normal) else MaterialTheme.typography.bodyMedium, color = Soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+            else Row(verticalAlignment = Alignment.CenterVertically) {
+                if (artist != null) Text(
+                    artist, Modifier.clip(MaterialTheme.shapes.small).clickable { toArtist?.invoke() },
+                    style = if (large) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium, color = if (large) Color.White.copy(alpha = 0.85f) else Soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+                // Not when it only repeats the title.
+                val from = listOfNotNull(song.album.takeIf { album?.id != MusicParser.LOOSE && it.isNotBlank() && !sameTitle(it, song.title) }, album?.year?.toString())
+                if (large && from.isNotEmpty()) Text(
+                    (if (artist != null) "  ·  " else "") + from.joinToString(" · ").uppercase(), Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace), color = Soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
         Row {
             More(now, song, toArtist, album?.let { a -> { sheet.close(); actions.album(a) } }, onFindLyrics)
@@ -377,7 +334,7 @@ private fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: PlayerS
 /** The circle is small, but what you can hit isn't. */
 @Composable
 private fun Round(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) = IconButton(onClick, modifier.size(width = 44.dp, height = 48.dp)) {
-    Box(Modifier.size(34.dp).background(Color.White.copy(alpha = 0.16f), CircleShape), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(22.dp)) }
+    Box(Modifier.size(34.dp).background(Color.White.copy(alpha = 0.1f), CircleShape), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(22.dp)) }
 }
 
 @Composable
@@ -394,6 +351,9 @@ private fun More(now: NowPlaying, song: Song, toArtist: (() -> Unit)?, toAlbum: 
             DropdownMenuItem({ Text("Shuffle") }, { player.toggleShuffle() }, Modifier.semantics { stateDescription = if (now.shuffle) "On" else "Off" }, leadingIcon = { Icon(Icons.Rounded.Shuffle, null) }, trailingIcon = { if (now.shuffle) Icon(Icons.Rounded.Check, null) })
             val repeat = when (now.repeat) { Player.REPEAT_MODE_ONE -> "Repeat this song"; Player.REPEAT_MODE_ALL -> "Repeat the queue"; else -> "Repeat" }
             DropdownMenuItem({ Text(repeat) }, { player.cycleRepeat() }, leadingIcon = { Icon(if (now.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, null) }, trailingIcon = { if (now.repeat != Player.REPEAT_MODE_OFF) Icon(Icons.Rounded.Check, null) })
+            val prefs by container.settings.prefs.collectAsStateWithLifecycle()
+            val endless = prefs?.endless == true
+            DropdownMenuItem({ Text("Endless queue") }, { setEndless(container, !endless) }, Modifier.semantics { stateDescription = if (endless) "On" else "Off" }, leadingIcon = { Icon(Icons.Rounded.AllInclusive, null) }, trailingIcon = { if (endless) Icon(Icons.Rounded.Check, null) })
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             if (toAlbum != null) DropdownMenuItem({ Text("Go to album") }, { open = false; toAlbum() }, leadingIcon = { Icon(Icons.Rounded.Album, null) })
             if (toArtist != null) DropdownMenuItem({ Text("Go to artist") }, { open = false; toArtist() }, leadingIcon = { Icon(Icons.Rounded.Person, null) })
@@ -427,15 +387,18 @@ private fun Controls(now: NowPlaying, song: Song, view: PlayerView, modifier: Mo
     val player = LocalAppContainer.current.player
     Column(modifier.fillMaxWidth()) {
         Position(now, song)
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ player.previous() }, Modifier.size(72.dp)) { Icon(Icons.Rounded.FastRewind, "Previous", Modifier.size(46.dp)) }
-            IconButton({ player.toggle() }, Modifier.size(88.dp)) {
-                if (now.loading) LoadingIndicator(Modifier.size(64.dp).semantics { contentDescription = "Loading" }, color = Color.White)
-                else Icon(if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (now.playing) "Pause" else "Play", Modifier.size(68.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp).height(84.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            val light = accent()
+            Tile("Previous", 28.dp, Tint, Modifier.weight(1f), { player.previous() }) { Icon(Icons.Rounded.SkipPrevious, null, Modifier.size(32.dp)) }
+            // It rounds off while nothing plays.
+            val corner by animateDpAsState(if (now.playing || now.loading) 28.dp else 42.dp, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "corner")
+            Tile(if (now.loading) "Loading" else if (now.playing) "Pause" else "Play", corner.coerceAtLeast(0.dp), light, Modifier.weight(1.25f), { player.toggle() }) {
+                if (now.loading) LoadingIndicator(Modifier.size(44.dp), color = Night)
+                else Icon(if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(38.dp), tint = Night)
             }
-            IconButton({ player.next() }, Modifier.size(72.dp)) { Icon(Icons.Rounded.FastForward, "Next", Modifier.size(46.dp)) }
+            Tile("Next", 28.dp, Tint, Modifier.weight(1f), { player.next() }) { Icon(Icons.Rounded.SkipNext, null, Modifier.size(32.dp)) }
         }
-        if (volume) Volume(Modifier.padding(bottom = 20.dp))
+        if (volume) Volume(Modifier.padding(bottom = 10.dp))
         fun turn(to: PlayerView) = onView(if (view == to) PlayerView.COVER else to)
         Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             val parts = PlayerView.entries.filter { it.icon != null }
@@ -444,12 +407,37 @@ private fun Controls(now: NowPlaying, song: Song, view: PlayerView, modifier: Mo
     }
 }
 
-/** A thin line that grows under the finger. */
+private val Tint = Color.White.copy(alpha = 0.08f)
+
+/** Nearly white, with a hint of the cover's colour. */
+@Composable
+private fun accent() = lerp(MaterialTheme.colorScheme.primary, Color.White, 0.55f)
+
+@Composable
+private fun Tile(label: String, corner: Dp, fill: Color, modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) = Box(
+    modifier.fillMaxHeight().clip(RoundedCornerShape(corner)).background(fill).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label },
+    contentAlignment = Alignment.Center,
+) { content() }
+
+/** How long the wave takes to move on by one of its hills. */
+private const val WAVE_NANOS = 2.4e9f
+
+/** A thin line with a small upright handle that grows under the finger. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun Line(value: Float, label: String, state: String, modifier: Modifier = Modifier, enabled: Boolean = true, touch: MutableInteractionSource = remember { MutableInteractionSource() }, onDone: () -> Unit = {}, onChange: (Float) -> Unit) {
+private fun Line(value: Float, label: String, state: String, modifier: Modifier = Modifier, enabled: Boolean = true, /** Null for a straight line. */ wave: Boolean? = null, touch: MutableInteractionSource = remember { MutableInteractionSource() }, onDone: () -> Unit = {}, onChange: (Float) -> Unit) {
     val held by touch.collectIsDraggedAsState()
-    val thick by animateDpAsState(if (held) 14.dp else 7.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "thick")
+    val tall by animateDpAsState(if (held) 26.dp else 16.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "tall")
+    // Waves while music plays, and straightens out under the finger so you can aim.
+    val height by animateFloatAsState(if (wave == true && !held) 1f else 0f, tween(500), label = "wave")
+    val moving = wave == true && !held && !LocalPowerSave.current
+    var phase by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(moving) {
+        var before = 0L
+        // About 30 times a second is smooth enough for something this slow, and easier on the battery.
+        while (moving) { withInfiniteAnimationFrameNanos { t -> if (before != 0L) phase = (phase + (t - before) / WAVE_NANOS) % 1f; before = t }; delay(25) }
+    }
+    val path = remember { Path() }
     val slider = remember { SliderState() }
     slider.value = value
     Slider(
@@ -457,8 +445,28 @@ private fun Line(value: Float, label: String, state: String, modifier: Modifier 
         onValueChangeFinished = onDone, interactionSource = touch,
         thumb = { Spacer(Modifier.height(32.dp)) },
         track = { s ->
-            Box(Modifier.fillMaxWidth().height(thick.coerceAtLeast(1.dp)).clip(CircleShape).background(Color.White.copy(alpha = 0.25f))) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(s.value.coerceIn(0f, 1f)).background(if (held) Color.White else Color.White.copy(alpha = 0.8f)))
+            Canvas(Modifier.fillMaxWidth().height(32.dp)) {
+                val line = 4.dp.toPx(); val handle = 4.dp.toPx(); val gap = 5.dp.toPx(); val middle = size.height / 2
+                val x = handle / 2 + s.value.coerceIn(0f, 1f) * (size.width - handle)
+                fun bar(from: Float, to: Float, color: Color) { if (to - from > line) drawLine(color, Offset(from + line / 2, middle), Offset(to - line / 2, middle), line, StrokeCap.Round) }
+                val end = x - handle / 2 - gap - line / 2; val start = line / 2
+                if (height > 0.01f && end > start) {
+                    val length = 32.dp.toPx(); val rise = 3.5.dp.toPx() * height
+                    path.rewind()
+                    var at = start
+                    while (true) {
+                        // Calm at both ends, so it starts on the line and meets the handle.
+                        val calm = (minOf(at - start, end - at) / (length / 2)).coerceIn(0f, 1f)
+                        val y = middle + sin((at / length - phase) * 2 * PI.toFloat()) * rise * calm
+                        if (at == start) path.moveTo(at, y) else path.lineTo(at, y)
+                        if (at >= end) break
+                        at = (at + 2.dp.toPx()).coerceAtMost(end)
+                    }
+                    drawPath(path, Color.White.copy(alpha = 0.9f), style = Stroke(line, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                } else bar(0f, x - handle / 2 - gap, Color.White.copy(alpha = 0.9f))
+                bar(x + handle / 2 + gap, size.width, Color.White.copy(alpha = 0.28f))
+                val h = tall.toPx().coerceAtLeast(line)
+                drawRoundRect(Color.White, Offset(x - handle / 2, middle - h / 2), Size(handle, h), CornerRadius(handle / 2))
             }
         },
     )
@@ -473,7 +481,7 @@ private fun Position(now: NowPlaying, song: Song) {
     val held = dragged != null
     val shown = dragged?.let { (it * length).toLong() } ?: at.coerceAtMost(length.takeIf { it > 0 } ?: Long.MAX_VALUE)
     Line(
-        dragged ?: if (length > 0) (at.toFloat() / length).coerceIn(0f, 1f) else 0f, "Position", time(shown), enabled = length > 0,
+        dragged ?: if (length > 0) (at.toFloat() / length).coerceIn(0f, 1f) else 0f, "Position", time(shown), enabled = length > 0, wave = now.playing,
         onDone = { dragged?.let { player.seekTo((it * length).toLong()) }; dragged = null },
     ) { dragged = it }
     Row(Modifier.fillMaxWidth()) {
@@ -486,8 +494,8 @@ private fun Position(now: NowPlaying, song: Song) {
 @Composable
 private fun PillPart(icon: ImageVector, label: String, on: Boolean, first: Boolean, last: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val inner by animateDpAsState(if (on) 24.dp else 6.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "inner")
-    val fill by animateColorAsState(Color.White.copy(alpha = if (on) 0.9f else 0.14f), label = "fill")
-    val ink = if (on) Color(0xFF1B1B21) else Color.White
+    val fill by animateColorAsState(Color.White.copy(alpha = if (on) 0.9f else 0.08f), label = "fill")
+    val ink = if (on) Night else Color.White
     val side = inner.coerceIn(0.dp, 24.dp)
     val left = if (first) 24.dp else side
     val right = if (last) 24.dp else side
@@ -518,7 +526,7 @@ private fun Volume(modifier: Modifier) {
         ContextCompat.registerReceiver(context, receiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), ContextCompat.RECEIVER_NOT_EXPORTED)
         onDispose { context.unregisterReceiver(receiver) }
     }
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(modifier.fillMaxWidth().height(48.dp).background(Tint, RoundedCornerShape(24.dp)).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(Icons.AutoMirrored.Rounded.VolumeDown, null, Modifier.size(20.dp), tint = Soft)
         Line(shown, "Volume", "${(shown * 100).roundToInt()}%", Modifier.weight(1f)) {
             shown = it
@@ -534,21 +542,58 @@ private fun Queue(now: NowPlaying) {
     val container = LocalAppContainer.current
     val state by container.library.state.collectAsStateWithLifecycle()
     val added by container.addons.songs.collectAsStateWithLifecycle()
-    LazyColumn(Modifier.fillMaxSize(), rememberLazyListState(now.index.coerceAtLeast(0)), contentPadding = PaddingValues(vertical = 20.dp)) {
-        itemsIndexed(now.queue) { i, id ->
-            val song = state.songs[id] ?: added[id]
-            val current = i == now.index
-            Row(
-                Modifier.fillMaxWidth().background(if (current) Color.White.copy(alpha = 0.1f) else Color.Transparent).clickable { container.player.skipTo(i) }.padding(start = 28.dp, end = 16.dp).height(64.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Cover(state.album(song?.albumId), Modifier.size(46.dp), MaterialTheme.shapes.small, song)
-                Column(Modifier.weight(1f)) {
-                    Text(song?.title ?: "No longer available", style = MaterialTheme.typography.bodyLarge, fontWeight = if (current) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    song?.artist?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Soft, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    // The first song that joined by itself gets a title above it.
+    val joined = remember(now.queue, now.added) { now.queue.indexOfFirst { it in now.added } }
+    LazyColumn(Modifier.fillMaxSize(), rememberLazyListState(now.index.coerceAtLeast(0) + if (joined in 0 until now.index) 1 else 0), contentPadding = PaddingValues(vertical = 20.dp)) {
+        now.queue.forEachIndexed { i, id ->
+            if (i == joined) item { Text("Related songs", Modifier.padding(start = 28.dp, end = 28.dp, top = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium) }
+            item {
+                val song = state.songs[id] ?: added[id]
+                val current = i == now.index
+                Row(
+                    Modifier.fillMaxWidth().background(if (current) Color.White.copy(alpha = 0.1f) else Color.Transparent).clickable { container.player.skipTo(i) }.padding(start = 28.dp, end = 16.dp).height(64.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Cover(state.album(song?.albumId), Modifier.size(46.dp), MaterialTheme.shapes.small, song)
+                    Column(Modifier.weight(1f)) {
+                        Text(song?.title ?: "No longer available", style = MaterialTheme.typography.bodyLarge, fontWeight = if (current) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        song?.artist?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Soft, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
+                    if (!current) IconButton({ container.player.remove(i) }) { Icon(Icons.Rounded.Close, "Remove from queue", tint = Soft) }
                 }
-                if (!current) IconButton({ container.player.remove(i) }) { Icon(Icons.Rounded.Close, "Remove from queue", tint = Soft) }
             }
         }
+        item { EndlessRow(now) }
+    }
+}
+
+/** Turning it on also stops repeating, since a queue that starts over never needs more songs. */
+private fun setEndless(container: AppContainer, on: Boolean) {
+    container.scope.launch { container.settings.setEndless(on) }
+    if (on) container.player.repeatOff()
+}
+
+@Composable
+private fun EndlessRow(now: NowPlaying) {
+    val container = LocalAppContainer.current
+    val prefs by container.settings.prefs.collectAsStateWithLifecycle()
+    val state by container.endless.state.collectAsStateWithLifecycle()
+    val on = prefs?.endless == true
+    Row(
+        Modifier.fillMaxWidth().padding(top = 8.dp).toggleable(on, role = Role.Switch) { setEndless(container, it) }.padding(start = 28.dp, end = 28.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.AllInclusive, null, tint = Soft) }
+        Column(Modifier.weight(1f)) {
+            Text("Endless queue", style = MaterialTheme.typography.bodyLarge)
+            Text(when {
+                !on -> "The music stops after the last song"
+                now.repeat != Player.REPEAT_MODE_OFF -> "Waits while repeat is on"
+                state == Endless.State.LOOKING -> "Looking for related songs…"
+                state == Endless.State.NOTHING -> "No related songs found so far"
+                else -> "Related songs join before the last one ends"
+            }, style = MaterialTheme.typography.bodyMedium, color = Soft)
+        }
+        Switch(on, null)
     }
 }

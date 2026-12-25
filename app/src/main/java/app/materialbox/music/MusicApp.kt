@@ -39,6 +39,7 @@ import app.materialbox.music.data.Release
 import app.materialbox.music.data.TopSong
 import app.materialbox.music.data.nameKey
 import kotlinx.coroutines.coroutineScope
+import app.materialbox.music.data.Endless
 import app.materialbox.music.data.LyricsFinder
 import app.materialbox.music.data.Unison
 import app.materialbox.music.data.MusicLibrary
@@ -152,11 +153,17 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
     /** A link or torrent file that another app opened or shared, waiting to be added. */
     val incoming = MutableStateFlow<Addition?>(null)
     val player = PlayerConnection(app, scope, File(app.filesDir, "queue.json"))
+    val endless = Endless(player.now, settings.prefs.map { it?.endless == true }, { library.state.value }, { library.state.value.songs[it] ?: addons.songs.value[it] },
+        related = { if (settings.prefs.value?.findCovers == true) covers.mix(it) else emptyList() },
+        search = { if (settings.prefs.value?.endlessAddons == true && addons.installed.value.any { it.on }) ::findSong else null },
+        reachable = ::reachable,
+        add = { song, queue -> addons.remember(listOf(song)); player.extend(song.id, queue) })
     val updates = Updates(app, http, scope)
     /** Why the current song isn't playing, in words for the screen. */
     val playbackError = MutableStateFlow<String?>(null)
 
     init {
+        scope.launch { endless.run() }
         // Addons that save what you play into TorBox take a moment to do it.
         scope.launch {
             addons.opened.conflate().collect {
@@ -250,11 +257,13 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
     }
 
     /** Without a connection only the downloaded songs can play, so the rest are left out. */
-    fun playable(songs: List<Song>): List<Song> {
+    fun playable(songs: List<Song>): List<Song> = reachable(songs).ifEmpty { songs }
+
+    private fun reachable(songs: List<Song>): List<Song> {
         val network = app.getSystemService(ConnectivityManager::class.java)
         if (network.getNetworkCapabilities(network.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true) return songs
         val saved = offline.songs.value
-        return songs.filter { saved[it.id]?.done == true }.ifEmpty { songs }
+        return songs.filter { saved[it.id]?.done == true }
     }
 
     /** Covers are often huge scans; [COVER_PX] is as large as the player shows them. */

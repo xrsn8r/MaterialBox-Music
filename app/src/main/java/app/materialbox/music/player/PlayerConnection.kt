@@ -1,5 +1,6 @@
 package app.materialbox.music.player
 
+import androidx.media3.common.C
 import android.content.ComponentName
 import android.content.Context
 import androidx.annotation.VisibleForTesting
@@ -27,12 +28,22 @@ data class NowPlaying(
     val shuffle: Boolean = false,
     val repeat: Int = Player.REPEAT_MODE_OFF,
     val durationMs: Long = 0,
+    /** How many songs are still to come, counted up to [ENOUGH]. */
+    val left: Int = 0,
+    /** Music is meant to be playing, even if it's loading or just ran out. */
+    val wanted: Boolean = false,
+    /** Songs in the queue that the endless queue put there. */
+    val added: Set<String> = emptySet(),
+    /** Changes when other songs are played, not when some are added. */
+    val number: Int = 0,
 ) {
     val songId: String? get() = queue.getOrNull(index)
+
+    internal companion object { const val ENOUGH = 10 }
 }
 
 @Serializable
-private data class SavedQueue(val songs: List<String>, val index: Int, val positionMs: Long)
+private data class SavedQueue(val songs: List<String>, val index: Int, val positionMs: Long, val added: Set<String> = emptySet())
 
 /** What the screens use to control the player, and to know what it's doing. All calls are on the main thread. */
 class PlayerConnection(private val context: Context, private val scope: CoroutineScope, private val file: File) {
@@ -41,6 +52,10 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
     private var controller: MediaController? = null
     private val waiting = ArrayList<(MediaController) -> Unit>()
     private var connecting = false
+    private var added = emptySet<String>()
+    private var number = 0
+
+    private fun startOver(with: Set<String> = emptySet()) { added = with; number++ }
 
     val positionMs: Long get() = controller?.currentPosition?.coerceAtLeast(0) ?: pretended
     private var pretended = 0L
@@ -76,6 +91,7 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
 
     fun play(songs: List<String>, start: Int = 0, shuffle: Boolean = false) = with { c ->
         if (songs.isEmpty()) return@with
+        startOver()
         c.shuffleModeEnabled = shuffle
         c.setMediaItems(songs.map(::item), if (shuffle) songs.indices.random() else start, 0)
         c.prepare()
@@ -83,11 +99,27 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
     }
 
     fun playNext(songs: List<String>) = with { c ->
+        added = added - songs.toSet()
         // Shuffled, a song at the end of the list would count as added to the end of the queue.
         if (c.shuffleModeEnabled && c.mediaItemCount > 1 && c.currentMediaItemIndex == c.mediaItemCount - 1) c.moveMediaItem(c.currentMediaItemIndex, 0)
         c.addMediaItems(if (c.mediaItemCount == 0) 0 else c.currentMediaItemIndex + 1, songs.map(::item)); c.prepare()
     }
-    fun addToQueue(songs: List<String>) = with { c -> c.addMediaItems(songs.map(::item)); c.prepare() }
+    fun addToQueue(songs: List<String>) = with { c ->
+        // What you add yourself comes before what the endless queue came up with.
+        val at = if (c.shuffleModeEnabled) null else (c.currentMediaItemIndex + 1 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId in added }
+        added = added - songs.toSet()
+        c.addMediaItems(at ?: c.mediaItemCount, songs.map(::item)); c.prepare()
+    }
+
+    /** For the endless queue. Goes on playing if the music just ran out. */
+    fun extend(song: String, queue: Int) = with { c ->
+        if (queue != number) return@with
+        added = added + song
+        val end = c.mediaItemCount
+        val over = c.playbackState == Player.STATE_ENDED && c.playWhenReady
+        c.addMediaItem(item(song))
+        if (over) c.seekToDefaultPosition(end)
+    }
     fun remove(index: Int) = with { it.removeMediaItem(index) }
 
     fun toggle() = with { c ->
@@ -112,7 +144,8 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
             else -> Player.REPEAT_MODE_OFF
         }
     }
-    fun stop() = with { it.stop(); it.clearMediaItems() }
+    fun repeatOff() = with { it.repeatMode = Player.REPEAT_MODE_OFF }
+    fun stop() = with { startOver(); it.stop(); it.clearMediaItems() }
 
     private fun wake(c: MediaController) { if (c.playbackState == Player.STATE_IDLE) c.prepare() }
     private fun item(id: String) = MediaItem.Builder().setMediaId(id).build()
@@ -124,7 +157,15 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
         _now.value = NowPlaying(
             queue, p.currentMediaItemIndex, p.isPlaying, p.playWhenReady && p.playbackState == Player.STATE_BUFFERING,
             p.shuffleModeEnabled, p.repeatMode, p.duration.coerceAtLeast(0),
+            left(p), p.playWhenReady && p.playbackState != Player.STATE_IDLE, added, number,
         )
+    }
+
+    /** In the order they play, which isn't the order of the list when it's shuffled. */
+    private fun left(p: Player): Int {
+        val list = p.currentTimeline
+        if (list.isEmpty) return 0
+        return generateSequence(p.currentMediaItemIndex) { list.getNextWindowIndex(it, Player.REPEAT_MODE_OFF, p.shuffleModeEnabled).takeIf { i -> i != C.INDEX_UNSET } }.drop(1).take(NowPlaying.ENOUGH).count()
     }
 
     private fun queueChanged(p: Player, before: NowPlaying) = before.queue.indices.any { p.getMediaItemAt(it).mediaId != before.queue[it] }
@@ -134,7 +175,7 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
 
     private var lastSaved: SavedQueue? = null
     private fun save(p: Player) {
-        val now = SavedQueue(List(p.mediaItemCount) { p.getMediaItemAt(it).mediaId }, p.currentMediaItemIndex, p.currentPosition.coerceAtLeast(0))
+        val now = SavedQueue(List(p.mediaItemCount) { p.getMediaItemAt(it).mediaId }, p.currentMediaItemIndex, p.currentPosition.coerceAtLeast(0), added)
         if (now == lastSaved) return
         lastSaved = now
         scope.launch(Dispatchers.IO.limitedParallelism(1)) { runCatching { file.writeWhole(Json.encodeToString(SavedQueue.serializer(), now).toByteArray()) } }
@@ -146,6 +187,7 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
     private fun restore(c: MediaController) {
         val saved = runCatching { Json.decodeFromString(SavedQueue.serializer(), file.readText()) }.getOrNull() ?: return
         if (saved.songs.isEmpty()) return
+        startOver(saved.added)
         c.setMediaItems(saved.songs.map(::item), saved.index.coerceIn(saved.songs.indices), saved.positionMs)
     }
 }
