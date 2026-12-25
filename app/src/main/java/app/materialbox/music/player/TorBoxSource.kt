@@ -51,7 +51,7 @@ class TorBoxSource(private val upstream: DataSource, private val links: Links) :
         return try {
             attempt()
         } catch (e: HttpDataSource.InvalidResponseCodeException) {
-            if (e.responseCode !in REFUSED) throw e
+            if (e.responseCode !in REFUSED && e.responseCode < 500) throw e
             upstream.close()
             links.forget(ref)
             attempt()

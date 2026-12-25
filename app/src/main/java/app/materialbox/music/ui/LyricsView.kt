@@ -47,6 +47,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import app.materialbox.music.data.FoundLyrics
 import app.materialbox.music.data.LyricLine
 import app.materialbox.music.data.Lyrics
 import app.materialbox.music.data.Song
@@ -58,29 +59,32 @@ import kotlin.math.abs
 /** The words, following the song when their times are known. They're looked up only once this is opened. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun LyricsView(now: NowPlaying, song: Song) {
+internal fun LyricsView(now: NowPlaying, song: Song, onFind: () -> Unit) {
     val container = LocalAppContainer.current
     val length = now.durationMs.takeIf { it > 0 } ?: song.durationMs
     val library by container.library.state.collectAsStateWithLifecycle()
     val artist = song.artist ?: library.album(song.albumId)?.artist
     var tries by remember { mutableIntStateOf(0) }
-    val answer by produceState<Result<Lyrics?>?>(null, song.id, song.title, artist, length > 0, tries) {
+    val changes by container.lyrics.changes.collectAsStateWithLifecycle()
+    val answer by produceState<Result<FoundLyrics>?>(null, song.id, song.title, artist, length > 0, tries, changes) {
         value = null
         // The length tells recordings apart, and is there as soon as the song has loaded.
         if (length <= 0) delay(4_000)
-        value = if (artist == null) Result.success(null) else attempt { container.lyrics.find(artist, song.title, song.album, length) }
+        value = if (artist == null) Result.success(FoundLyrics(null)) else attempt { container.lyrics.find(artist, song.title, song.album, length) }
     }
     val got = answer
-    val words = got?.getOrNull()
+    val words = got?.getOrNull()?.lyrics
+    val find: @Composable () -> Unit = { TextButton(onFind) { Text("Search lyrics", color = Color.White) } }
     when {
         got == null -> Centred { LoadingIndicator(color = Color.White) }
         got.isFailure -> Centred { Say("Couldn't look up the lyrics", "Check your connection."); TextButton({ tries++ }) { Text("Try again", color = Color.White) } }
-        words == null -> Centred { Say("No lyrics for this song", if (artist == null) "The app doesn't know who it's by." else null) }
-        words.instrumental -> Centred { Say("Just the music", "This one has no words.") }
-        words.timed -> TimedLines(now, words)
+        words == null && got.getOrNull()?.unsure == true -> Centred { Say("Not sure about the lyrics", "Some were found, but they may be for another song."); find() }
+        words == null -> Centred { Say("No lyrics for this song", if (artist == null) "The app doesn't know who it's by." else null); find() }
+        words.instrumental -> Centred { Say("Just the music", "This one has no words."); find() }
+        words.timed -> TimedLines(now, words, onFind)
         else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 28.dp, vertical = 28.dp)) {
             itemsIndexed(words.lines) { _, l -> Text(l.text, Modifier.padding(vertical = 3.dp), style = MaterialTheme.typography.titleLarge.copy(lineHeight = 30.sp), color = Color.White.copy(alpha = 0.9f)) }
-            item { Source("Not timed to this recording. From LRCLIB") }
+            item { Source("Not timed. From LRCLIB", onFind) }
         }
     }
 }
@@ -97,10 +101,13 @@ private fun Say(title: String, more: String?) {
 }
 
 @Composable
-private fun Source(text: String, side: Dp = 0.dp) = Text(text, Modifier.padding(start = side, top = 24.dp), style = MaterialTheme.typography.bodySmall, color = Soft)
+private fun Source(text: String, onFind: () -> Unit, side: Dp = 0.dp) = Column(Modifier.padding(start = side, top = 24.dp)) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = Soft)
+    TextButton(onFind, contentPadding = PaddingValues(0.dp)) { Text("Not the right ones?", color = Color.White) }
+}
 
 @Composable
-private fun TimedLines(now: NowPlaying, words: Lyrics) = BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun TimedLines(now: NowPlaying, words: Lyrics, onFind: () -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val player = LocalAppContainer.current.player
     val lifecycle = LocalLifecycleOwner.current
     val still = LocalPowerSave.current
@@ -127,7 +134,7 @@ private fun TimedLines(now: NowPlaying, words: Lyrics) = BoxWithConstraints(Modi
             val far = abs(i - line)
             Line(l, i == line, if (still || browsing || line < 0) 0 else far) { browsing = false; player.seekTo(l.ms) }
         }
-        item { Source("Lyrics from LRCLIB", side = 12.dp) }
+        item { Source("Lyrics from LRCLIB", onFind, side = 12.dp) }
     }
 }
 

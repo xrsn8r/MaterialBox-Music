@@ -125,9 +125,13 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         // The newest go last, and the oldest are forgotten first.
         val new = mine.map { it.id }.toSet(); val kept = keep()
         _songs.update { before ->
-            val all = before - new + mine.associateBy { it.id }
+            val all = before - new + mine.map { it.copy(standIn = it.standIn ?: before[it.id]?.standIn) }.associateBy { it.id }
             all - all.keys.filter { it !in kept && it !in new }.take((all.size - MAX_SONGS).coerceAtLeast(0)).toSet()
         }
+        saveSongs()
+    }
+
+    private fun saveSongs() {
         scope.launch(oneAtATime) { runCatching { songsFile.writeWhole(json.encodeToString(ListSerializer(Song.serializer()), _songs.value.values.toList()).toByteArray()) } }
     }
 
@@ -160,6 +164,25 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
     }
 
     /** Blocks; for the player's own thread. [fresh] asks again after an address was refused. */
+    /** Other copies of the same recording, for when its own file can't be opened. Empty when that can't be told for sure. */
+    fun others(songId: String): List<String> {
+        val song = _songs.value[songId] ?: return emptyList()
+        val artist = song.artist ?: return emptyList()
+        if (song.durationMs <= 0) return emptyList()
+        val query = Matching.query(song.title, listOf(mainArtist(artist)))
+        val found = _installed.value.filter { it.on }.sortedByDescending { songId.startsWith("$PREFIX${it.key}:") }.flatMap { a ->
+            try { page(a, askNow(address(a, "search").addQueryParameter("q", query).build())).songs } catch (_: AddonException) { emptyList() }
+        }
+        return found.filter { it.id != songId && it.durationMs > 0 && Matching.judge(song.title, listOf(mainArtist(artist)), song.durationMs, listOf(it)).sure != null }.map { it.id }.distinct().take(MAX_OTHERS)
+    }
+
+    /** What plays when [songId] is asked for. Remembered, so a song is never pieced together from two files. */
+    fun standIn(songId: String): String? = _songs.value[songId]?.standIn
+    fun setStandIn(songId: String, other: String?) { _songs.value[songId]?.takeIf { it.standIn != other }?.let { s ->
+        _songs.update { it + (songId to s.copy(standIn = other)) }
+        saveSongs()
+    } }
+
     fun stream(songId: String, fresh: Boolean = false): AddonStream {
         if (!fresh) streams[songId]?.takeIf { it.until > now() }?.let { return it }
         val (key, id) = songId.removePrefix(PREFIX).split(':').takeIf { it.size == 2 } ?: throw AddonException(ODD)
@@ -245,6 +268,7 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         private val VIDEO = setOf("movie", "series", "channel", "tv")
 
         /** An addon's ids can hold any character; a song's id here can't. */
+        private const val MAX_OTHERS = 3
         private fun pack(id: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(id.toByteArray())
         private fun unpack(id: String) = String(Base64.getUrlDecoder().decode(id))
         private fun hash(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }

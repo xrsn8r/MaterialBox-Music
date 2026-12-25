@@ -49,6 +49,8 @@ data class Song(
     /** Only for songs from addons, whose covers and sometimes files have a plain web address. */
     val coverUrl: String? = null,
     val streamUrl: String? = null,
+    /** Another copy of the same song that plays in its place, because its own file is broken. */
+    val standIn: String? = null,
 ) {
     val fromAddon get() = id.startsWith(Addons.PREFIX)
 }

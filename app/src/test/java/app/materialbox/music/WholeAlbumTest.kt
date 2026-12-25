@@ -93,6 +93,29 @@ class WholeAlbumTest {
         scope.cancel(); box.close()
     }
 
+    /** There's no album called "Harbour": it's a song on "Night Bus". */
+    @Test fun aLoneSongGetsTheCoverOfItsAlbum() = runBlocking {
+        val box = FakeTorBox { path, q, _ -> when {
+            path.startsWith("/pic") -> 200 to "right".toByteArray()
+            path == "/search" && "Harbour" in q["q"]!! -> 200 to """{"data":[{"title":"Harbour","duration":177,"artist":{"name":"Ivy Lane"},"album":{"title":"Night Bus","md5_image":"m","cover_xl":"http://${host()}/pic"}}]}"""
+            path.startsWith("/search") -> 200 to """{"data":[]}"""
+            path.endsWith("/mylist") -> ok("""[{"id":1,"name":"Harbour - Ivy Lane","download_type":"torrent","created_at":"2026-01-01","cached":true,"files":[{"id":0,"name":"Harbour - Ivy Lane/Harbour - Ivy Lane.m4a","size":9}]}]""")
+            else -> ok("[]") } }
+        host = { box.url.removePrefix("http://") }
+        val search = CoverSearch(OkHttpClient(), box.url)
+        // Its tags name the song and take that for the album's name too, as stores do. Its length isn't in the file.
+        for (tags in listOf(Tags("Harbour", "Ivy Lane", "Harbour"), Tags())) {
+            val scope = CoroutineScope(Dispatchers.Default.limitedParallelism(1))
+            val library = MusicLibrary(Files.createTempDirectory("cover").toFile(), TorBox(OkHttpClient(), box.url) { "t" }, scope, { ReadTags(tags, null) }, { ByteArray(1) }, { it }, identify = search::albumsOf, lookup = search::find)
+            library.refresh()
+            withTimeout(10_000) { library.state.first { s -> s.songs.values.singleOrNull()?.let { it.title == "Harbour" && it.artist == "Ivy Lane" && (tags.album != null || it.durationMs == 177_000L) } == true } }
+            assertEquals("right", library.cover(library.state.value.albums.single())!!.readText())
+            scope.cancel()
+        }
+        box.close()
+    }
+    private var host: () -> String = { "" }
+
     @Test fun aWholeAlbumStillGetsItsOrder() {
         val full = album("addon:k:album:x", "Night Bus", "Rain", "Harbour", numbered = true)
         assertEquals(listOf("Rain" to 1, "Harbour" to 2), album("1", "Night Bus", "Harbour", "Rain").filledFrom(full)!!.songs.map { it.title to it.track })

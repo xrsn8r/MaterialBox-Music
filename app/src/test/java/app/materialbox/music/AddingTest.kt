@@ -136,7 +136,7 @@ class AddingTest {
         val dir = Files.createTempDirectory("lib").toFile()
         fun library() = MusicLibrary(dir, TorBox(http, box.url) { "t" }, scope, { ReadTags(app.materialbox.music.data.Tags(), if (it.title == "Tide") byteArrayOf(7) else null) }, { ByteArray(0) }, { it }) { artist, title, single ->
             asked += "$artist/$title/$single"
-            if (offline) throw java.io.IOException("offline") else if (title == "Night Bus") byteArrayOf(9) else null
+            if (offline) throw java.io.IOException("offline") else if (title == "Night Bus" && !single) byteArrayOf(9) else null
         }
         val lib = library(); lib.load(); lib.refresh()
         val album = lib.state.value.albums.first { it.title == "Night Bus" }

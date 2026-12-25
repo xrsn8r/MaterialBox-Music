@@ -8,6 +8,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
+import app.materialbox.music.data.AddonException
 import app.materialbox.music.data.Addons
 
 /** An addon song's lasting address, "addon://KEY/ID". */
@@ -30,14 +31,19 @@ class AddonSource(private val upstream: DataSource, private val others: DataSour
         if (spec.uri.scheme != "addon") { open = others; return others.open(spec) }
         uri = spec.uri; open = upstream
         val id = "${Addons.PREFIX}${spec.uri.authority}:${spec.uri.lastPathSegment}"
-        fun attempt(fresh: Boolean) = addons.stream(id, fresh).let { s -> upstream.open(spec.buildUpon().setUri(s.url).setHttpRequestHeaders(spec.httpRequestHeaders + s.headers).build()) }
-        return try {
-            attempt(false).also { addons.opened.tryEmit(Unit) }
-        } catch (e: HttpDataSource.InvalidResponseCodeException) {
-            if (e.responseCode !in setOf(401, 403, 404, 410)) throw e
-            upstream.close()
-            attempt(true)
-        }
+        fun attempt(from: String, fresh: Boolean) = addons.stream(from, fresh).let { s -> upstream.open(spec.buildUpon().setUri(s.url).setHttpRequestHeaders(spec.httpRequestHeaders + s.headers).build()) }
+            .also { addons.opened.tryEmit(Unit) }
+        val from = addons.standIn(id) ?: id
+        val broken = try { return attempt(from, false) } catch (e: HttpDataSource.InvalidResponseCodeException) { if (e.responseCode == 416) throw e else e }
+        upstream.close()
+        // The link may just be old. Failing that, the song may well be there a second time, on another album.
+        try { return attempt(from, true) } catch (_: HttpDataSource.InvalidResponseCodeException) { upstream.close() } catch (_: AddonException) { upstream.close() }
+        // Halfway through a song another copy won't do: it isn't the same file.
+        if (spec.position > 0) throw broken
+        for (other in listOf(id) + addons.others(id)) if (other != from) try {
+            return attempt(other, false).also { addons.setStandIn(id, other.takeIf { it != id }) }
+        } catch (_: HttpDataSource.HttpDataSourceException) { upstream.close() } catch (_: AddonException) { upstream.close() }
+        throw broken
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int) = open!!.read(buffer, offset, length)

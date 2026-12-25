@@ -5,7 +5,7 @@ private val GUESTS = Regex("""\s+(?:feat|ft|featuring)\b.*$""", RegexOption.IGNO
 /** An album or song by name: capitals, accents, guests and "(Deluxe Edition)" don't matter. */
 internal fun nameKey(title: String, artist: String?) = "${titleKey(title)}\n${CoverSearch.plain(mainArtist(artist.orEmpty())).removePrefix("the")}"
 /** "Ivy Lane" for "Ivy Lane, Moss". Only good for comparing: some bands have a comma in their name. */
-private fun mainArtist(artist: String) = artist.split(MORE_ARTISTS, 2).first().ifBlank { artist }
+internal fun mainArtist(artist: String) = artist.split(MORE_ARTISTS, 2).first().ifBlank { artist }
 private val MORE_ARTISTS = Regex("""[,;/]|\s+(?:feat|ft|featuring|with)\b\.?|\s+&\s+""", RegexOption.IGNORE_CASE)
 internal fun sameTitle(a: String, b: String) = titleKey(a) == titleKey(b)
 private fun titleKey(title: String) = CoverSearch.plain(CoverSearch.core(title).replace(GUESTS, "")).ifEmpty { title.trim().lowercase() }

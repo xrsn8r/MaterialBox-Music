@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -49,6 +50,7 @@ import app.materialbox.music.data.ThemeMode
 import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.ui.Actions
 import app.materialbox.music.ui.AppRoot
+import app.materialbox.music.ui.FindLyrics
 import app.materialbox.music.ui.LocalAppContainer
 import app.materialbox.music.ui.LocalSheetBackdrop
 import app.materialbox.music.ui.MusicTheme
@@ -96,7 +98,9 @@ class ScreensTest {
             path == "/other/manifest.json" -> 200 to """{"name":"Second Shelf","resources":["search","stream"]}"""
             path == "/shelf/catalog" || path == "/shelf/search" -> 200 to """{"tracks":[${tracks.take(6).mapIndexed { i, t -> """{"id":"$i","title":"$t","artist":"Wren Hollow","duration":${200 + i},"artworkURL":"${self()}/cdn/${i % 4 + 2}/50"}""" }.joinToString(",")}],"albums":[{"id":"1","title":"Lanterns","artist":"Wren Hollow","image":"${self()}/cdn/4/50"},{"id":"2","title":"Far Field","artist":"Wren Hollow","image":"${self()}/cdn/6/50"}]}"""
             path == "/shelf/album/1" -> 200 to """{"title":"Lanterns","artist":"Wren Hollow","year":2020,"tracks":[${tracks.mapIndexed { i, t -> """{"id":"$i","title":"$t","duration":${200 + i}}""" }.joinToString(",")}]}"""
-            path == "/get" -> if (q["track_name"] == "Last Stop") 404 to "{}" else 200 to """{"syncedLyrics":"${words.withIndex().joinToString("\\n") { (i, w) -> "[00:%02d.00] %s".format(8 + i * 5, w) }}"}"""
+            path == "/get" -> if (q["track_name"] == "Last Stop") 404 to "{}" else 200 to """{"trackName":"${q["track_name"]}","artistName":"${q["artist_name"]}","duration":${q["duration"] ?: 224},"syncedLyrics":"${words.withIndex().joinToString("\\n") { (i, w) -> "[00:%02d.00] %s".format(8 + i * 5, w) }}"}"""
+            path == "/search" && "limit" !in q && "Depot" in q["q"].orEmpty() -> 200 to "[" + listOf(Triple("Rain on the Depot", 224, "Nobody waits for the last one home"), Triple("Rain on the Depot (Live)", 301, "Good evening, thank you all")).joinToString(",") { (t, s, w) ->
+                """{"trackName":"$t","artistName":"The Meadowlarks","albumName":"Paper Boats","duration":$s,"syncedLyrics":"[00:02.00] $w\n[00:09.00] And the rain came down","plainLyrics":"$w\nAnd the rain came down"}""" } + "]"
             path == "/search" -> 200 to "[]"
             path == "/ai/key" -> 200 to """{"data":{}}"""
             path == "/ai/models" -> 200 to """{"data":[{"id":"~a/quick-latest","name":"Example: Quick Latest","pricing":{"prompt":"0.0000005","completion":"0.000002"}},{"id":"~b/deep-latest","name":"Sample: Deep Latest","pricing":{"prompt":"0.000003","completion":"0.000015"}},{"id":"c/small:free","name":"Demo: Small","pricing":{"prompt":"0","completion":"0"}}]}"""
@@ -318,6 +322,20 @@ class ScreensTest {
         assertTrue("It never came from Spotify", compose.onAllNodesWithText("Update from Spotify").fetchSemanticsNodes().isEmpty())
     }
 
+    @Test fun findingLyricsByHand() {
+        container.scope.launch { container.signIn("tok") }
+        until { container.library.state.value.albums.size == names.size }
+        val song = container.library.state.value.albums[1].songs[1]
+        var done = false
+        show(ThemeMode.DARK) { Column(Modifier.padding(top = 48.dp)) { FindLyrics(song, 224_000) { done = true } } }
+        until { compose.mainClock.advanceTimeBy(100); compose.waitForIdle(); compose.onAllNodesWithText("Good evening, thank you all / And the rain came down").fetchSemanticsNodes().isNotEmpty() }
+        settle(); shot("lyrics-search")
+        compose.onNodeWithText("Nobody waits for the last one home / And the rain came down").performClick()
+        until { done && container.lyrics.changes.value == 1 }
+        val found = kotlinx.coroutines.runBlocking { container.lyrics.find(song.artist ?: "The Meadowlarks", song.title, song.album, 224_000) }
+        assertEquals("Nobody waits for the last one home", found.lyrics!!.lines.first().text)
+    }
+
     @Test fun choosingAModel() {
         show { androidx.compose.foundation.layout.Column(Modifier.padding(top = 48.dp)) { val m = kotlinx.coroutines.runBlocking { container.ai.models() }; app.materialbox.music.ui.ModelList(m, m.first().id) {} } }
         shows("Example: Quick Latest"); compose.onNodeWithText("About 1¢ per playlist").assertExists(); settle(); shot("ai-models")
@@ -515,7 +533,7 @@ class ScreensTest {
         compose.onNodeWithContentDescription("Play").assertIsDisplayed()
 
         compose.onNodeWithContentDescription("More").performClick(); repeat(4) { compose.mainClock.advanceTimeBy(200) }
-        for (item in listOf("Shuffle", "Repeat", "Go to album", "Go to artist", "Download")) assertTrue(item, compose.onAllNodesWithText(item).fetchSemanticsNodes().isNotEmpty())
+        for (item in listOf("Shuffle", "Repeat", "Go to album", "Go to artist", "Search lyrics", "Download")) assertTrue(item, compose.onAllNodesWithText(item).fetchSemanticsNodes().isNotEmpty())
         look("$name-menu")
     }
 }

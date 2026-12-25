@@ -12,6 +12,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.DefaultMediaNotificationProvider
@@ -97,12 +98,25 @@ class PlaybackService : MediaSessionService() {
 
         override fun onPlayerError(error: PlaybackException) {
             val said = generateSequence<Throwable>(error) { it.cause }.firstOrNull { it is TorBoxException || it is AddonException }
-            container.playbackError.value = said?.message ?: when (error.errorCode) {
+            val answer = generateSequence<Throwable>(error) { it.cause }.firstNotNullOfOrNull { it as? HttpDataSource.InvalidResponseCodeException }
+            container.playbackError.value = said?.message ?: answer?.let(::refused) ?: when (error.errorCode) {
                 in 2000..2999 -> "Couldn't load this song. Check your connection."
                 in 3000..4999 -> "This phone can't play this file."
                 else -> "This song stopped unexpectedly."
             }
         }
+    }
+}
+
+/** The connection is fine, but whoever has the file won't hand it over. */
+@OptIn(UnstableApi::class)
+internal fun refused(e: HttpDataSource.InvalidResponseCodeException): String {
+    val torbox = e.dataSpec.uri.host.orEmpty().endsWith("torbox.app")
+    val who = if (torbox) "TorBox" else "The server with this song"; val song = if (torbox) "this song" else "it"
+    return when (e.responseCode) {
+        429 -> "$who is getting too many requests. Try again in a minute."
+        in 500..599 -> "$who can't open $song right now (error ${e.responseCode}). Try again later."
+        else -> "$who didn't hand $song over (error ${e.responseCode})."
     }
 }
 

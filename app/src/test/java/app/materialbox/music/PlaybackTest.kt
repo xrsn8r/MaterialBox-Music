@@ -39,6 +39,8 @@ class PlaybackTest {
     private val flac = javaClass.getResource("/tagged.flac")!!.readBytes()
     private var linksGiven = 0
     @Volatile private var shelfAsked = 0
+    @Volatile private var brokenAsked = 0
+    @Volatile private var wrongCopies = 0
     @Volatile private var shelfHeader: String? = null
     /** Links that TorBox "closed": the file host answers 403 to them. */
     @Volatile private var closedUpTo = 0
@@ -54,6 +56,10 @@ class PlaybackTest {
                 path.endsWith("/mylist") -> ok("""[{"id":1,"name":"Ivy Lane - Night Bus","download_type":"torrent","created_at":"2026","cached":true,"files":[
                     {"id":0,"name":"Ivy Lane - Night Bus/01 - a.flac","size":${flac.size}},{"id":1,"name":"Ivy Lane - Night Bus/02 - b.flac","size":${flac.size}}]}]""")
                 path == "/shelf/manifest.json" -> 200 to """{"name":"Open Shelf","resources":["search","stream"]}"""
+                path == "/shelf/search" && q["q"] == "Guest Lanterns" -> 200 to """{"tracks":[{"id":"bad","title":"Lanterns","artist":"Guest","duration":4,"album":"Lanterns"},{"id":"live","title":"Lanterns (Live)","artist":"Guest","duration":4},{"id":"long","title":"Lanterns","artist":"Guest","duration":90},{"id":"1","title":"Lanterns","artist":"Guest","duration":4,"album":"Whole Year"}]}"""
+                path == "/shelf/stream/bad" -> 200 to """{"url":"${box.url}/broken"}"""
+                path.startsWith("/shelf/stream/l") -> { wrongCopies++; 200 to """{"url":"${box.url}/broken"}""" }
+                path == "/broken" -> { brokenAsked++; 500 to """{"success":false,"error":"DATABASE_ERROR"}""" }
                 path == "/shelf/search" -> 200 to """{"tracks":[{"id":"1","title":"Borrowed","artist":"Guest"}]}"""
                 path == "/shelf/stream/1" -> 200 to """{"url":"${box.url}/cdn/${++linksGiven}/0","headers":{"X-Shelf":"yes"}}""".also { shelfAsked++ }
                 path.endsWith("/requestdl") -> if (limit) no(429, "DAILY_BANDWIDTH_LIMIT_EXCEEDED") else ok("\"${box.url}/cdn/${++linksGiven}/${q["file_id"]}\"")
@@ -144,6 +150,27 @@ class PlaybackTest {
         container.offline.remove(songs.take(1))
         until("removed") { container.offline.bytes == 0L }
         assertTrue(container.offline.songs.value.isEmpty())
+    }
+
+    @Test fun aBrokenSongPlaysFromAnotherCopy() {
+        var found: List<app.materialbox.music.data.Song>? = null
+        container.scope.launch { found = container.addons.search(container.addons.install("${box.url}/shelf/manifest.json"), "Guest Lanterns").songs }
+        until("search") { found != null }
+        container.addons.remember(found!!)
+        val bad = found!!.first()
+        container.player.play(listOf(bad.id))
+        until("playing") { container.player.now.value.playing }
+        assertEquals(2, brokenAsked); assertEquals("Only the same recording", 0, wrongCopies)
+        assertEquals(found!!.last().id, container.addons.standIn(bad.id))
+        assertEquals("Still the song that was picked", bad.id, container.player.now.value.songId)
+        container.addons.remember(found!!)
+        assertEquals("Finding it again doesn't undo that", found!!.last().id, container.addons.standIn(bad.id))
+
+        // With no other copy, it says who's to blame.
+        val alone = found!!.first { it.durationMs > 80_000 }
+        container.player.play(listOf(alone.id))
+        until("error") { container.playbackError.value != null }
+        assertEquals("The server with this song can't open it right now (error 500). Try again later.", container.playbackError.value)
     }
 
     @Test fun songsFromAddonsStreamWithoutTorBox() {

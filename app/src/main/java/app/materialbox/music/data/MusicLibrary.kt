@@ -184,7 +184,7 @@ class MusicLibrary(
         lock.withLock {
             val before = tags[songId]
             // Playing a song without names reads nothing new, so what was looked up stays.
-            val now = if (before?.guessed == true && read.tags.album == null) before.copy(durationMs = read.tags.durationMs) else read.tags
+            val now = if (before?.guessed == true && read.tags.album == null) before.copy(durationMs = read.tags.durationMs.takeIf { it > 0 } ?: before.durationMs) else read.tags
             if (before != now) {
                 tags = tags + (songId to now)
                 publish()
@@ -242,7 +242,7 @@ class MusicLibrary(
             fun key(t: Tags) = nameKey(t.album.orEmpty(), t.artist)
             val votes = found.values.flatMap { albums -> albums.map(::key).distinct() }.groupingBy { it }.eachCount()
             tags = tags + found.mapValues { (id, albums) ->
-                (albums.firstOrNull { key(it) in here } ?: albums.maxBy { votes.getValue(key(it)) }).copy(durationMs = tags[id]?.durationMs ?: 0)
+                (albums.firstOrNull { key(it) in here } ?: albums.maxBy { votes.getValue(key(it)) }).let { it.copy(durationMs = tags[id]?.durationMs?.takeIf { ms -> ms > 0 } ?: it.durationMs) }
             }
             publish()
             saveTagsSoon()
@@ -270,13 +270,16 @@ class MusicLibrary(
 
     fun coverFile(key: String) = File(coverDir, MessageDigest.getInstance("SHA-1").digest(key.toByteArray()).joinToString("") { "%02x".format(it) } + ".jpg")
     /** Left when a cover is nowhere to be found, so it isn't looked for on every start. */
-    private fun missingFile(key: String) = File(coverDir, coverFile(key).name.replace(".jpg", ".none"))
+    private fun missingFile(key: String) = File(coverDir, coverFile(key).name.replace(".jpg", ".missing"))
 
     /** The album's cover as a file on the phone. The first time it comes from TorBox, a song, or the cover search. */
     suspend fun cover(album: Album): File? = cover(album.id, album.coverFile, listOf(album.songs.first(), album.songs.last()).distinct()) {
         // Reading the songs may have corrected the names.
         val a = _state.value.album(album.id) ?: album
-        a.artist?.let { lookup(it, a.title, false) }
+        a.artist?.let { by ->
+            // A song that was added by itself often goes by its own name, and there's no album called that.
+            lookup(by, a.title, false) ?: a.songs.singleOrNull()?.let { s -> lookup(s.artist ?: by, s.title, true) }
+        }
     }
 
     /** A single's own cover; for any other song, its album's. */
@@ -311,7 +314,7 @@ class MusicLibrary(
 
     suspend fun forgetMissingCovers() {
         noCover.clear()
-        withContext(Dispatchers.IO) { coverDir.listFiles { f -> f.name.endsWith(".none") }?.forEach { it.delete() } }
+        withContext(Dispatchers.IO) { coverDir.listFiles { f -> f.name.endsWith(".missing") || f.name.endsWith(".none") }?.forEach { it.delete() } }
         _covers.update { it + 1 }
     }
 
