@@ -1,8 +1,8 @@
 package app.materialbox.music.ui
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +23,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -40,11 +42,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -117,19 +116,19 @@ private fun TimedLines(now: NowPlaying, words: Lyrics, onFind: () -> Unit) = Box
     val lifecycle = LocalLifecycleOwner.current
     val still = LocalPowerSave.current
     var line by remember(words) { mutableIntStateOf(words.at(player.positionMs + AHEAD_MS)) }
-    var sung by remember(words) { mutableIntStateOf(words.lines.getOrNull(line)?.sung(player.positionMs + AHEAD_MS) ?: 0) }
-    LaunchedEffect(words, now.playing, now.songId, still) {
+    val at = remember(words) { mutableFloatStateOf(player.positionMs.toFloat()) }
+    LaunchedEffect(words, now.playing, now.songId) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                val at = player.positionMs + AHEAD_MS
-                val i = words.at(at); val here = words.lines.getOrNull(i)
-                sung = if (still) here?.words?.size ?: 0 else here?.sung(at) ?: 0
-                line = i
-                // Sleeps until the next line or word. The limit is for when someone jumps to another part of the song.
-                val next = minOf(words.lines.getOrNull(i + 1)?.ms ?: Long.MAX_VALUE, here?.words?.getOrNull(sung)?.ms ?: Long.MAX_VALUE)
-                delay((next - at).coerceIn(40, if (now.playing) 300 else 500))
+                val ms = player.positionMs; if (!now.playing) at.floatValue = ms.toFloat()
+                line = words.at(ms + AHEAD_MS)
+                // Sleeps until the next line. The limit is for when someone jumps to another part of the song.
+                delay(((words.lines.getOrNull(line + 1)?.ms ?: Long.MAX_VALUE) - ms - AHEAD_MS).coerceIn(40, if (now.playing) 300 else 500))
             }
         }
+    }
+    if (words.byWord && !still) LaunchedEffect(words, now.playing, now.songId) {
+        if (now.playing) lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { follow(words, at) { player.positionMs } }
     }
     val list = rememberLazyListState(line.coerceAtLeast(0))
     // Scrolling by hand is left alone for a few seconds.
@@ -140,7 +139,7 @@ private fun TimedLines(now: NowPlaying, words: Lyrics, onFind: () -> Unit) = Box
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = maxHeight * 0.16f, bottom = maxHeight * 0.6f)) {
         itemsIndexed(words.lines) { i, l ->
             val far = abs(i - line)
-            Line(l, i == line, if (i == line) sung else 0, if (still || browsing || line < 0) 0 else far) { browsing = false; player.seekTo(l.ms) }
+            Line(l, words.lines.getOrNull(i + 1)?.ms ?: Long.MAX_VALUE, i == line, if (still || browsing || line < 0) 0 else far, if (still) null else ({ at.floatValue + LEAD_MS })) { browsing = false; player.seekTo(l.ms) }
         }
         item { Source("Lyrics from ${words.source ?: "LRCLIB"}", onFind, side = 12.dp) }
     }
@@ -148,29 +147,38 @@ private fun TimedLines(now: NowPlaying, words: Lyrics, onFind: () -> Unit) = Box
 
 /** Light takes a moment to reach the eye, and lines feel late when they change exactly on time. */
 private const val AHEAD_MS = 200L
-/** How bright the rest of the line is while it's sung word by word. */
-private const val WAITING = 0.42f
+/** The light over the words has a soft edge, so it needs less of that. */
+private const val LEAD_MS = 60L
+
+/** Moves [at] with the song, for every frame while words are sung. The [player]'s own steps are uneven, which would show in something that glides. */
+internal suspend fun follow(words: Lyrics, at: MutableFloatState, player: () -> Long) {
+    var before = 0L
+    while (true) {
+        val real = player()
+        if (!words.sungAround(real)) { before = 0; at.floatValue = real.toFloat(); delay(50); continue }
+        withInfiniteAnimationFrameNanos { t ->
+            // 60 times a second is enough, also for a faster screen.
+            if (t - before < 11_000_000) return@withInfiniteAnimationFrameNanos
+            val guess = at.floatValue + (t - before) / 1e6f; val away = real - guess
+            at.floatValue = if (before == 0L || abs(away) > 150) real.toFloat() else guess + away * 0.08f
+            before = t
+        }
+    }
+}
 
 @Composable
-private fun Line(line: LyricLine, current: Boolean, sung: Int, far: Int, onClick: () -> Unit) {
-    val light by animateFloatAsState(if (current) 1f else 0.38f, tween(350), label = "light")
+private fun Line(line: LyricLine, until: Long, current: Boolean, far: Int, /** The time in the song, or null when words don't light up one by one. */ at: (() -> Float)?, onClick: () -> Unit) {
+    val light by animateFloatAsState(if (current) 1f else RESTING, tween(350), label = "light")
     val size by animateFloatAsState(if (current) 1f else 0.95f, tween(350), label = "size")
-    // Word by word, the one being sung lights up quickly and the rest of the line waits.
-    val glow = remember(line) { Animatable(1f) }
-    LaunchedEffect(line, current, sung) { if (current && line.words.isNotEmpty() && sung > 0) { glow.snapTo(0f); glow.animateTo(1f, tween(180)) } }
-    val waiting = current && line.words.isNotEmpty() && sung < line.words.size
+    val text = remember(line) { SungText() }
     Text(
-        if (!current || line.words.isEmpty() || !waiting && glow.value == 1f) AnnotatedString(line.text.ifEmpty { "•  •  •" }) else buildAnnotatedString {
-            line.words.forEachIndexed { i, w ->
-                val bright = when { i < sung - 1 -> 1f; i == sung - 1 -> WAITING + (1 - WAITING) * glow.value; else -> WAITING }
-                withStyle(SpanStyle(Color.White.copy(alpha = bright))) { append(w.text) }
-            }
-        },
+        line.text.ifEmpty { "•  •  •" },
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Play from here", onClick = onClick)
             .semantics { selected = current; if (line.text.isEmpty()) contentDescription = "No words here" }
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .then(if (far > 0) Modifier.blur((minOf(far, 4) * 0.7f).dp, BlurredEdgeTreatment.Unbounded) else Modifier)
-            .graphicsLayer { alpha = light; scaleX = size; scaleY = size; transformOrigin = TransformOrigin(0f, 0.5f) },
-        style = MaterialTheme.typography.headlineMedium.copy(lineHeight = 36.sp), color = Color.White,
+            .graphicsLayer { alpha = light; scaleX = size; scaleY = size; transformOrigin = TransformOrigin(0f, 0.5f) }
+            .then(if (at != null && line.words.isNotEmpty()) Modifier.sung(line, until, text, accent(), { light }, at) else Modifier),
+        style = MaterialTheme.typography.headlineMedium.copy(lineHeight = 36.sp, textDirection = TextDirection.Content), color = Color.White, onTextLayout = { text.layout = it },
     )
 }

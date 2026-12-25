@@ -150,7 +150,7 @@ object Ttml {
                 "span" -> {
                     if (behind > 0 || a.getValue("ttm:role") == "x-bg") behind++
                     spans += ms(a.getValue("begin"))
-                    if (behind == 0) spans.last()?.let { words += LyricWord(it, "") }
+                    if (behind == 0) spans.last()?.let { words += LyricWord(it, "", ms(a.getValue("end"))) }
                 }
                 "br" -> add(" ")
             }

@@ -15,15 +15,25 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-/** A word, or a part of one, and when it's sung. The space after it belongs to it. */
+/** A word, or a part of one, and when it's sung. The space after it belongs to it. Not everyone says when it [end]s. */
 @Serializable
-data class LyricWord(val ms: Long, val text: String)
+data class LyricWord(val ms: Long, val text: String, val end: Long? = null)
 
 /** A line of a song. An empty [text] is a stretch without words. [words] together are the line, when their times are known. */
 @Serializable
 data class LyricLine(val ms: Long, val text: String, val words: List<LyricWord> = emptyList()) {
-    /** How many of the [words] have been sung at [at]. */
-    fun sung(at: Long) = words.count { it.ms <= at }
+    /** From when to when each of the [words] is sung, one after the other. [until] is when the next line begins. */
+    fun sungAt(until: Long): List<LongRange> {
+        var before = 0L
+        return words.mapIndexed { i, w ->
+            val start = maxOf(w.ms, before); val next = maxOf(start, words.getOrNull(i + 1)?.ms ?: until)
+            // Without an end it's sung until the next one, or for as long as a word like that takes.
+            val end = w.end ?: if (i < words.lastIndex) start + LONGEST_MS else start + (w.text.length * LETTER_MS).coerceIn(300, LONGEST_MS)
+            before = end.coerceIn(start, next); start..before
+        }
+    }
+
+    private companion object { const val LONGEST_MS = 1_200L; const val LETTER_MS = 90L }
 }
 
 @Serializable
@@ -32,6 +42,12 @@ data class Lyrics(val lines: List<LyricLine>, /** Whether the lines know when th
 
     /** The line being sung at [ms], or -1 before the first. */
     fun at(ms: Long) = lines.indexOfLast { it.ms <= ms }
+
+    /** Whether a word is sung about now. */
+    fun sungAround(ms: Long): Boolean {
+        val i = at(ms + 300); val words = lines.getOrNull(i)?.takeIf { it.words.isNotEmpty() }?.sungAt(lines.getOrNull(i + 1)?.ms ?: Long.MAX_VALUE) ?: return false
+        return ms < words.last().last + 700
+    }
 
     companion object {
         private val TIME = Regex("""\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
@@ -74,10 +90,15 @@ data class Lyrics(val lines: List<LyricLine>, /** Whether the lines know when th
             val times = WORD_TIME.findAll(line).toList()
             if (times.size < 2 || line.substring(0, times.first().range.first).isNotBlank()) return emptyList()
             return times.mapIndexedNotNull { i, m ->
-                val text = line.substring(m.range.last + 1, times.getOrNull(i + 1)?.range?.first ?: line.length).trimStart()
-                val (min, sec, part) = m.destructured
-                if (text.isEmpty()) null else LyricWord((min.toLong() * 60_000 + sec.toLong() * 1000 + (if (part.isEmpty()) 0 else part.padEnd(3, '0').toLong()) - offset).coerceAtLeast(0), text)
+                fun text(i: Int) = line.substring(times[i].range.last + 1, times.getOrNull(i + 1)?.range?.first ?: line.length).trimStart()
+                // A time without a word after it is where the one before ends.
+                val end = if (i < times.lastIndex && text(i + 1).isEmpty()) ms(times[i + 1], offset) else null
+                text(i).ifEmpty { null }?.let { LyricWord(ms(m, offset), it, end) }
             }.tidy()
+        }
+        private fun ms(time: MatchResult, offset: Long): Long {
+            val (min, sec, part) = time.destructured
+            return (min.toLong() * 60_000 + sec.toLong() * 1000 + (if (part.isEmpty()) 0 else part.padEnd(3, '0').toLong()) - offset).coerceAtLeast(0)
         }
 
         /** Single spaces, and none at the end of the line. */
@@ -128,10 +149,12 @@ class LyricsFinder(
     suspend fun find(artist: String, title: String, album: String, durationMs: Long): FoundLyrics = withContext(Dispatchers.IO) {
         val file = file(artist, title, album); val on = on()
         val kept = if (file.exists()) runCatching { Json.decodeFromString(Kept.serializer(), file.readText()) }.getOrNull() else null
-        if (kept != null && (kept.chosen || kept.rules == RULES && (kept.lyrics != null || now() - kept.at < TRY_AGAIN_MS && kept.asked.containsAll(on.map { it.name })))) return@withContext FoundLyrics(kept.lyrics, kept.unsure)
+        val upToDate = kept != null && (kept.rules == RULES || kept.rules == RULES - 1 && kept.lyrics?.byWord != true)
+        if (kept != null && (kept.chosen || upToDate && (kept.lyrics != null || now() - kept.at < TRY_AGAIN_MS && kept.asked.containsAll(on.map { it.name })))) return@withContext FoundLyrics(kept.lyrics, kept.unsure)
         if (on.isEmpty()) return@withContext FoundLyrics(null)
         val song = LyricsQuery(main(artist), title, album, durationMs / 1000.0)
-        val answers = everyone(on) { it.find(song) }
+        // What's kept is still right, only without the ends of the words.
+        val answers = try { everyone(on) { it.find(song) } } catch (e: IOException) { return@withContext kept?.takeIf { it.rules == RULES - 1 }?.lyrics?.let { FoundLyrics(it) } ?: throw e }
         val found = judge(answers.flatMap { it.getOrDefault(emptyList()) }.filter { it.isOf(song) }, song.seconds)
         // Without the length less can be ruled out, so it's looked at again once that's known. The same goes when one of them didn't answer.
         if (found.lyrics != null || answers.all { it.isSuccess } && (durationMs > 0 || !found.unsure)) keep(file, Kept(found.lyrics, now(), found.unsure, rules = RULES, asked = on.map { it.name }.toSet()))
@@ -190,8 +213,8 @@ class LyricsFinder(
         const val PATIENCE_MS = 12_000L
         const val LOOSE_SECONDS = 10.0
         const val SAME_WORDS = 0.7
-        /** Goes up when the rules change, so older finds are looked at again. */
-        const val RULES = 2
+        /** Goes up when the rules change, so older finds are looked at again. Since 3, words know when they end. */
+        const val RULES = 3
         val SILENT = Lyrics(emptyList(), timed = false, instrumental = true)
         val GUESTS = Regex("""\s+(?:feat\.?|ft\.?|featuring)\s.*$|\s*;.*$""", RegexOption.IGNORE_CASE)
         fun hash(s: String) = MessageDigest.getInstance("SHA-256").digest(s.lowercase().toByteArray()).joinToString("") { "%02x".format(it) }.take(32)

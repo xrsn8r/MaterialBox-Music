@@ -103,17 +103,37 @@ class LyricsTest {
 
     @Test fun readsWordTimes() {
         val l = Lyrics.timed("[00:01.00] <00:01.00> By <00:01.40> word  <00:02.00>")!!.lines.single()
-        assertEquals("By word", l.text); assertEquals(listOf(LyricWord(1_000, "By "), LyricWord(1_400, "word")), l.words)
-        assertEquals(listOf(0, 1, 2), listOf(999L, 1_399L, 1_400L).map(l::sung))
+        assertEquals("By word", l.text); assertEquals("A time after the last word is its end", listOf(LyricWord(1_000, "By "), LyricWord(1_400, "word", 2_000)), l.words)
+        assertEquals(listOf(1_000L..1_400L, 1_400L..2_000L), l.sungAt(9_000))
 
         val t = Ttml.read("""<?xml version="1.0"?><tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><head><metadata><ttm:title>Not a line</ttm:title></metadata></head>
             <body dur="0:30"><div begin="5"><p begin="5.5" end="7.000"><span begin="5.5" end="6">Har</span><span begin="6">bour</span> <span begin="0:06.5">lights &amp;</span> <span begin="6.8">all</span><span ttm:role="x-bg"><span begin="6.9">(ooh)</span></span></p>
             <p begin="00:00:20.250" end="22s">Just a<br/>line</p><p begin="25" end="26"><span ttm:role="x-bg"><span begin="25">(ooh)</span></span></p></div></body></tt>""")!!
         assertEquals("The wait at the start and the pause between are shown, voices in the background aren't", listOf(0L to "", 5_500L to "Harbour lights & all", 7_000L to "", 20_250L to "Just a line"), t.lines.map { it.ms to it.text })
-        assertEquals(listOf(LyricWord(5_500, "Har"), LyricWord(6_000, "bour "), LyricWord(6_500, "lights & "), LyricWord(6_800, "all")), t.lines[1].words)
+        assertEquals(listOf(LyricWord(5_500, "Har", 6_000), LyricWord(6_000, "bour "), LyricWord(6_500, "lights & "), LyricWord(6_800, "all")), t.lines[1].words)
         assertTrue(t.byWord); assertTrue(t.lines[3].words.isEmpty())
         assertNull(Ttml.read("<!DOCTYPE a [<!ENTITY x SYSTEM \"file:///etc/hosts\">]><tt><body><p begin=\"1\">&x;</p></body></tt>")); assertNull(Ttml.read("not xml"))
         assertEquals(listOf(62_345L, 62_300L, 3_723_000L, null), listOf("1:02.345", "62.3s", "01:02:03", "soon").map(Ttml::ms))
+    }
+
+    @Test fun wordsWithoutAnEnd() {
+        fun line(vararg w: LyricWord) = LyricLine(w[0].ms, w.joinToString("") { it.text }, w.toList())
+        assertEquals("Until the next, but not through a long pause", listOf(0L..500L, 500L..1_700L, 5_000L..5_450L), line(LyricWord(0, "a "), LyricWord(500, "b "), LyricWord(5_000, "light")).sungAt(9_000))
+        assertEquals("Never into the next line", listOf(0L..200L), line(LyricWord(0, "forever")).sungAt(200))
+        assertEquals("One after the other, even when they overlap", listOf(0L..300L, 300L..300L, 300L..900L), line(LyricWord(0, "a ", 800), LyricWord(300, "b ", 700), LyricWord(250, "c", 900)).sungAt(1_000))
+    }
+
+    /** Earlier versions kept lyrics without the ends of the words. */
+    @Test fun keptWordsAreLookedUpOnceMore() = runBlocking {
+        var up = true; var asked = 0
+        val f = finder(both = true) { p, _ -> asked++; when { !up -> 500 to "no"; p.startsWith("/unison/") -> 200 to """{"success":true,"data":[${unison("Rain", 240, "Nobody told the harbour lights").replace("begin='1.0'", "begin='1.0' end='1.1'")}]}"""; else -> 404 to "{}" } }
+        suspend fun ends() = f.find("Ivy Lane", "Rain", "A", 240_000).lyrics!!.lines.first { it.words.isNotEmpty() }.words.first().end
+        assertEquals(1_100L, ends())
+        val file = dir.listFiles()!!.single(); val old = file.readText().replace("\"rules\":3", "\"rules\":2").replace(",\"end\":1100", ""); assertTrue(old != file.readText()); file.writeText(old)
+        up = false; assertNull("Without a connection they're still shown", ends())
+        up = true; assertEquals(1_100L, ends()); val n = asked; ends(); assertEquals("Only once", n, asked)
+        // Those that only have times for lines have nothing to gain.
+        file.writeText("""{"lyrics":{"lines":[{"ms":1000,"text":"Rain"}],"timed":true},"at":1,"rules":2}"""); f.find("Ivy Lane", "Rain", "A", 240_000); assertEquals(n, asked)
     }
 
     private fun unison(title: String, seconds: Int, words: String, last: Int = 3, score: Int = 1) =
