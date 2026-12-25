@@ -1,0 +1,39 @@
+package app.materialbox.music
+
+import androidx.media3.common.C
+import androidx.media3.exoplayer.source.ShuffleOrder
+import app.materialbox.music.player.QueueOrder
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class QueueOrderTest {
+    /** Every song in the order it plays, checked backwards too. */
+    private fun ShuffleOrder.all(): List<Int> {
+        val there = generateSequence(firstIndex.takeIf { it >= 0 }) { getNextIndex(it).takeIf { n -> n != C.INDEX_UNSET } }.toList()
+        assertEquals(there.reversed(), generateSequence(lastIndex.takeIf { it >= 0 }) { getPreviousIndex(it).takeIf { n -> n != C.INDEX_UNSET } }.toList())
+        assertEquals(length, there.size); assertEquals((0 until length).toList(), there.sorted())
+        return there
+    }
+    private val order = QueueOrder(listOf(2, 0, 3, 1))
+
+    @Test fun aSongPutNextPlaysNext() {
+        assertEquals("After song 0, which is second", listOf(3, 0, 1, 4, 2), order.cloneAndInsert(1, 1).all())
+        assertEquals(listOf(4, 0, 1, 2, 5, 3), order.cloneAndInsert(1, 2).all())
+        assertEquals("Added to the end plays last", listOf(2, 0, 3, 1, 4), order.cloneAndInsert(4, 1).all())
+        assertEquals(listOf(0, 1), QueueOrder(listOf(0)).cloneAndInsert(1, 1).all())
+    }
+    @Test fun afterTheLastSongOfTheList() {
+        // What "play next" does while song 3 plays: it goes to the front of the list, and the new one behind it.
+        val moved = order.cloneAndMove(3, 4, 0)
+        assertEquals("Nothing plays in another order", listOf(3, 1, 0, 2), moved.all())
+        assertEquals(listOf(4, 2, 0, 1, 3), moved.cloneAndInsert(1, 1).all())
+    }
+    @Test fun removingMovingAndStarting() {
+        assertEquals(listOf(1, 2, 0), order.cloneAndRemove(0, 1).all())
+        assertEquals(listOf(0, 1), order.cloneAndRemove(1, 3).all())
+        assertEquals(listOf(1, 2, 3, 0), order.cloneAndMove(0, 1, 2).all())
+        repeat(20) { assertEquals("The chosen song first, so all others still follow", 7, order.cloneAndSet(12, 7).all().first()) }
+        assertEquals(12, order.cloneAndSet(12, C.INDEX_UNSET).all().size)
+        assertEquals(emptyList<Int>(), order.cloneAndClear().all()); assertEquals(5, order.cloneAndClear().cloneAndInsert(0, 5).all().size)
+    }
+}

@@ -79,6 +79,7 @@ fun SettingsScreen(padding: PaddingValues) {
             })
         }
         Card("Addons") { AddonSettings() }
+        Card("AI playlists") { AiSetup() }
         Card("Look") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ThemeMode.entries.forEach { m ->

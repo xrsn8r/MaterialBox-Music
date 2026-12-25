@@ -11,10 +11,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.serialization.json.Json
 
 private val Context.store by preferencesDataStore("settings")
 
-data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false)
+data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false, val aiKey: String? = null, val aiModel: AiModel? = null)
 
 /** Everything the app remembers besides the library. Android's backup is off, so the sign-in never leaves the phone. */
 class Settings(private val context: Context, scope: CoroutineScope) {
@@ -24,13 +25,17 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     private val wifi = booleanPreferencesKey("wifi_only")
     private val covers = booleanPreferencesKey("find_covers")
     private val airlock = booleanPreferencesKey("airlock")
+    private val aiKey = stringPreferencesKey("openrouter_key")
+    private val aiModel = stringPreferencesKey("openrouter_model")
+    private val json = Json { ignoreUnknownKeys = true }
     private val recent = stringPreferencesKey("recent_albums")
 
     /** Null until it was read from storage. */
     val prefs: StateFlow<Prefs?> = context.store.data.map { p ->
         Prefs(
             p[token], ThemeMode.entries.firstOrNull { it.name == p[theme] } ?: ThemeMode.SYSTEM, p[black] ?: false,
-            p[recent]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(), p[wifi] ?: true, p[covers] ?: true, p[airlock] ?: false,
+            p[recent]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(), p[wifi] ?: true, p[covers] ?: true, p[airlock] ?: false, p[aiKey],
+            p[aiModel]?.let { runCatching { json.decodeFromString(AiModel.serializer(), it) }.getOrNull() },
         )
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -43,6 +48,9 @@ class Settings(private val context: Context, scope: CoroutineScope) {
 
     /** Returns once [prefs] has it too. */
     suspend fun setAirlock(value: Boolean) { context.store.edit { it[airlock] = value }; prefs.first { it?.airlock == value } }
+
+    suspend fun setAiKey(value: String?) { context.store.edit { if (value == null) it.remove(aiKey) else it[aiKey] = value } }
+    suspend fun setAiModel(value: AiModel) { context.store.edit { it[aiModel] = json.encodeToString(AiModel.serializer(), value) } }
 
     suspend fun playedAlbum(id: String) {
         context.store.edit { p ->

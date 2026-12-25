@@ -28,14 +28,20 @@ data class Entry(
 ) {
     val unsure get() = song == null && looked
     val artist get() = artists.joinToString(", ")
+    /** A model's idea: there's no exact recording to match, and one that can't be found is simply left out. */
+    val idea get() = from == IDEA || from == OWN_IDEA
 }
+
+private const val IDEA = "idea"
+/** An idea that's only looked for in your own music. */
+private const val OWN_IDEA = "idea:mine"
 
 /** A Spotify playlist that songs came from. */
 @Serializable
 data class Source(val id: String, val shown: Int, val total: Int)
 
 @Serializable
-data class Playlist(val id: String, val name: String, val cover: String? = null, val sources: List<Source> = emptyList(), val entries: List<Entry> = emptyList()) {
+data class Playlist(val id: String, val name: String, val cover: String? = null, val sources: List<Source> = emptyList(), val entries: List<Entry> = emptyList(), val pinned: Boolean? = null, /** What was asked for, when a model made it. */ val prompt: String? = null) {
     val looking get() = entries.count { it.song == null && !it.looked }
     val unsure get() = entries.filter { it.unsure }
     /** Songs Spotify has, but doesn't list. */
@@ -64,7 +70,11 @@ class Playlists(
 
     suspend fun load() {
         val kept = withContext(oneAtATime) { runCatching { json.decodeFromString(type, file.readText()) }.getOrDefault(emptyList()) }
-        _all.update { early -> early + kept }
+        _all.update { early ->
+            // Playlists from before pinning existed take the places that are free.
+            var room = MAX_PINNED - (early + kept).count { it.pinned == true }
+            (early + kept).map { if (it.pinned == null) it.copy(pinned = room-- > 0) else it }
+        }
         loaded = true
         look()
     }
@@ -88,8 +98,17 @@ class Playlists(
         val sources = old?.sources.orEmpty().let { s -> if (s.any { it.id == list.id }) s.map { if (it.id == list.id) source else it } else s + source }
         val here = new.mapTo(HashSet()) { it.track }
         val entries = sources.flatMap { s -> if (s.id == list.id) new else known.values.filter { it.from == s.id && it.track !in here } }
-        val now = Playlist(id, if (into == null) list.name else old?.name ?: list.name, old?.cover?.takeIf { into != null } ?: list.cover, sources, entries)
+        val now = Playlist(id, if (into == null) list.name else old?.name ?: list.name, old?.cover?.takeIf { into != null } ?: list.cover, sources, entries, old?.pinned ?: hasRoom)
         _all.update { all -> if (all.any { it.id == id }) all.map { if (it.id == id) now else it } else listOf(now) + all }
+        save(); look()
+        return id
+    }
+
+    /** Keeps a model's idea as a playlist and starts looking for its songs. */
+    fun create(idea: PlaylistIdea, prompt: String, mineOnly: Boolean): String {
+        val id = UUID.randomUUID().toString()
+        val entries = idea.songs.mapIndexed { i, (title, artist) -> Entry("idea:$i", if (mineOnly) OWN_IDEA else IDEA, title, listOf(artist), 0) }
+        _all.update { listOf(Playlist(id, idea.name, entries = entries, pinned = hasRoom, prompt = prompt)) + it }
         save(); look()
         return id
     }
@@ -97,6 +116,14 @@ class Playlists(
     suspend fun update(id: String) {
         // One at a time: each changes the same playlist.
         _all.value.firstOrNull { it.id == id }?.sources?.forEach { import("spotify:playlist:${it.id}", id.takeIf { _ -> _all.value.first { p -> p.id == id }.sources.size > 1 }) }
+    }
+
+    val hasRoom get() = _all.value.count { it.pinned == true } < MAX_PINNED
+
+    /** Keeps a playlist at the top of the library, as long as there's room. */
+    fun pin(id: String, on: Boolean) {
+        if (on && !hasRoom) return
+        _all.update { all -> all.map { if (it.id == id) it.copy(pinned = on) else it } }; save()
     }
 
     fun delete(id: String) { _all.update { all -> all.filter { it.id != id } }; save() }
@@ -112,6 +139,14 @@ class Playlists(
     private fun change(id: String, track: String, how: (Entry) -> Entry) =
         _all.update { all -> all.map { p -> if (p.id == id) p.copy(entries = p.entries.map { if (it.track == track) how(it) else it }) else p } }
 
+    private fun settle(id: String, e: Entry, song: Song?) = _all.update { all ->
+        all.map { p ->
+            if (p.id != id) p
+            else if (song == null || p.entries.any { it.song?.id == song.id }) p.copy(entries = p.entries.filter { it.track != e.track || it.song != null })
+            else p.copy(entries = p.entries.map { if (it.track == e.track && it.song == null) it.copy(song = song, looked = true) else it })
+        }
+    }
+
     /** Goes through every song that wasn't looked for yet, two at a time. Carries on after a restart. */
     fun look() {
         if (!loaded || job?.isActive == true) return
@@ -122,6 +157,7 @@ class Playlists(
                 val next = _all.value.flatMap { p -> p.entries.filter { it.song == null && !it.looked }.map { p.id to it } }.take(AT_ONCE).ifEmpty { return@launch }
                 val answers = next.map { (id, e) -> async { Triple(id, e, attempt { find(e) }) } }.awaitAll()
                 for ((id, e, answer) in answers) answer.onSuccess { v ->
+                    if (e.idea) { settle(id, e, v.sure); return@onSuccess }
                     // It may have been chosen by hand in the meantime.
                     change(id, e.track) { if (it.song != null) it else it.copy(song = v.sure, looked = true, maybe = if (v.sure != null) emptyList() else v.maybe) }
                 }
@@ -129,7 +165,8 @@ class Playlists(
                 val failure = answers.firstNotNullOfOrNull { it.third.exceptionOrNull() }
                 trouble = if (failure == null) 0 else trouble + 1
                 if (trouble == GIVE_UP) { _problem.value = failure?.message ?: "Couldn't look for the songs."; return@launch }
-                delay(pause * (1 + 5 * trouble))
+                // Your own music needs no patience, only the addons do.
+                if (failure != null || next.any { it.second.from != OWN_IDEA }) delay(pause * (1 + 5 * trouble))
             }
         }
     }
@@ -144,13 +181,13 @@ class Playlists(
 
     private suspend fun find(e: Entry): Matching.Verdict {
         val mine = mine(e.title)
-        Matching.judge(e.title, e.artists, e.durationMs, mine).let { if (it.sure != null) return it }
+        Matching.judge(e.title, e.artists, e.durationMs, mine, e.idea).let { if (it.sure != null || e.from == OWN_IDEA) return it }
         val answers = search(Matching.query(e.title, e.artists))
-        val verdict = Matching.judge(e.title, e.artists, e.durationMs, mine + answers.flatMap { it.getOrDefault(emptyList()) })
+        val verdict = Matching.judge(e.title, e.artists, e.durationMs, mine + answers.flatMap { it.getOrDefault(emptyList()) }, e.idea)
         // An addon that didn't answer might have had it, so this song isn't given up on yet.
         if (verdict.sure == null) answers.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
         return verdict
     }
 
-    private companion object { const val AT_ONCE = 2; const val GIVE_UP = 3 }
+    companion object { const val MAX_PINNED = 4; private const val AT_ONCE = 2; private const val GIVE_UP = 3 }
 }

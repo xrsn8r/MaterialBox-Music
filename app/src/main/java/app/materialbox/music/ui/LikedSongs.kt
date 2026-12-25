@@ -43,23 +43,10 @@ fun isLiked(song: Song): Boolean {
 }
 
 @Composable
-private fun LikedCover(size: Dp, shape: Shape) = Box(
+internal fun LikedCover(size: Dp, shape: Shape) = Box(
     Modifier.size(size).clip(shape).background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.tertiaryContainer))),
     contentAlignment = Alignment.Center,
 ) { Icon(Icons.Rounded.Star, null, Modifier.size(size / 2), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
-
-/** The playlist's place in the library. It appears with the first star. */
-@Composable
-fun LikedRow(count: Int, inset: Dp, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().then(Modifier.clickableRow(onClick)).padding(horizontal = inset, vertical = 8.dp),
-    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
-) {
-    LikedCover(56.dp, MaterialTheme.shapes.small)
-    Column {
-        Text("Liked Songs", style = MaterialTheme.typography.bodyLarge)
-        Text(songCount(count), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
 
 @Composable
 fun LikedScreen(padding: PaddingValues, actions: Actions, onBack: () -> Unit) {

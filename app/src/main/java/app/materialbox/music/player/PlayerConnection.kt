@@ -83,6 +83,8 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
     }
 
     fun playNext(songs: List<String>) = with { c ->
+        // Shuffled, a song at the end of the list would count as added to the end of the queue.
+        if (c.shuffleModeEnabled && c.mediaItemCount > 1 && c.currentMediaItemIndex == c.mediaItemCount - 1) c.moveMediaItem(c.currentMediaItemIndex, 0)
         c.addMediaItems(if (c.mediaItemCount == 0) 0 else c.currentMediaItemIndex + 1, songs.map(::item)); c.prepare()
     }
     fun addToQueue(songs: List<String>) = with { c -> c.addMediaItems(songs.map(::item)); c.prepare() }

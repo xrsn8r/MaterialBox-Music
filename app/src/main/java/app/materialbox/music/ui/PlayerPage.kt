@@ -23,6 +23,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -173,10 +177,13 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                             Spacer(Modifier.weight(1f))
                             Controls(now, song, view, volume = this@BoxWithConstraints.maxHeight >= 480.dp) { view = it }
                         }
-                    } else Column(frame.padding(bottom = 32.dp)) {
-                        Grabber(sheet)
-                        Stage(now, song, album, view, { view = PlayerView.COVER }, title, body, Modifier.weight(1f).fillMaxWidth())
-                        Controls(now, song, view, Modifier.padding(horizontal = 28.dp)) { view = it }
+                    } else {
+                        // The cover runs up behind the clock.
+                        Column(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 32.dp)) {
+                            Stage(song, album, view, { view = PlayerView.COVER }, title, body, Modifier.weight(1f).fillMaxWidth())
+                            Controls(now, song, view, Modifier.padding(horizontal = 28.dp)) { view = it }
+                        }
+                        Grabber(sheet, Modifier.statusBarsPadding())
                     }
                 }
             }
@@ -223,48 +230,63 @@ private fun shade(art: ImageBitmap): Float {
 internal fun shadeFor(bright: Float) = (1f - 0.34f / bright.coerceAtLeast(0.01f)).coerceIn(0.25f, 0.75f)
 
 @Composable
-private fun Grabber(sheet: PlayerSheet) = Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.Center) {
+private fun Grabber(sheet: PlayerSheet, modifier: Modifier = Modifier) = Box(modifier.fillMaxWidth().height(GrabberHeight), contentAlignment = Alignment.Center) {
     Box(Modifier.size(width = 96.dp, height = 28.dp).clip(CircleShape).clickable(onClickLabel = "Close") { sheet.close() }.semantics { contentDescription = "Close player" }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(width = 40.dp, height = 5.dp).background(Color.White.copy(alpha = 0.4f), CircleShape))
+        Box(Modifier.size(width = 40.dp, height = 5.dp).background(Color.White.copy(alpha = 0.6f), CircleShape))
     }
 }
 
-/** One cover that shrinks into the corner when lyrics or the queue take its place. */
+/**
+ * The cover fills the top of the screen from edge to edge and melts into its own blurred colours below. When
+ * lyrics or the queue take its place, it shrinks into the corner.
+ */
 @Composable
 private fun Stage(
-    now: NowPlaying, song: Song, album: Album?, view: PlayerView, onCover: () -> Unit,
+    song: Song, album: Album?, view: PlayerView, onCover: () -> Unit,
     title: @Composable (Modifier, Boolean) -> Unit, body: @Composable (Modifier) -> Unit, modifier: Modifier,
 ) = BoxWithConstraints(modifier) {
     val aside by animateFloatAsState(if (view == PlayerView.COVER) 0f else 1f, spring(stiffness = Spring.StiffnessMediumLow), label = "aside")
-    // It leans back while nothing plays.
-    val rest by animateFloatAsState(if (now.playing || now.loading) 1f else 0.82f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow), label = "rest")
     val side = 28.dp
-    val big = min(min(maxWidth - side * 2, maxHeight - TitleHeight - 24.dp), 520.dp).coerceAtLeast(SmallCover)
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + GrabberHeight
+    // Zoomed in on tall screens, so it reaches down to the title. The sides run off the screen.
+    val end = maxHeight - TitleHeight + 20.dp
+    val big = end.coerceIn(maxWidth, maxWidth * 1.35f)
     val left = (maxWidth - big) / 2
-    // A little above the middle, closer to the edge than to the title.
-    val top = (maxHeight - TitleHeight - big) * 0.42f
+    val solid = (min(end, big) / big).coerceIn(0.1f, 1f)
     val apart by remember { derivedStateOf { aside > 0.5f } }
-    if (apart) body(Modifier.padding(top = SmallCover + 12.dp).fillMaxSize().graphicsLayer { alpha = (aside * 2 - 1).coerceIn(0f, 1f) })
-    if (apart) title(Modifier.padding(start = side + SmallCover + 14.dp, end = side).height(SmallCover).graphicsLayer { alpha = (aside * 2 - 1).coerceIn(0f, 1f) }, false)
-    else title(Modifier.align(Alignment.BottomCenter).padding(horizontal = side).height(TitleHeight).graphicsLayer { alpha = (1 - aside * 2).coerceIn(0f, 1f) }, true)
     Cover(
         album,
-        Modifier.size(big).graphicsLayer {
+        Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).graphicsLayer {
             transformOrigin = TransformOrigin(0f, 0f)
-            val lean = lerp(rest, 1f, aside.coerceIn(0f, 1f))
-            val scale = lerp(1f, SmallCover / big, aside) * lean
+            val scale = lerp(1f, SmallCover / big, aside)
             scaleX = scale; scaleY = scale
-            val inset = big.toPx() * (1 - lean) / 2 * (1 - aside)
-            translationX = lerp(left.toPx(), side.toPx(), aside) + inset
-            translationY = lerp(top.toPx(), 0f, aside) + inset
+            translationX = lerp(left.toPx(), side.toPx(), aside)
+            translationY = lerp(0f, top.toPx(), aside)
             // The corners are scaled down with it, so they start out larger.
-            shape = RoundedCornerShape(lerp(20f, 12f, aside).coerceAtLeast(0f).dp / scale)
+            shape = RoundedCornerShape((aside * 12f).coerceAtLeast(0f).dp / scale)
             clip = true
-        }.then(if (apart) Modifier.clickable(onClickLabel = "Show the cover", onClick = onCover) else Modifier),
+            compositingStrategy = CompositingStrategy.Offscreen
+        }.drawWithContent {
+            drawContent()
+            val whole = (1f - aside).coerceIn(0f, 1f)
+            if (whole > 0f) {
+                // Dark enough at the top for the clock, whatever the picture is.
+                drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f * whole), Color.Transparent), 0f, (top + 48.dp).toPx()))
+                drawRect(
+                    Brush.verticalGradient(
+                        solid * 0.58f to Color.Black, solid * 0.8f to Color.Black.copy(alpha = 1f - 0.55f * whole), solid to Color.Black.copy(alpha = 1f - whole),
+                    ), blendMode = BlendMode.DstIn,
+                )
+            }
+        }.size(big).then(if (apart) Modifier.clickable(onClickLabel = "Show the cover", onClick = onCover) else Modifier),
         RectangleShape, song,
     )
+    if (apart) body(Modifier.padding(top = top + SmallCover + 12.dp).fillMaxSize().graphicsLayer { alpha = (aside * 2 - 1).coerceIn(0f, 1f) })
+    if (apart) title(Modifier.padding(start = side + SmallCover + 14.dp, end = side, top = top).height(SmallCover).graphicsLayer { alpha = (aside * 2 - 1).coerceIn(0f, 1f) }, false)
+    else title(Modifier.align(Alignment.BottomCenter).padding(horizontal = side).height(TitleHeight).graphicsLayer { alpha = (1 - aside * 2).coerceIn(0f, 1f) }, true)
 }
 
+private val GrabberHeight = 28.dp
 private val TitleHeight = 84.dp
 private val SmallCover = 64.dp
 

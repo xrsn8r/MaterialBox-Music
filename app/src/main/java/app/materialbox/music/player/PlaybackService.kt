@@ -43,6 +43,10 @@ class PlaybackService : MediaSessionService() {
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.addListener(Learning(player))
+        player.setShuffleOrder(QueueOrder(emptyList()))
+        player.addListener(object : Player.Listener {
+            override fun onShuffleModeEnabledChanged(on: Boolean) { if (on) player.setShuffleOrder(QueueOrder.startingWith(player.currentMediaItemIndex, player.mediaItemCount)) }
+        })
         session = MediaSession.Builder(this, player)
             .setSessionActivity(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             .setCallback(object : MediaSession.Callback {

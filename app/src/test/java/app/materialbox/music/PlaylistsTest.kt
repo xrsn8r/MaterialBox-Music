@@ -115,6 +115,19 @@ class PlaylistsTest {
         b.delete(key); assertTrue(b.all.value.isEmpty())
     }
 
+    @Test fun fourCanBePinned() = runBlocking {
+        file.parentFile.mkdirs(); file.writeText((1..6).joinToString(",", "[", "]") { """{"id":"$it","name":"List $it"}""" })
+        fun lists() = Playlists(file, scope, Spotify(OkHttpClient(), box.url), { emptyMap() }, 1) { listOf(Result.success(emptyList())) }
+        fun Playlists.pinned() = all.value.filter { it.pinned == true }.map { it.name }
+        val a = lists(); a.load(); assertEquals("Older playlists fill the places", listOf("List 1", "List 2", "List 3", "List 4"), a.pinned())
+        a.pin("5", true); assertEquals("There's no room", 4, a.pinned().size)
+        a.pin("2", false); a.pin("5", true); assertEquals(listOf("List 1", "List 3", "List 4", "List 5"), a.pinned())
+        a.import("spotify:playlist:$id"); assertEquals("A new one waits until there's room", 4, a.pinned().size)
+        a.pin("5", false); val key = a.all.value.first().id; a.pin(key, true); a.import("spotify:playlist:$id"); assertTrue("An update keeps it", "Road trip" in a.pinned())
+        until { "Road trip" in file.readText() && file.readText().split("\"pinned\":true").size == 5 }
+        val b = lists(); b.load(); assertEquals(a.pinned(), b.pinned())
+    }
+
     @Test fun waitsWhenAnAddonDoesntAnswer() = runBlocking {
         var down = true
         val a = Playlists(file, scope, Spotify(OkHttpClient(), box.url), { emptyMap() }, 1) { q -> listOf(if (down) Result.failure(IOException("Too busy")) else Result.success(listOf(addon("Kites", "Kestrel", 150)))) }

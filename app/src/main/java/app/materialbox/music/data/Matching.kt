@@ -10,7 +10,7 @@ object Matching {
     class Verdict(val sure: Song?, /** The closest ones, best first, for choosing by hand. */ val maybe: List<Song>)
 
     /** Your own songs count from the first; an addon's need their length, or no rival, to be certain. */
-    fun judge(title: String, artists: List<String>, durationMs: Long, found: List<Song>): Verdict {
+    fun judge(title: String, artists: List<String>, durationMs: Long, found: List<Song>, /** Any recording of the right version will do. */ easy: Boolean = false): Verdict {
         val want = key(title); val version = versions(title)
         class Checked(val song: Song) {
             val named = key(song.title) == want
@@ -25,6 +25,7 @@ object Matching {
         val right = all.filter { it.right }
         val sure = right.filter { !it.song.fromAddon || it.away != null }.minByOrNull { (if (it.song.fromAddon) 1_000_000L else 0L) + (it.away ?: CLOSE_MS) }
             ?: right.singleOrNull()?.takeIf { one -> all.none { it !== one && it.named && it.by } }
+            ?: right.firstOrNull()?.takeIf { easy }
         return Verdict(sure?.song, all.filter { it.score >= 5 }.sortedByDescending { it.score }.map { it.song }.take(MAYBE))
     }
 

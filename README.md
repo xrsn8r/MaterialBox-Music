@@ -2,13 +2,15 @@
 
 An Android music player for the music in your own [TorBox](https://torbox.app) account. It streams straight from TorBox, so there's nothing to download first and no server to run. Take albums offline when you want to.
 
-![Home, the player, lyrics and the library, with made-up albums](docs/screens.webp)
+![Home, the player, lyrics and a playlist made from a description, with made-up albums](docs/screens.webp)
 
 - **Your library, sorted out:** folders and files become artists, albums and songs. Titles, covers and years are read from the songs themselves where possible. Songs saved to TorBox one by one come together as albums. Missing covers and names are looked up on Deezer: the app sends it the artist and title, which you can turn off in Settings.
 - **Add music from the app:** paste a magnet or web link, choose a torrent file, or open one from another app. TorBox fetches it, and it shows up in your library.
 - **Spotify playlists:** paste or share the link of a public playlist, and its songs are found in your TorBox and addons. Songs that aren't certain (a live version, another length, another artist) are left for you to pick, with suggestions and a search. Spotify lists the first 100 songs of a playlist; no account is needed, and no music comes from Spotify.
+- **Playlists you describe:** write what you want to hear, and an AI model of your choice makes a playlist from your music, or from your addons too. It runs through your own [OpenRouter](https://openrouter.ai) key, and nothing is sent without one. Each request holds what you wrote and the artists, albums and songs in your library, what you played lately and your liked songs.
 - **Addons:** paste an addon's `manifest.json` link in Settings to use music from other places together with yours: one search covers everything, and Home suggests albums you don't have yet, by artists you play and similar ones (looked up on Deezer, with the same switch as covers). Turn each one on or off. Works with web addons in the format BeatBoss and Eclipse Music use. The app comes with none, and their songs can be downloaded in the app, but are never added to TorBox.
 - **Lyrics** that follow the song, from the free [LRCLIB](https://lrclib.net) collection. Tap a line to jump there. The app sends it the song's name, artist, album and length, and only when you open the lyrics.
+- **Close at hand:** Liked Songs, up to four pinned playlists and the albums you played last are at the top of Home. Swipe a song right to queue it, or left to play it next.
 - **Liked Songs:** tap the star on the player, and the song goes into a playlist in your library.
 - **Keep it for good:** a switch puts your music into TorBox's Airlock by itself, so it isn't deleted after 30 days without use.
 - **Offline:** download albums or songs to your phone, on Wi-Fi only unless you say otherwise.

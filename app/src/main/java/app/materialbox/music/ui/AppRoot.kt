@@ -129,6 +129,7 @@ private fun Player() {
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val padding = PaddingValues(bottom = inset + 32.dp + (if (showBar) NavBarControlHeight else 0.dp) + (if (song != null) NavBarControlHeight + 12.dp else 0.dp))
     var adding by rememberSaveable { mutableStateOf(false) }
+    var asking by rememberSaveable { mutableStateOf(false) }
     val incoming by container.incoming.collectAsStateWithLifecycle()
     val actions = remember(nav) {
         Actions(
@@ -144,6 +145,7 @@ private fun Player() {
             add = { adding = true },
             liked = { nav.navigate(LikedRoute) { launchSingleTop = true } },
             playlist = { nav.navigate(PlaylistRoute(it)) { launchSingleTop = true } },
+            ask = { asking = true },
         )
     }
 
@@ -191,6 +193,7 @@ private fun Player() {
             if (sheet.shown) NowPlayingPage(now, song, sheet, height, actions)
         }
     }
+    if (asking) AskSheet(actions.playlist) { asking = false }
     if (adding || incoming != null) key(incoming) { AddMusicSheet(incoming, actions.playlist) { adding = false; container.incoming.value = null } }
 }
 

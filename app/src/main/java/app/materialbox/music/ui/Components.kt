@@ -166,8 +166,10 @@ fun SongRow(
     val stars = LocalAppContainer.current.liked
     val saved = offline.songs.collectAsStateWithLifecycle().value[song.id]
     var menu by remember { mutableStateOf(false) }
-    Row(
-        modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = inset, end = (inset - 12.dp).coerceAtLeast(0.dp)).heightIn(min = 64.dp),
+    fun next() { addons.remember(listOf(song)); player.playNext(listOf(song.id)) }
+    fun queue() { addons.remember(listOf(song)); player.addToQueue(listOf(song.id)) }
+    SwipeToQueue(playable, ::queue, ::next, modifier) { Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = inset, end = (inset - 12.dp).coerceAtLeast(0.dp)).heightIn(min = 64.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         leading(current)
@@ -184,14 +186,14 @@ fun SongRow(
                 DropdownMenuItem({ Text(if (liked) "Remove star" else "Add star") }, { menu = false; stars.toggle(song) }, leadingIcon = { Icon(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, null) })
                 more { menu = false }
                 if (!playable) return@DropdownMenu
-                DropdownMenuItem({ Text("Play next") }, { menu = false; addons.remember(listOf(song)); player.playNext(listOf(song.id)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) })
-                DropdownMenuItem({ Text("Add to queue") }, { menu = false; addons.remember(listOf(song)); player.addToQueue(listOf(song.id)) }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) })
+                DropdownMenuItem({ Text("Play next") }, { menu = false; next() }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) })
+                DropdownMenuItem({ Text("Add to queue") }, { menu = false; queue() }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) })
                 if (saved == null || saved.failed) DropdownMenuItem({ Text(if (saved == null) "Download" else "Try download again") }, { menu = false; container.download(listOf(song)) }, leadingIcon = { Icon(Icons.Rounded.Download, null) })
                 else DropdownMenuItem({ Text(if (saved.done) "Remove download" else "Cancel download") }, { menu = false; offline.remove(listOf(song.id)) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
                 if (onAlbum != null) DropdownMenuItem({ Text("Go to album") }, { menu = false; onAlbum() }, leadingIcon = { Icon(Icons.Rounded.Album, null) })
             }
         }
-    }
+    } }
 }
 
 /** Small sign that a song is on the phone, or on its way there. */

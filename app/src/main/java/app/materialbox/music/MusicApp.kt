@@ -23,7 +23,10 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.inspector.MetadataRetriever
 import app.materialbox.music.data.Addition
 import app.materialbox.music.data.Addons
+import app.materialbox.music.data.AiException
 import app.materialbox.music.data.Airlock
+import app.materialbox.music.data.OpenRouter
+import app.materialbox.music.data.PlaylistIdeas
 import app.materialbox.music.data.CoverSearch
 import app.materialbox.music.data.Discovery
 import app.materialbox.music.data.FileRef
@@ -72,7 +75,7 @@ open class MusicApp : Application() {
 
 /** Everything the app is made of, created once. */
 @OptIn(UnstableApi::class)
-class AppContainer(private val app: Application, torboxUrl: String = "https://api.torbox.app/v1/api", connectPlayer: Boolean = true, coverUrl: String = "https://api.deezer.com", lyricsUrl: String = "https://lrclib.net/api", spotifyUrl: String = "https://open.spotify.com") {
+class AppContainer(private val app: Application, torboxUrl: String = "https://api.torbox.app/v1/api", connectPlayer: Boolean = true, coverUrl: String = "https://api.deezer.com", lyricsUrl: String = "https://lrclib.net/api", spotifyUrl: String = "https://open.spotify.com", aiUrl: String = "https://openrouter.ai/api/v1") {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     val settings = Settings(app, scope)
@@ -113,6 +116,18 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
     val playlists = Playlists(File(app.filesDir, "playlists.json"), scope, Spotify(http, spotifyUrl), { library.state.value.songs }) { query ->
         addons.installed.value.filter { it.on }.map { a -> scope.async { attempt { addons.search(a, query).songs } } }.awaitAll()
     }
+    val ai = OpenRouter(http, aiUrl)
+
+    /** Has the chosen model make a playlist. Its songs are then looked for like imported ones. */
+    suspend fun makePlaylist(ask: String, mineOnly: Boolean): String {
+        val prefs = settings.prefs.value
+        val key = prefs?.aiKey ?: throw AiException("Add your OpenRouter key first.")
+        val model = prefs.aiModel ?: throw AiException("Choose a model first.")
+        val state = library.state.value
+        val request = PlaylistIdeas.request(ask, state.albums, prefs.recent.mapNotNull(state::album), liked.songs.value)
+        return playlists.create(PlaylistIdeas.parse(ai.ask(key, model, PlaylistIdeas.system(mineOnly), request, PlaylistIdeas.schema)), ask.trim(), mineOnly)
+    }
+
     /** A link or torrent file that another app opened or shared, waiting to be added. */
     val incoming = MutableStateFlow<Addition?>(null)
     val player = PlayerConnection(app, scope, File(app.filesDir, "queue.json"))

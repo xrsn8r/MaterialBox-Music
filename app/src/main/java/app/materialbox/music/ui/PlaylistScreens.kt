@@ -2,8 +2,10 @@ package app.materialbox.music.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -58,8 +61,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
@@ -67,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.materialbox.music.data.Album
 import app.materialbox.music.data.Entry
 import app.materialbox.music.data.Liked
 import app.materialbox.music.data.Owned
@@ -76,23 +83,101 @@ import app.materialbox.music.data.attempt
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
+/** Its own picture, or else the covers of the first albums in it. */
 @Composable
 private fun PlaylistCover(p: Playlist, modifier: Modifier, shape: Shape) = Box(modifier.clip(shape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
-    Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, Modifier.fillMaxSize(0.4f), tint = MaterialTheme.colorScheme.onSecondaryContainer)
-    if (p.cover != null) AsyncImage(p.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
+    val songs = remember(p.entries) { if (p.cover != null) emptyList() else p.entries.mapNotNull { it.song }.distinctBy { it.albumId }.take(4) }
+    @Composable fun One(s: Song, m: Modifier) = Cover(state.album(s.albumId), m, RectangleShape, s)
+    when {
+        p.cover != null -> AsyncImage(p.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        songs.size == 4 -> Column { songs.chunked(2).forEach { row -> Row { row.forEach { One(it, Modifier.weight(1f)) } } } }
+        songs.isNotEmpty() -> One(songs.first(), Modifier.fillMaxSize())
+        else -> Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, Modifier.fillMaxSize(0.4f), tint = MaterialTheme.colorScheme.onSecondaryContainer)
+    }
 }
 
 @Composable
-internal fun PlaylistRow(p: Playlist, inset: Dp, onClick: () -> Unit) = Row(
-    Modifier.fillMaxWidth().then(Modifier.clickableRow(onClick)).padding(horizontal = inset, vertical = 8.dp),
+internal fun PlaylistRow(p: Playlist, inset: Dp, onClick: () -> Unit) = Pinnable(p) { hold -> Row(
+    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).combinedClickable(onClick = onClick, onLongClickLabel = "Pin or unpin", onLongClick = hold).padding(horizontal = inset, vertical = 8.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
 ) {
     PlaylistCover(p, Modifier.size(56.dp), MaterialTheme.shapes.small)
-    Column {
+    Column(Modifier.weight(1f)) {
         Text(p.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val state = if (p.looking > 0) "finding songs" else p.unsure.size.takeIf { it > 0 }?.let { "$it to choose" }
         Text(listOfNotNull(songCount(p.entries.size), state).joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    if (p.pinned == true) Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+} }
+
+/** Holding the playlist offers to pin or unpin it. */
+@Composable
+private fun Pinnable(p: Playlist, content: @Composable (hold: () -> Unit) -> Unit) = Box {
+    var open by remember { mutableStateOf(false) }
+    content { open = true }
+    DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) { PinItem(p) { open = false } }
+}
+
+@Composable
+private fun PinItem(p: Playlist, close: () -> Unit) {
+    val playlists = LocalAppContainer.current.playlists
+    val pinned = p.pinned == true
+    val possible = pinned || playlists.hasRoom
+    DropdownMenuItem(
+        { Text(if (pinned) "Unpin from Library" else if (possible) "Pin to Library" else "Pin to Library (unpin another first)") },
+        { close(); playlists.pin(p.id, !pinned) }, enabled = possible, leadingIcon = { Icon(Icons.Rounded.PushPin, null) },
+    )
+}
+
+private typealias TileContent = @Composable (Modifier) -> Unit
+
+@Composable
+private fun PlaylistTile(p: Playlist, actions: Actions, size: Dp, modifier: Modifier) = Box(modifier) {
+    Pinnable(p) { hold -> Tile(p.name, Modifier.fillMaxWidth(), { actions.playlist(p.id) }, hold) { PlaylistCover(p, Modifier.size(size), RectangleShape) } }
+}
+
+/** The top of the library: Liked Songs and the pinned playlists. */
+@Composable
+internal fun Pinned(liked: Boolean, playlists: List<Playlist>, actions: Actions, modifier: Modifier = Modifier) = Tiles(buildList {
+    if (liked) add { m -> Tile("Liked Songs", m, actions.liked) { LikedCover(64.dp, RectangleShape) } }
+    playlists.forEach { p -> add { m -> PlaylistTile(p, actions, 64.dp, m) } }
+}, 3, modifier)
+
+/** The top of Home: what you'd most likely want to hear, up to eight things in all. */
+@Composable
+internal fun Shortcuts(liked: Boolean, playlists: List<Playlist>, albums: List<Album>, actions: Actions, modifier: Modifier = Modifier) = Tiles(buildList {
+    if (liked) add { m -> Tile("Liked Songs", m, actions.liked) { LikedCover(56.dp, RectangleShape) } }
+    playlists.forEach { p -> add { m -> PlaylistTile(p, actions, 56.dp, m) } }
+    albums.forEach { a -> add { m ->
+        val spots = LocalCoverSpots.current
+        var cover by remember { mutableStateOf<LayoutCoordinates?>(null) }
+        Tile(a.title, m, { spots.tap(cover); actions.album(a) }) { Cover(a, Modifier.size(56.dp).onPlaced { cover = it }, RectangleShape) }
+    } }
+}, 4, modifier)
+
+/** Two in a row, or [wide] on a large screen. An odd one out gets a row of its own. */
+@Composable
+private fun Tiles(tiles: List<TileContent>, wide: Int, modifier: Modifier) = BoxWithConstraints(modifier.fillMaxWidth()) {
+    val large = maxWidth > 600.dp
+    val rows = if (large) tiles.chunked(wide) else if (tiles.size % 2 == 1) listOf(tiles.take(1)) + tiles.drop(1).chunked(2) else tiles.chunked(2)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        rows.forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { it(Modifier.weight(1f)) }
+                if (large) repeat(wide - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Tile(name: String, modifier: Modifier, onClick: () -> Unit, onHold: (() -> Unit)? = null, cover: @Composable () -> Unit) = Row(
+    modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHigh).combinedClickable(onClick = onClick, onLongClickLabel = onHold?.let { "Pin or unpin" }, onLongClick = onHold),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    cover()
+    Text(name, Modifier.weight(1f).padding(horizontal = 12.dp), style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
@@ -110,17 +195,22 @@ internal fun PlaylistScreen(id: String, padding: PaddingValues, actions: Actions
     val playable = remember(rows) { rows.mapNotNull { (_, s) -> s?.takeIf { it.second }?.first } }
     var choosing by rememberSaveable { mutableStateOf<String?>(null) }
 
-    ArtworkTheme(rememberArtworkSeed(p.cover)) {
+    val first = remember(p.entries) { p.entries.firstNotNullOfOrNull { it.song } }
+    val cover = p.cover ?: rememberCover(state.album(first?.albumId), first)
+
+    ArtworkTheme(rememberArtworkSeed(cover)) {
         LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentPadding = padding) {
             item("head") {
                 Box {
-                    CoverHaze(p.cover, 560.dp)
+                    CoverHaze(cover, 480.dp)
                     Column(Modifier.statusBarsPadding().padding(16.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { BackButton(onBack); PlaylistMenu(p, onBack) }
                         PlaylistCover(p, Modifier.fillMaxWidth(0.56f).aspectRatio(1f), MaterialTheme.shapes.extraLarge)
                         Spacer(Modifier.height(20.dp))
                         Text(p.name, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         Text(songCount(p.entries.size), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        p.prompt?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                        if (p.prompt != null && p.entries.isEmpty()) Message("None of its songs turned up", "Try describing it differently, or let it choose from your addons too.")
                         Spacer(Modifier.height(20.dp))
                         if (playable.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { PlayButtons(playable, actions, Modifier.weight(1f)); DownloadButton(playable, Modifier.size(56.dp)) }
                         Progress(p) { choosing = it }
@@ -199,16 +289,17 @@ private fun PlaylistMenu(p: Playlist, onGone: () -> Unit) = Box {
     var problem by remember { mutableStateOf<String?>(null) }
     FilledTonalIconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "Playlist options") }
     DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) {
-        DropdownMenuItem({ Text("Update from Spotify") }, {
+        PinItem(p) { open = false }
+        if (p.sources.isNotEmpty()) DropdownMenuItem({ Text("Update from Spotify") }, {
             open = false; busy = true
             container.scope.launch { attempt { container.playlists.update(p.id) }.onFailure { problem = it.message ?: "Couldn't read this playlist." }; busy = false }
         }, enabled = !busy, leadingIcon = { Icon(Icons.Rounded.Refresh, null) })
-        DropdownMenuItem({ Text("Add another Spotify link") }, { open = false; adding = true }, leadingIcon = { Icon(Icons.Rounded.Add, null) })
+        if (p.sources.isNotEmpty()) DropdownMenuItem({ Text("Add another Spotify link") }, { open = false; adding = true }, leadingIcon = { Icon(Icons.Rounded.Add, null) })
         if (p.unsure.isNotEmpty()) DropdownMenuItem({ Text("Look for missing songs again") }, { open = false; container.playlists.lookAgain(p.id) }, leadingIcon = { Icon(Icons.Rounded.Search, null) })
         DropdownMenuItem({ Text("Delete playlist") }, { open = false; deleting = true }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
     }
     if (deleting) AlertDialog(
-        { deleting = false }, title = { Text("Delete \"${p.name}\"?") }, text = { Text("Its songs stay in your TorBox and your downloads. The playlist on Spotify isn't touched.") },
+        { deleting = false }, title = { Text("Delete \"${p.name}\"?") }, text = { Text("Its songs stay in your TorBox and your downloads." + if (p.sources.isEmpty()) "" else " The playlist on Spotify isn't touched.") },
         confirmButton = { TextButton({ deleting = false; onGone(); container.playlists.delete(p.id) }) { Text("Delete") } }, dismissButton = { TextButton({ deleting = false }) { Text("Keep") } },
     )
     if (adding) AddLink(p) { adding = false }

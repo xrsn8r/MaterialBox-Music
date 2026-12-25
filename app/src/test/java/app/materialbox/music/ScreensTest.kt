@@ -29,6 +29,7 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -41,6 +42,7 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import app.materialbox.music.data.SignInCode
 import app.materialbox.music.data.ThemeMode
@@ -96,6 +98,11 @@ class ScreensTest {
             path == "/shelf/album/1" -> 200 to """{"title":"Lanterns","artist":"Wren Hollow","year":2020,"tracks":[${tracks.mapIndexed { i, t -> """{"id":"$i","title":"$t","duration":${200 + i}}""" }.joinToString(",")}]}"""
             path == "/get" -> if (q["track_name"] == "Last Stop") 404 to "{}" else 200 to """{"syncedLyrics":"${words.withIndex().joinToString("\\n") { (i, w) -> "[00:%02d.00] %s".format(8 + i * 5, w) }}"}"""
             path == "/search" -> 200 to "[]"
+            path == "/ai/key" -> 200 to """{"data":{}}"""
+            path == "/ai/models" -> 200 to """{"data":[{"id":"~a/quick-latest","name":"Example: Quick Latest","pricing":{"prompt":"0.0000005","completion":"0.000002"}},{"id":"~b/deep-latest","name":"Sample: Deep Latest","pricing":{"prompt":"0.000003","completion":"0.000015"}},{"id":"c/small:free","name":"Demo: Small","pricing":{"prompt":"0","completion":"0"}}]}"""
+            path == "/ai/chat/completions" -> 200 to """{"choices":[{"finish_reason":"stop","message":{"content":"{\"name\":\"Rain on glass\",\"songs\":[${
+                listOf("Harbour" to "Ivy Lane", "Rain on the Depot" to "Saltwind", "Yellow Coat" to "Orchard Radio", "Window Seat" to "The Meadowlarks", "Night Bus" to "Moss & Ferry", "Paper Crown" to "Kestrel")
+                    .joinToString(",") { (t, a) -> """{\"title\":\"$t\",\"artist\":\"$a\"}""" }}]}"}}]}"""
             path == "/embed/playlist/1234567890123456789012" -> 200 to """<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"state":{"data":{"entity":{"name":"Late trains","coverArt":{"sources":[]},"trackList":[${
                 listOf(Triple("Harbour", "Ivy Lane", 0), Triple("Rain on the Depot", "Wren Hollow", 201), Triple("Yellow Coat - Live", "Wren Hollow", 288), Triple("Last Stop", "Saltwind", 0), Triple("Paper Crown", "Kestrel", 190))
                     .joinToString(",") { (t, a, d) -> """{"uri":"spotify:track:$t","title":"$t","subtitle":"$a","duration":${d * 1000}}""" }}]}}}}}}</script>"""
@@ -114,7 +121,7 @@ class ScreensTest {
     private fun art(i: Int): ByteArray? = if (i !in 1..5) null else System.getenv("MB_ART")?.let { File(it, "c$i.jpg").readBytes() } ?: plainCover
     private lateinit var plainCover: ByteArray
 
-    private val container by lazy { AppContainer(RuntimeEnvironment.getApplication(), torbox.url, connectPlayer = false, coverUrl = torbox.url, lyricsUrl = torbox.url, spotifyUrl = torbox.url) }
+    private val container by lazy { AppContainer(RuntimeEnvironment.getApplication(), torbox.url, connectPlayer = false, coverUrl = torbox.url, lyricsUrl = torbox.url, spotifyUrl = torbox.url, aiUrl = torbox.url + "/ai") }
     /** The first use of pictures has to be on the main thread, or Robolectric's graphics abort the process. */
     @Before fun warmUp() {
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocateDirect(4))
@@ -166,7 +173,7 @@ class ScreensTest {
     @Test fun browsingTheLibrary() {
         show { AppRoot(signedIn = true) }
         signIn()
-        shows("Shuffle everything")
+        until { compose.onAllNodesWithContentDescription("Shuffle everything").fetchSemanticsNodes().isNotEmpty() }; settle()
         shot("home")
         compose.onNodeWithText("Library").let { compose.onNode(hasContentDescription("Library") or hasText("Library")).performClick() }
         compose.waitForIdle(); settle(); shot("library")
@@ -244,6 +251,91 @@ class ScreensTest {
         assertTrue(container.playlists.all.value.single().unsure.isEmpty())
     }
 
+    @Test fun thePinnedGrid() {
+        val lists = listOf("Late trains", "Sunday morning coffee and rain", "Gym", "Road trip", "Old favourites").withIndex()
+            .joinToString(",", "[", "]") { (i, n) -> """{"id":"p$i","name":"$n","cover":"${torbox.url}/cdn/${i + 1}/50"}""" }
+        java.io.File(RuntimeEnvironment.getApplication().filesDir, "playlists.json").writeText(lists)
+        show { AppRoot(signedIn = true) }
+        signIn()
+        until { container.playlists.all.value.size == 5 && container.library.state.value.songs.isNotEmpty() }
+        container.liked.toggle(container.library.state.value.songs.values.first())
+        compose.onNode(hasContentDescription("Library") or hasText("Library")).performClick(); settle()
+        shows("Late trains"); assertTrue(compose.onAllNodesWithText("Old favourites").fetchSemanticsNodes().isEmpty())
+        shot("library-pinned")
+        compose.onNodeWithText("Gym").performTouchInput { longClick() }; settle(); shot("library-unpin")
+        compose.onNodeWithText("Unpin from Library").performClick(); settle()
+        assertTrue(compose.onAllNodesWithText("Gym").fetchSemanticsNodes().isEmpty()); shot("library-three")
+        compose.onNodeWithText("Playlists").performClick(); settle()
+        compose.onNodeWithText("Gym").performScrollTo().assertExists()
+        compose.onAllNodesWithText("Road trip").onFirst().performClick(); compose.mainClock.advanceTimeBy(1_500); settle()
+        compose.onNodeWithContentDescription("Playlist options").assertExists()
+    }
+
+    @Test fun shortcutsOnHome() {
+        val lists = listOf("Late trains", "Sunday morning coffee and rain").withIndex()
+            .joinToString(",", "[", "]") { (i, n) -> """{"id":"p$i","name":"$n","cover":"${torbox.url}/cdn/${i + 3}/50"}""" }
+        java.io.File(RuntimeEnvironment.getApplication().filesDir, "playlists.json").writeText(lists)
+        show { AppRoot(signedIn = true) }
+        signIn()
+        until { container.playlists.all.value.size == 2 && container.library.state.value.songs.isNotEmpty() }
+        container.liked.toggle(container.library.state.value.songs.values.first())
+        val quiet = container.library.state.value.albums.first { it.artist == "Quiet Machines" }
+        kotlinx.coroutines.runBlocking { container.settings.playedAlbum(quiet.id) }
+        shows("Liked Songs"); settle(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("home-shortcuts")
+        until { compose.waitForIdle(); compose.onAllNodesWithText(container.library.state.value.album(quiet.id)!!.title).fetchSemanticsNodes().isNotEmpty() }
+        assertEquals("Two lists, Liked Songs and five albums", 1, compose.onAllNodesWithText("Paper Boats").fetchSemanticsNodes().size)
+        compose.onNodeWithText("Late trains").performClick(); compose.mainClock.advanceTimeBy(1_500); settle()
+        compose.onNodeWithContentDescription("Playlist options").assertExists()
+    }
+
+    @Test fun describingAPlaylist() {
+        var made: String? = null
+        show { androidx.compose.foundation.layout.Column(Modifier.padding(top = 48.dp)) { app.materialbox.music.ui.Ask { made = it } } }
+        container.scope.launch { container.signIn("tok") }; until { container.library.state.value.songs.isNotEmpty() }
+        shows("OpenRouter key"); settle(); shot("ai-setup")
+        compose.onNodeWithText("OpenRouter key").performTextInput("sk-test"); compose.onNodeWithText("Save").performClick()
+        container.scope.launch { container.playlists.load() }
+        shows("Choose a model"); settle(); shot("ai-key")
+        kotlinx.coroutines.runBlocking { container.settings.setAiModel(container.ai.models().first()) }
+        shows("Make playlist"); settle(); shot("ai-ask")
+        compose.onNodeWithText("Something calm for a late evening").performClick(); settle(); shot("ai-filled")
+        compose.onNodeWithText("Make playlist").performClick()
+        until { settle(); made != null && container.playlists.all.value.single().looking == 0 }
+        val p = container.playlists.all.value.single()
+        assertEquals("Rain on glass", p.name); assertEquals("The one nobody has is left out", 5, p.entries.size)
+        assertTrue("Only your own music without an addon", torbox.asked.none { "/shelf" in it })
+    }
+
+    @Test fun anAiPlaylist() {
+        show { AppRoot(signedIn = true) }
+        signIn(); container.scope.launch { container.playlists.load() }
+        val idea = app.materialbox.music.data.PlaylistIdea("Rain on glass", listOf("Harbour" to "Ivy Lane", "Rain on the Depot" to "Saltwind", "Yellow Coat" to "Orchard Radio", "Window Seat" to "The Meadowlarks"))
+        val id = container.playlists.create(idea, "Something calm for a late evening", true)
+        until { compose.waitForIdle(); container.playlists.all.value.single().looking == 0 }
+        shows("Rain on glass"); settle(); compose.onNodeWithText("Rain on glass").performClick(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("ai-playlist")
+        assertEquals(4, container.playlists.all.value.single { it.id == id }.entries.size)
+        compose.onNodeWithContentDescription("Playlist options").performClick(); settle()
+        assertTrue("It never came from Spotify", compose.onAllNodesWithText("Update from Spotify").fetchSemanticsNodes().isEmpty())
+    }
+
+    @Test fun choosingAModel() {
+        show { androidx.compose.foundation.layout.Column(Modifier.padding(top = 48.dp)) { val m = kotlinx.coroutines.runBlocking { container.ai.models() }; app.materialbox.music.ui.ModelList(m, m.first().id) {} } }
+        shows("Example: Quick Latest"); compose.onNodeWithText("About 1¢ per playlist").assertExists(); settle(); shot("ai-models")
+    }
+
+    @Test fun swipingASong() {
+        val done = ArrayList<String>()
+        show { androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.fillMaxSize()) { listOf("A", "B").forEach { n ->
+            app.materialbox.music.ui.SwipeToQueue(n == "A", { done += "queue" }, { done += "next" }) { androidx.compose.material3.Text("Song $n", Modifier.fillMaxSize(0.3f).padding(24.dp)) }
+        } } }
+        fun swipe(on: String, by: Float) { compose.onNodeWithText(on).performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(by / 10, 0f)) }; up() }; compose.mainClock.advanceTimeBy(2_000); settle() }
+        swipe("Song A", 420f); assertEquals(listOf("queue"), done)
+        swipe("Song A", -420f); assertEquals(listOf("queue", "next"), done)
+        swipe("Song A", 120f); swipe("Song B", 420f); assertEquals("Not far enough, or not playable", 2, done.size)
+        compose.onNodeWithText("Song A").performTouchInput { down(center); repeat(10) { moveBy(androidx.compose.ui.geometry.Offset(40f, 0f)) } }; settle()
+        compose.onNodeWithContentDescription("Add to queue").assertExists()
+    }
+
     @Test fun theChoosingSheet() {
         fun song(id: String, title: String, artist: String, album: String, seconds: Int, art: Int) = app.materialbox.music.data.Song("addon:k:$id", title, artist, "addon:k", album, null, null, "", 0, seconds * 1000L, "${torbox.url}/cdn/$art/50")
         val maybe = listOf(song("1", "Yellow Coat", "Wren Hollow", "Lanterns", 203, 2), song("2", "Yellow Coat (Live at the Depot)", "Wren Hollow", "Live at the Depot", 241, 3), song("3", "Yellow Coat", "Saltwind", "Covers", 198, 4))
@@ -278,7 +370,7 @@ class ScreensTest {
         show { AppRoot(signedIn = true) }
         signIn()
         compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle()
-        compose.onNode(hasSetTextAction()).performScrollTo().performTextInput("${torbox.url}/shelf/manifest.json")
+        compose.onNode(hasSetTextAction() and hasText("manifest.json", substring = true)).performScrollTo().performTextInput("${torbox.url}/shelf/manifest.json")
         compose.onNodeWithText("Add addon").performScrollTo().performClick()
         until { compose.waitForIdle(); compose.onAllNodesWithText("Open Shelf").fetchSemanticsNodes().isNotEmpty() }; settle(); shot("addon-settings")
         compose.onNodeWithContentDescription("More for Open Shelf").performScrollTo().performClick(); compose.waitForIdle(); compose.onNodeWithText("Copy link").performClick(); compose.waitForIdle()
@@ -315,13 +407,13 @@ class ScreensTest {
         var ready = false
         container.scope.launch { container.addons.install("${torbox.url}/shelf/manifest.json"); container.addons.install("${torbox.url}/other/manifest.json"); ready = true }
         until { compose.waitForIdle(); ready && container.discovery.found.value.at > 0 }; settle()
-        compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText("Shuffle everything"))).performScrollToNode(hasText("Discover")); settle(); shot("discover")
+        compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasContentDescription("Shuffle everything"))).performScrollToNode(hasText("Discover")); settle(); shot("discover")
         compose.onNodeWithText("Lanterns").assertIsDisplayed(); compose.onNodeWithText("Far Field").assertIsDisplayed()
         compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); shot("addon-manage")
         container.addons.installed.value.forEach { a -> container.scope.launch { container.addons.turn(a.key, false) } }
         until { container.addons.installed.value.none { it.on } }
         compose.onNode(hasContentDescription("Home") or hasText("Home")).performClick(); settle()
-        assertTrue("Off: gone from Home", compose.onAllNodesWithText("Discover").fetchSemanticsNodes().isEmpty()); shows("Shuffle everything")
+        assertTrue("Off: gone from Home", compose.onAllNodesWithText("Discover").fetchSemanticsNodes().isEmpty()); compose.onNodeWithContentDescription("Shuffle everything").assertExists()
     }
 
     @Test fun searching() {

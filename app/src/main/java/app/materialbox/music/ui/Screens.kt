@@ -2,7 +2,6 @@ package app.materialbox.music.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,12 +23,14 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -40,21 +41,22 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -65,9 +67,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -81,15 +83,15 @@ import app.materialbox.music.data.LibraryState
 import app.materialbox.music.data.MusicParser
 import app.materialbox.music.data.Owned
 import app.materialbox.music.data.Song
-import app.materialbox.music.data.looksPartial
-import app.materialbox.music.data.isSameAs
 import app.materialbox.music.data.filledFrom
+import app.materialbox.music.data.isSameAs
+import app.materialbox.music.data.looksPartial
 import app.materialbox.music.update.UpdateState
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** What tapping things does, the same on every screen. */
-class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play: (songs: List<Song>, start: Int, shuffle: Boolean) -> Unit, val add: () -> Unit = {}, val liked: () -> Unit = {}, val playlist: (String) -> Unit = {})
+class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play: (songs: List<Song>, start: Int, shuffle: Boolean) -> Unit, val add: () -> Unit = {}, val liked: () -> Unit = {}, val playlist: (String) -> Unit = {}, val ask: () -> Unit = {})
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -123,6 +125,13 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, onAddonAlbum: 
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
     val recent = remember(state.albums, prefs?.recent) { prefs?.recent.orEmpty().mapNotNull(state::album) }
     val added = remember(state.albums) { state.albums.filter { it.id != MusicParser.LOOSE }.take(20) }
+    val liked by container.liked.songs.collectAsStateWithLifecycle()
+    val playlists by container.playlists.all.collectAsStateWithLifecycle()
+    val pinned = playlists.filter { it.pinned == true }
+    val quick = remember(recent, added, pinned.size, liked.isEmpty()) { (recent + added).distinctBy { it.id }.take(8 - pinned.size - if (liked.isEmpty()) 0 else 1) }
+    // Rows further down only show what isn't at the top already.
+    val earlier = remember(recent, quick) { recent - quick.toSet() }
+    val new = remember(added, quick) { added - quick.toSet() }
     val installed by container.addons.installed.collectAsStateWithLifecycle()
     val addons = remember(installed) { installed.filter { it.on } }
     val owned = remember(state.albums) { Owned(state.albums) }
@@ -138,23 +147,20 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, onAddonAlbum: 
                     CoverHaze(haze, 320.dp)
                     Column(Modifier.statusBarsPadding()) {
                         ScreenTitle("Home", Modifier.padding(horizontal = 16.dp)) { AddButton(actions) }
+                        if (liked.isNotEmpty() || pinned.isNotEmpty() || quick.isNotEmpty()) Shortcuts(liked.isNotEmpty(), pinned, quick, actions, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+                        if (state.albums.isNotEmpty() || addons.isNotEmpty()) AskRow(state.albums, actions)
                         UpdateNotice()
                         Arrivals(state.arriving, Modifier.padding(horizontal = 16.dp))
                         if (state.albums.isEmpty()) NoLibrary(state, actions)
                         else {
-                            Button(
-                                { actions.play(state.albums.flatMap { it.songs }, 0, true) },
-                                Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(56.dp),
-                            ) { Icon(Icons.Rounded.Shuffle, null); Spacer(Modifier.width(8.dp)); Text("Shuffle everything") }
                             if (state.error != null) Text(state.error!!, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                            Spacer(Modifier.height(16.dp))
-                            if (recent.isNotEmpty()) AlbumRow("Recently played", recent, actions)
-                            else if (added.isNotEmpty()) AlbumRow("New in your TorBox", added, actions)
+                            if (earlier.isNotEmpty()) AlbumRow("Recently played", earlier, actions)
+                            else if (new.isNotEmpty()) AlbumRow("New in your TorBox", new, actions)
                         }
                     }
                 }
             }
-            if (recent.isNotEmpty() && added.isNotEmpty()) item { AlbumRow("New in your TorBox", added, actions) }
+            if (earlier.isNotEmpty() && new.isNotEmpty()) item { AlbumRow("New in your TorBox", new, actions) }
             items(discover.rows, key = { "discover:${it.title}" }) { AddonAlbums(it.title, it.albums, onAddonAlbum) }
             if (discover.isEmpty && looking) item("looking") { RowTitle("Discover"); Busy() }
             addonSongs("Songs to discover", discover.songs, actions)
@@ -164,6 +170,18 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, onAddonAlbum: 
             }
         }
     }
+}
+
+/** Asking for a playlist, and playing anything at all. */
+@Composable
+private fun AskRow(albums: List<Album>, actions: Actions) = Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Surface(actions.ask, Modifier.weight(1f).height(56.dp), shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+        Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
+            Text("Describe a playlist", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        }
+    }
+    if (albums.isNotEmpty()) FilledIconButton({ actions.play(albums.flatMap { it.songs }, 0, true) }, Modifier.size(56.dp)) { Icon(Icons.Rounded.Shuffle, "Shuffle everything") }
 }
 
 /** A slim card at the top of Home when there's a newer version. */
@@ -248,7 +266,8 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions) {
             fun line(key: Any, content: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) { content() }
             line("title") { ScreenTitle("Library", Modifier.padding(horizontal = GridEdge)) { AddButton(actions) } }
             if (state.arriving.isNotEmpty()) line("arriving") { Arrivals(state.arriving, Modifier.padding(horizontal = GridEdge)) }
-            if (liked.isNotEmpty()) line("liked") { LikedRow(liked.size, GridEdge, actions.liked) }
+            val pinned = playlists.filter { it.pinned == true }
+            if (liked.isNotEmpty() || pinned.isNotEmpty()) line("pinned") { Pinned(liked.isNotEmpty(), pinned, actions, Modifier.padding(horizontal = GridEdge).padding(bottom = 8.dp)) }
             if (state.albums.isEmpty() && added.isEmpty() && playlists.isEmpty()) { line("none") { NoLibrary(state, actions) }; return@LazyVerticalGrid }
             line("shelves") {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = GridEdge, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
