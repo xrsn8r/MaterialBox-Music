@@ -1,5 +1,6 @@
 package app.materialbox.music.sync
 
+import app.materialbox.music.connect.Account
 import app.materialbox.music.data.attempt
 import app.materialbox.music.data.writeWhole
 import kotlinx.coroutines.CoroutineScope
@@ -59,6 +60,9 @@ class MusicSync(http: OkHttpClient, private val file: File, private val scope: C
     @Volatile private var kept = Kept()
     private val _state = MutableStateFlow(SyncState())
     val state: StateFlow<SyncState> = _state
+    private val _account = MutableStateFlow<Account?>(null)
+    /** For Connect, once everything it needs is there. */
+    val account: StateFlow<Account?> = _account
 
     /**
      * Call once everything that's synced was read from storage, or it would look like it was all removed.
@@ -73,7 +77,10 @@ class MusicSync(http: OkHttpClient, private val file: File, private val scope: C
         scope.launch { changes.debounce(SETTLE_MS).collect { request() } }
     }
 
-    private fun publish() = _state.update { it.copy(server = kept.server, signedIn = kept.token != null, profile = kept.profile, key = kept.key, last = kept.last) }
+    private fun publish() {
+        _state.update { it.copy(server = kept.server, signedIn = kept.token != null, profile = kept.profile, key = kept.key, last = kept.last) }
+        _account.value = kept.run { Account(server ?: return@run null, token ?: return@run null, profile?.id ?: return@run null, key?.let(SyncKey::parse) ?: return@run null) }
+    }
 
     /** Written before anyone hears of it, and never half done. */
     private suspend fun keep(new: Kept) = withContext(NonCancellable) {

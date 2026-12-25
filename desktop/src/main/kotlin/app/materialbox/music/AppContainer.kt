@@ -1,5 +1,6 @@
 package app.materialbox.music
 
+import app.materialbox.music.connect.Connect
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.materialbox.music.data.Addition
 import app.materialbox.music.data.AddonException
@@ -55,13 +56,15 @@ class AppContainer(private val dir: File = home(), services: Services = Services
     override fun clearCache() = cache.clear()
 
     override val offline = Offline(File(dir, "offline.json"), { downloadFolder }, source, ::song, scope, played = cache::file)
-    internal val server = SongServer(source, cache, offline::file) { id -> if (id == player.now.value.songId) learn(id) }
+    internal val server = SongServer(source, cache, offline::file) { id -> if (id == own.now.value.songId) learn(id) }
     private val tags = TagReader(server::url)
 
-    override val player: PlayerConnection = PlayerConnection(scope, File(dir, "queue.json"), server::url, ::song, desk.value.volume,
+    override val own: PlayerConnection = PlayerConnection(scope, File(dir, "queue.json"), server::url, ::song, desk.value.volume,
         // Its tags are read once it's all here, so nothing is loaded twice.
         onLoaded = { if (server.local(it) != null) learn(it) },
         onProblem = { id, reason -> playbackError.value = if (reason == null) null else problem(id, reason) }, options = playerOptions)
+    override val volume = own.loudness
+    override val kind get() = Connect.DESKTOP
     override val updates = Updates(http, scope)
     @Volatile private var connected = true
 
@@ -105,8 +108,8 @@ class AppContainer(private val dir: File = home(), services: Services = Services
 
     /** When the app closes. */
     fun close() {
-        saveDesk(desk.value.copy(volume = player.volume.value))
-        player.close(); tags.close(); server.close()
+        saveDesk(desk.value.copy(volume = own.volume.value))
+        own.close(); tags.close(); server.close()
     }
 
     companion object {

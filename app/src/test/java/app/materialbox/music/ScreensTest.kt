@@ -50,6 +50,8 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import app.materialbox.music.connect.ConnectDevice
+import app.materialbox.music.connect.ConnectState
 import app.materialbox.music.data.SignInCode
 import app.materialbox.music.data.ThemeMode
 import app.materialbox.music.player.NowPlaying
@@ -222,7 +224,7 @@ class ScreensTest {
         show { AppRoot(signedIn = true) }
         signIn()
         val songs = container.library.state.value.albums[1].songs.map { it.id }
-        container.player.pretend(NowPlaying(songs, 1, playing = false, durationMs = 224_000))
+        container.own.pretend(NowPlaying(songs, 1, playing = false, durationMs = 224_000))
         settle(); shot("mini")
         compose.onNodeWithText("Rain on the Depot").performClick()
         compose.mainClock.advanceTimeBy(1_000); settle()
@@ -584,7 +586,7 @@ class ScreensTest {
         show { AppRoot(signedIn = true) }
         signIn()
         val songs = container.library.state.value.albums[1].songs
-        container.player.pretend(NowPlaying(songs.map { it.id }, 1, durationMs = 224_000)); settle()
+        container.own.pretend(NowPlaying(songs.map { it.id }, 1, durationMs = 224_000)); settle()
         compose.onNodeWithText("Rain on the Depot").performClick(); compose.mainClock.advanceTimeBy(1_000); settle()
         compose.onNodeWithContentDescription("Star").performClick(); settle(); shot("starred")
         assertEquals(listOf("Rain on the Depot"), container.liked.songs.value.map { it.title })
@@ -597,6 +599,28 @@ class ScreensTest {
         shows("5 songs"); shows("Not in your TorBox any more"); shows("Its addon is off or removed")
         compose.onNodeWithContentDescription("Options for Transfer").performClick(); compose.waitForIdle()
         compose.onNodeWithText("Remove star").performClick(); shows("4 songs")
+    }
+
+    /** Playing on the PC, with this phone as its remote control. */
+    @Test fun playingOnAnotherDevice() {
+        container.scope.launch { container.signIn("tok") }
+        until { container.library.state.value.albums.size == names.size }
+        val songs = container.library.state.value.albums[1].songs.map { it.id }
+        container.own.pretend(NowPlaying(songs, 0, durationMs = 224_000), positionMs = 0)
+        show { AppRoot(signedIn = true) }; settle()
+        val pc = ConnectDevice("pc", "Desk-pc", phone = false); val phone = ConnectDevice("me", "Pixel", phone = true, self = true); val tablet = ConnectDevice("tab", "Tablet", phone = true)
+        container.connect.pretend(ConnectState(ConnectState.Status.ONLINE, listOf(pc, phone, tablet), elsewhere = pc), NowPlaying(songs, 1, durationMs = 224_000, loading = false), level = 0.62f)
+        settle(); compose.onNodeWithText("Desk-pc").assertIsDisplayed(); compose.onNodeWithText("Rain on the Depot").assertIsDisplayed(); shot("connect-mini")
+        compose.onNodeWithText("Rain on the Depot").performClick(); settle(); shot("connect-cover")
+        // The pill says where it plays.
+        compose.onAllNodesWithText("Desk-pc").onLast().performClick(); settle(); shot("connect")
+        compose.onNodeWithText("Paused").assertIsDisplayed(); compose.onNodeWithText("This phone").assertIsDisplayed(); compose.onNodeWithText("Play here").assertIsDisplayed()
+        compose.onNodeWithText("All your devices share one queue.").assertIsDisplayed()
+        assertEquals("62%", compose.onNodeWithContentDescription("Volume").fetchSemanticsNode().config[SemanticsProperties.StateDescription])
+        container.connect.pretend(ConnectState(ConnectState.Status.ONLINE, listOf(pc, phone, tablet), moving = "tab"), NowPlaying(songs, 1, durationMs = 224_000)); settle()
+        compose.onNodeWithText("Moving the music…").assertIsDisplayed(); compose.onNodeWithText("Paused · This phone").assertIsDisplayed(); compose.onNodeWithText("Connect").assertIsDisplayed()
+        container.connect.pretend(ConnectState(), NowPlaying(songs, 1, durationMs = 224_000)); settle()
+        compose.onNodeWithText("Sign in under Settings", substring = true).assertIsDisplayed(); shot("connect-signed-out")
     }
 
     @Test fun nowPlaying() = playing(ThemeMode.DARK, "playing-dark")
@@ -636,7 +660,7 @@ class ScreensTest {
         until { container.library.state.value.albums.size == names.size }
         val state = container.library.state.value
         val album = state.albums[1]
-        container.player.pretend(NowPlaying(album.songs.map { it.id }, 1, durationMs = 224_000, playing = true, shuffle = true), positionMs = 29_000)
+        container.own.pretend(NowPlaying(album.songs.map { it.id }, 1, durationMs = 224_000, playing = true, shuffle = true), positionMs = 29_000)
         show(mode) {
             val sheet = rememberPlayerSheet()
             LaunchedEffect(Unit) { sheet.open.snapTo(1f) }
@@ -664,17 +688,17 @@ class ScreensTest {
         if (byWord) assertTrue(kotlinx.coroutines.runBlocking { container.lyrics.find("The Meadowlarks", "Rain on the Depot", album.title, 224_000) }.lyrics!!.byWord)
 
         compose.onNodeWithText("Queue").performClick()
-        container.player.pretend(container.player.now.value.copy(queue = album.songs.take(3).map { it.id } + state.albums[2].songs.take(2).map { it.id }, added = state.albums[2].songs.take(2).map { it.id }.toSet()), positionMs = 29_000); look("$name-queue")
+        container.own.pretend(container.own.now.value.copy(queue = album.songs.take(3).map { it.id } + state.albums[2].songs.take(2).map { it.id }, added = state.albums[2].songs.take(2).map { it.id }.toSet()), positionMs = 29_000); look("$name-queue")
         if (!name.endsWith("wide")) { compose.onNodeWithText("Related songs").assertIsDisplayed(); compose.onNodeWithText("Endless queue").assertExists() }
 
         // Far enough along to see the whole wave.
         compose.onNodeWithText("Queue").performClick()
-        container.player.pretend(container.player.now.value.copy(playing = false)); repeat(3) { compose.mainClock.advanceTimeBy(300) }
-        container.player.pretend(container.player.now.value.copy(playing = true), positionMs = 141_000); look("$name-far")
+        container.own.pretend(container.own.now.value.copy(playing = false)); repeat(3) { compose.mainClock.advanceTimeBy(300) }
+        container.own.pretend(container.own.now.value.copy(playing = true), positionMs = 141_000); look("$name-far")
 
         // A song without lyrics says so.
         compose.onNodeWithText("Lyrics").performClick()
-        container.player.pretend(container.player.now.value.copy(queue = album.songs.map { it.id }, added = emptySet(), index = 2, playing = false))
+        container.own.pretend(container.own.now.value.copy(queue = album.songs.map { it.id }, added = emptySet(), index = 2, playing = false))
         until { compose.mainClock.advanceTimeBy(100); compose.onAllNodesWithText("No lyrics for this song").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Lyrics").performClick(); look("$name-paused")
         compose.onNodeWithContentDescription("Play").assertIsDisplayed()

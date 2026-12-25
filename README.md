@@ -16,6 +16,7 @@ A music player for Android and Windows, for the music in your own [TorBox](https
 - **Liked Songs:** tap the star on the player, and the song goes into a playlist in your library.
 - **Keep it for good:** a switch puts your music into TorBox's Airlock by itself, so it isn't deleted after 30 days without use.
 - **The same on every device:** sign in to your own [MaterialBox server](https://github.com/xrsn8r/MaterialBox/tree/main/server) (1.14.0 or later) to sync liked songs, playlists, addons and settings. It's all encrypted on your device first, so the server can't read it.
+- **Connect:** all your devices share one queue. See what's playing on another one, control it from the one in your hand, and move the music over without losing your place. It goes through the same server (1.15.0 or later), which can't read what you play.
 - **Offline:** download albums or songs to your phone, on Wi-Fi only unless you say otherwise. On Windows they're ordinary music files in a folder you can open.
 - **Plays in the background**, with controls on the lock screen, headphones and watches, and with the media keys on a PC.
 - **Keeps what you've played** for a while (up to 2 GB), so hearing it again uses no data.

@@ -46,7 +46,17 @@ class PlaybackService : MediaSessionService() {
         player.addListener(Learning(player))
         player.setShuffleOrder(QueueOrder(emptyList()))
         player.addListener(object : Player.Listener {
-            override fun onShuffleModeEnabledChanged(on: Boolean) { if (on) player.setShuffleOrder(QueueOrder.startingWith(player.currentMediaItemIndex, player.mediaItemCount)) }
+            private var given = false
+            override fun onShuffleModeEnabledChanged(on: Boolean) {
+                if (given) given = false else if (on) player.setShuffleOrder(QueueOrder.startingWith(player.currentMediaItemIndex, player.mediaItemCount))
+            }
+            // Songs that come with an order of their own keep it.
+            override fun onTimelineChanged(timeline: Timeline, reason: Int) {
+                val handed = container.own.handed?.takeIf { h -> h.queue.size == player.mediaItemCount && h.order.size == h.queue.size && h.queue.indices.all { player.getMediaItemAt(it).mediaId == h.queue[it] } } ?: return
+                container.own.handed = null
+                player.setShuffleOrder(QueueOrder(handed.order))
+                if (!player.shuffleModeEnabled) { given = true; player.shuffleModeEnabled = true }
+            }
         })
         session = MediaSession.Builder(this, player)
             .setSessionActivity(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))

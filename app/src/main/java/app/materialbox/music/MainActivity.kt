@@ -3,6 +3,7 @@ package app.materialbox.music
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -59,6 +60,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); container.player.connect(); container.updates.appOpened(); container.sync.request(500) }
-    override fun onStop() { super.onStop(); container.player.saveNow(); container.sync.flush() }
+    /** While another device plays, the buttons on the side are for that one. */
+    override fun onKeyDown(code: Int, event: KeyEvent): Boolean {
+        val by = when (code) { KeyEvent.KEYCODE_VOLUME_UP -> 1; KeyEvent.KEYCODE_VOLUME_DOWN -> -1; else -> return super.onKeyDown(code, event) }
+        val level = container.connect.level.value ?: return super.onKeyDown(code, event)
+        container.connect.setLevel((level + by / 16f).coerceIn(0f, 1f))
+        return true
+    }
+
+    override fun onStart() { super.onStart(); container.own.connect(); container.connect.visible(true); container.updates.appOpened(); container.sync.request(500) }
+    override fun onStop() { super.onStop(); container.own.saveNow(); container.connect.visible(false); container.sync.flush() }
 }

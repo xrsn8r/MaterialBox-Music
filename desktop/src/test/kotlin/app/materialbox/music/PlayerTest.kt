@@ -1,5 +1,6 @@
 package app.materialbox.music
 
+import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.Offline
 import app.materialbox.music.player.Repeat
 import app.materialbox.music.player.findMpv
@@ -31,7 +32,7 @@ class PlayerTest {
     private val fromCdn get() = box.asked.count { "/cdn/" in it }
     private lateinit var box: FakeTorBox
     private lateinit var app: AppContainer
-    private val player get() = app.player
+    private val player get() = app.own
     private val now get() = player.now.value
     private lateinit var ids: List<String>
 
@@ -104,12 +105,12 @@ class PlayerTest {
         until("next") { now.songId == ids[2] && now.playing }
         main { player.previous() }
         until("previous") { now.songId == ids[1] && now.playing && player.positionMs > 50 }
-        main { player.cycleRepeat() }; assertEquals(Repeat.ALL, now.repeat)
+        main { player.repeat(Repeat.ALL) }; assertEquals(Repeat.ALL, now.repeat)
         main { player.skipTo(2) }
         until("last") { now.songId == ids[2] && now.playing }
         main { player.seekTo(3500) }
         until("round to the first") { now.songId == ids[0] && now.playing }
-        main { player.cycleRepeat() }; assertEquals(Repeat.ONE, now.repeat)
+        main { player.repeat(Repeat.ONE) }; assertEquals(Repeat.ONE, now.repeat)
         until("ready") { now.playing && player.positionMs > 200 }
         main { player.seekTo(3500) }
         delay(1500)
@@ -125,10 +126,35 @@ class PlayerTest {
         until("the one put next") { now.songId == ids[2] && now.playing }
         main { player.remove(1) }
         until("the one after it") { now.songId == ids[1] && now.playing && now.queue == listOf(ids[0], ids[1]) }
-        main { player.toggleShuffle() }; assertTrue(now.shuffle); assertEquals(ids[1], now.songId)
+        main { player.shuffle(true) }; assertTrue(now.shuffle); assertEquals(ids[1], now.songId)
         main { player.stop() }
         assertNull(now.songId)
         delay(300); assertNull(now.songId)
+    }
+
+    @Test fun itTakesOverWhatPlayedElsewhere() = runBlocking {
+        main { player.play(listOf(ids[0])) }; until("playing") { now.playing }
+        val theirs = NowPlaying(ids, 1, shuffle = true, repeat = Repeat.ALL, order = listOf(2, 1, 0), added = setOf(ids[2]))
+        main { player.load(theirs, 1500, play = true) }
+        assertEquals(theirs.order, now.order); assertEquals(theirs.added, now.added); assertEquals(Repeat.ALL, now.repeat)
+        until("on from there") { now.songId == ids[1] && now.playing && player.positionMs in 1600..3500 }
+        until("in their order", 15) { now.songId == ids[0] && now.playing }
+        main { player.load(theirs.copy(index = 2, order = null), 2000, play = false) }
+        delay(500); assertFalse(now.playing); assertEquals(2, now.index); assertEquals(2000L, main { player.positionMs }); assertFalse(now.shuffle)
+        main { player.toggle() }; until("when asked") { now.songId == ids[2] && now.playing && player.positionMs in 2100..3900 }
+        main { player.load(NowPlaying(), 0, play = false) }; assertNull(now.songId)
+    }
+
+    @Test fun theVeryEndOfASong() = runBlocking {
+        for (from in listOf(3_700L, 3_800L, 3_850L, 3_900L, 3_950L, 3_990L, 4_000L, 4_400L)) {
+            main { player.load(NowPlaying(ids, 0), from, play = true) }
+            until("the next one, from $from") { now.index == 1 && now.playing }
+            assertNull(app.playbackError.value)
+        }
+        main { player.load(NowPlaying(ids, 2), 3_800, play = true) }
+        until("the end") { !now.playing && !now.loading && now.index == 2 }
+        assertNull(app.playbackError.value)
+        main { player.toggle() }; until("from the start") { now.index == 0 && now.playing }
     }
 
     @Test fun itComesBackWhereItWas() = runBlocking {

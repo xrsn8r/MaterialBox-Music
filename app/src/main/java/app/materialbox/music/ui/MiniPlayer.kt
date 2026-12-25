@@ -30,7 +30,8 @@ import dev.chrisbanes.haze.HazeState
 fun MiniPlayer(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Float, haze: HazeState, modifier: Modifier = Modifier) {
     val container = LocalAppContainer.current
     val state by container.library.state.collectAsStateWithLifecycle()
-    val error by container.playbackError.collectAsStateWithLifecycle()
+    val error by container.connect.problem.collectAsStateWithLifecycle()
+    val elsewhere = rememberElsewhere()
     val at = rememberPosition(now)
     val fill = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
     Row(
@@ -43,7 +44,7 @@ fun MiniPlayer(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Float, h
         Cover(state.album(song.albumId), Modifier.size(48.dp), CircleShape, song)
         Column(Modifier.weight(1f)) {
             Text(song.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(
+            if (error == null && elsewhere != null) PlayingOn(elsewhere) else Text(
                 error ?: song.artist ?: song.album, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Lyrics
@@ -113,8 +114,7 @@ private fun Player(sheet: PlayerSheet, shortcuts: Shortcuts) {
     OnBack(entry != null && app.nav.previousBackStackEntry != null) { app.nav.popBackStack() }
     val now by container.player.now.collectAsStateWithLifecycle()
     val library by container.library.state.collectAsStateWithLifecycle()
-    val added by container.addons.songs.collectAsStateWithLifecycle()
-    val song = now.songId?.let { library.songs[it] ?: added[it] }
+    val song = now.songId?.let(rememberSongs())
     LaunchedEffect(now.songId, library.loaded) { if (now.songId == null) sheet.close() }
     val haze = rememberHazeState()
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -176,7 +176,8 @@ private val BarHeight = 80.dp
 private fun PlayerBar(now: NowPlaying, song: Song, sheet: PlayerSheet, actions: Actions, haze: HazeState, roomy: Boolean, modifier: Modifier) {
     val container = LocalAppContainer.current; val player = container.player
     val library by container.library.state.collectAsStateWithLifecycle()
-    val error by container.playbackError.collectAsStateWithLifecycle()
+    val error by container.connect.problem.collectAsStateWithLifecycle()
+    val elsewhere = rememberElsewhere()
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     Row(modifier.fillMaxWidth().height(BarHeight).frosted(haze, RoundedCornerShape(28.dp)).padding(start = 12.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -185,6 +186,7 @@ private fun PlayerBar(now: NowPlaying, song: Song, sheet: PlayerSheet, actions: 
                 Text(song.title, Modifier.clip(RoundedCornerShape(6.dp)).clickable { sheet.open() }, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val artist = song.artist
                 if (error != null) Text(error!!, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                else if (elsewhere != null) PlayingOn(elsewhere)
                 else if (artist != null) Text(artist, Modifier.clip(RoundedCornerShape(6.dp)).clickable { actions.artist(library.artistOf(song) ?: artist) }, style = MaterialTheme.typography.bodySmall, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             val liked = isLiked(song)
@@ -200,7 +202,8 @@ private fun PlayerBar(now: NowPlaying, song: Song, sheet: PlayerSheet, actions: 
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton({ sheet.asked = PlayerView.LYRICS; sheet.open() }) { Icon(Icons.Rounded.Lyrics, "Lyrics", tint = quiet) }
             IconButton({ sheet.asked = PlayerView.QUEUE; sheet.open() }) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", tint = quiet) }
-            val volume = rememberVolume()!!
+            IconButton({ sheet.asked = PlayerView.CONNECT; sheet.open() }) { Icon(Icons.Rounded.Devices, "Connect", tint = if (elsewhere != null) MaterialTheme.colorScheme.primary else quiet) }
+            val volume = rememberVolume() ?: return@Row
             var before by remember { mutableStateOf(0.8f) }
             IconButton({ if (volume.level > 0f) { before = volume.level; volume.set(0f) } else volume.set(before) }) { Icon(if (volume.level > 0f) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff, if (volume.level > 0f) "Mute" else "Unmute", tint = quiet) }
             if (roomy) BarLine(volume.level, "Volume", "${(volume.level * 100).toInt()}%", Modifier.width(104.dp)) { volume.set(it) }

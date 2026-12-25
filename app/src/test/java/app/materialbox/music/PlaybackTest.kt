@@ -7,11 +7,14 @@ import android.net.NetworkCapabilities
 import android.os.Looper
 import androidx.media3.session.MediaSessionService
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
+import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.PlaybackService
+import app.materialbox.music.player.Repeat
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -81,6 +84,8 @@ class PlaybackTest {
         app.url = box.url
         val service = serviceController.create().get()
         shadowOf(app).setComponentNameAndServiceForBindService(ComponentName(app, PlaybackService::class.java), service.onBind(Intent(MediaSessionService.SERVICE_INTERFACE)))
+        // Everything is read from storage by then, which can take a while on a busy computer.
+        until("ready") { container.starting.isCompleted }
         container.scope.launch { container.signIn("tok") }
         until("library") { container.library.state.value.albums.isNotEmpty() }
         endless(false)
@@ -133,6 +138,25 @@ class PlaybackTest {
         until("next song") { container.player.now.value.index == 1 && container.player.now.value.playing }
         container.player.toggle()
         until("paused") { !container.player.now.value.playing }
+    }
+
+    @Test fun takesOverWhatPlayedElsewhere() {
+        container.player.play(songs.take(1)); until("playing") { container.player.now.value.playing }
+        val many = songs + songs + songs
+        val theirs = NowPlaying(many, 3, shuffle = true, repeat = Repeat.ALL, order = listOf(5, 3, 1, 0, 2, 4), added = setOf(songs[1]))
+        fun now() = container.own.now.value
+        container.own.load(theirs, 1_500, play = true)
+        until("on from there") { now().playing && now().index == 3 && container.own.positionMs >= 1_500 }
+        assertEquals(theirs.order, now().order); assertEquals(many, now().queue); assertEquals(theirs.added, now().added); assertEquals(Repeat.ALL, now().repeat)
+        container.own.next(); until("in their order") { now().index == 1 && now().playing }
+        // Put in the right place when it's shuffled, and still the same order otherwise.
+        container.own.playNext(songs.take(1)); until("next") { now().order == listOf(6, 4, 1, 2, 0, 3, 5) }
+        container.own.load(theirs.copy(index = 0, shuffle = false, order = null), 2_000, play = false)
+        until("quiet") { !now().playing && now().index == 0 && !now().shuffle && now().queue == many }
+        val links = linksGiven; repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(5) }
+        assertEquals("Nothing is loaded before it's played", links, linksGiven); assertEquals(2_000L, container.own.positionMs); assertNull(now().order)
+        container.player.toggle(); until("when asked") { now().playing && container.own.positionMs >= 2_000 }
+        val jumps = now().jumps; container.player.seekTo(500); until("a jump") { now().jumps > jumps }
     }
 
     @Test fun getsANewLinkWhenTheOldOneClosed() {

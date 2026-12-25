@@ -1,5 +1,7 @@
 package app.materialbox.music
 
+import app.materialbox.music.connect.Connect
+import app.materialbox.music.player.MediaVolume
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
@@ -73,7 +75,9 @@ class AppContainer(private val app: Application, services: Services = Services()
 
     /** Where songs play from: downloaded, played before, TorBox, or the addon they came from. */
     val audio: DataSource.Factory by lazy { offline.over(online(streaming())) }
-    override val player = PlayerConnection(app, scope, File(app.filesDir, "queue.json"))
+    override val own = PlayerConnection(app, scope, File(app.filesDir, "queue.json"))
+    override val volume = MediaVolume(app).takeIf { !it.fixed }
+    override val kind get() = Connect.PHONE
     override val updates = Updates(app, http, scope)
 
     init { start(connectPlayer) }

@@ -84,8 +84,7 @@ private fun Player() {
     val sheet = rememberPlayerSheet()
     val now by container.player.now.collectAsStateWithLifecycle()
     val library by container.library.state.collectAsStateWithLifecycle()
-    val added by container.addons.songs.collectAsStateWithLifecycle()
-    val song = now.songId?.let { library.songs[it] ?: added[it] }
+    val song = now.songId?.let(rememberSongs())
     LaunchedEffect(now.songId, library.loaded) { if (now.songId == null) sheet.close() }
 
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()

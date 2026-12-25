@@ -1,5 +1,7 @@
 package app.materialbox.music
 
+import app.materialbox.music.connect.Connect
+import app.materialbox.music.connect.Link
 import app.materialbox.music.data.Addition
 import app.materialbox.music.data.AddonAlbum
 import app.materialbox.music.data.Addons
@@ -30,8 +32,10 @@ import app.materialbox.music.data.Unison
 import app.materialbox.music.data.attempt
 import app.materialbox.music.data.nameKey
 import app.materialbox.music.player.Links
+import app.materialbox.music.player.MusicPlayer
 import app.materialbox.music.player.Offline
 import app.materialbox.music.player.PlayerConnection
+import app.materialbox.music.player.Volume
 import app.materialbox.music.sync.MusicSync
 import app.materialbox.music.sync.SyncedAddons
 import app.materialbox.music.sync.SyncedLikes
@@ -40,12 +44,14 @@ import app.materialbox.music.sync.SyncedSettings
 import app.materialbox.music.update.Updates
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -75,7 +81,11 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
 
     abstract val settings: Settings
     abstract val offline: Offline
-    abstract val player: PlayerConnection
+    /** The player on this device. The screens use [player], which can be another device's. */
+    abstract val own: PlayerConnection
+    /** Null when it can't be changed. */
+    abstract val volume: Volume?
+    protected abstract val kind: String
     abstract val updates: Updates
     /** Songs you've played, kept for a while. */
     abstract val cachedBytes: Long
@@ -130,16 +140,31 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
 
     /** A link or torrent file that another app opened or shared, waiting to be added. */
     val incoming = MutableStateFlow<Addition?>(null)
-    val endless: Endless by lazy { Endless(player.now, settings.prefs.map { it?.endless == true }, { library.state.value }, ::song,
+    val endless: Endless by lazy { Endless(own.now, settings.prefs.map { it?.endless == true }, { library.state.value }, ::song,
         related = { if (looksUp) covers.mix(it) else emptyList() },
         search = { if (settings.prefs.value?.endlessAddons == true && addons.installed.value.any { it.on }) ::findSong else null },
         reachable = ::reachable,
-        add = { song, queue -> addons.remember(listOf(song)); player.extend(song.id, queue) }) }
+        add = { song, queue -> addons.remember(listOf(song)); own.extend(song.id, queue) }) }
     /** Why the current song isn't playing, in words for the screen. */
     val playbackError = MutableStateFlow<String?>(null)
 
     /** A song by its id, from the library or an addon. */
-    fun song(id: String): Song? = library.state.value.songs[id] ?: addons.songs.value[id]
+    fun song(id: String): Song? = library.state.value.songs[id] ?: addons.songs.value[id] ?: connect.songs.value[id]
+
+    val connect: Connect by lazy { Connect(File(files, "connect.json"), scope, kind, own, volume, playbackError, ::song, ::meet, refused = { sync.request(0) }, wire = { quiet -> Link(http, ::online, quiet) }) }
+    val player: MusicPlayer get() = connect.player
+
+    private val met = HashSet<String>()
+    /** Songs another device put in the shared queue, which this one may not have heard of yet. */
+    private fun meet(songs: List<Song>) {
+        addons.remember(songs.filter { it.id !in addons.songs.value })
+        // Added to TorBox a moment ago, elsewhere.
+        val new = songs.filter { !it.fromAddon && it.id !in library.state.value.songs && met.add(it.id) }
+        if (new.isNotEmpty()) scope.launch { library.refresh(quiet = true) }
+    }
+
+    /** Done once everything is read from storage. */
+    lateinit var starting: Job private set
 
     protected fun start(connectPlayer: Boolean) {
         scope.launch { endless.run() }
@@ -149,7 +174,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
                 for (wait in listOf(20_000L, 60_000L)) { delay(wait); if (settings.prefs.value?.airlock == true) library.refresh(quiet = true) }
             }
         }
-        scope.launch {
+        starting = scope.launch {
             liked.load()
             library.load()
             addons.load()
@@ -158,7 +183,8 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
             playlists.load()
             airlock.load()
             sync.start(merge(liked.stars, playlists.all, addons.installed, settings.changes), startOver = liked.unreadable || playlists.unreadable || addons.unreadable)
-            if (connectPlayer) player.connect()
+            if (connectPlayer) own.connect()
+            connect.start(combine(sync.account, settings.prefs) { a, p -> a.takeIf { p?.token != null } })
             if (settings.prefs.first { it != null }?.token != null) library.refresh()
         }
     }
@@ -176,7 +202,8 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
     }
 
     suspend fun signOut() {
-        player.stop()
+        connect.stop()
+        own.stop()
         offline.removeAll()
         settings.setToken(null)
         links.clear()

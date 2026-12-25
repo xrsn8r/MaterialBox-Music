@@ -31,6 +31,10 @@ data class NowPlaying(
     val added: Set<String> = emptySet(),
     /** Changes when other songs are played, not when some are added. */
     val number: Int = 0,
+    /** Places in the queue in the order they play. Null unless it's shuffled. */
+    val order: List<Int>? = null,
+    /** Goes up with every jump to another place in a song. */
+    val jumps: Int = 0,
 ) {
     val songId: String? get() = queue.getOrNull(index)
 
@@ -39,7 +43,9 @@ data class NowPlaying(
 
 /** What's kept of the queue between two starts of the app. */
 @Serializable
-internal data class SavedQueue(val songs: List<String>, val index: Int, val positionMs: Long, val added: Set<String> = emptySet())
+internal data class SavedQueue(val songs: List<String>, val index: Int, val positionMs: Long, val added: Set<String> = emptySet(), val order: List<Int>? = null, val repeat: Int = Repeat.OFF) {
+    fun nowPlaying() = NowPlaying(songs, index.coerceIn(songs.indices), shuffle = order != null, repeat = repeat, added = added, order = order)
+}
 
 /** A song that is, or will be, on this device for good. */
 data class Saved(val done: Boolean, val progress: Float = 0f, val failed: Boolean = false)

@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -36,15 +37,22 @@ class PlayerConnection(
     /** The song couldn't be played: its id and mpv's reason. Null when all is well again. */
     private val onProblem: (id: String?, reason: String?) -> Unit,
     private val options: List<String> = emptyList(),
-) {
+) : OwnPlayer {
     private class Item(val id: String)
     private enum class Phase { IDLE, LOADING, READY, ENDED }
 
     private val _now = MutableStateFlow(NowPlaying())
-    val now: StateFlow<NowPlaying> = _now
+    override val now: StateFlow<NowPlaying> = _now
+    private val _ready = MutableStateFlow(false)
+    override val ready: StateFlow<Boolean> = _ready
     private val _volume = MutableStateFlow(volume)
     /** 0 to 100. */
     val volume: StateFlow<Int> = _volume
+    private val level = MutableStateFlow(volume / 100f)
+    val loudness = object : Volume {
+        override val level: StateFlow<Float> = this@PlayerConnection.level
+        override fun set(to: Float) = setVolume(Math.round(to * 100))
+    }
 
     private var queue = emptyList<Item>()
     private var index = 0
@@ -56,26 +64,36 @@ class PlayerConnection(
     private var durationMs = 0L
     private var added = emptySet<String>()
     private var number = 0
+    private var jumps = 0
 
     // The position, as last heard from mpv. It's worked out from there while a song plays.
     private var heardMs = 0L
     private var heardAt = 0L
     private var deafUntil = 0L
     private val moving get() = wanted && phase == Phase.READY && !stalled
-    val positionMs: Long get() = if (moving) (heardMs + (System.nanoTime() - heardAt) / 1_000_000).coerceIn(0, if (durationMs > 0) durationMs else Long.MAX_VALUE) else heardMs
+    override val positionMs: Long get() = if (moving) (heardMs + (System.nanoTime() - heardAt) / 1_000_000).coerceIn(0, if (durationMs > 0) durationMs else Long.MAX_VALUE) else heardMs
     private fun at(ms: Long) { heardMs = ms; heardAt = System.nanoTime() }
 
     /** Puts back the songs from last time, paused. */
     fun connect() {
-        if (queue.isNotEmpty()) return
-        val saved = runCatching { Json.decodeFromString(SavedQueue.serializer(), file.readText()) }.getOrNull() ?: return
-        if (saved.songs.isEmpty()) return
-        added = saved.added; number++
-        queue = saved.songs.map(::Item); index = saved.index.coerceIn(queue.indices); at(saved.positionMs)
-        show()
+        val saved = if (queue.isEmpty()) runCatching { Json.decodeFromString(SavedQueue.serializer(), file.readText()) }.getOrNull() else null
+        if (saved != null && saved.songs.isNotEmpty()) load(saved.nowPlaying(), saved.positionMs, play = false)
+        _ready.value = true
     }
 
-    fun play(songs: List<String>, start: Int = 0, shuffle: Boolean = false) {
+    override fun load(from: NowPlaying, positionMs: Long, play: Boolean) {
+        if (from.queue.isEmpty()) return stop()
+        added = from.added; number++
+        queue = from.queue.map(::Item); index = from.index.coerceIn(queue.indices); order = from.order?.takeIf { it.size == queue.size }?.let(::PlayOrder)
+        if (from.repeat != repeat) repeat(from.repeat)
+        if (play) return open(play = true, from = positionMs)
+        phase = Phase.IDLE; wanted = false; stalled = false; durationMs = 0; at(positionMs)
+        engineIfRunning { it.command("stop") }
+        onProblem(null, null)
+        changed()
+    }
+
+    override fun play(songs: List<String>, start: Int, shuffle: Boolean) {
         if (songs.isEmpty()) return
         added = emptySet(); number++
         queue = songs.map(::Item)
@@ -90,13 +108,13 @@ class PlayerConnection(
         if (at <= index && queue.size > songs.size) index += songs.size
     }
 
-    fun playNext(songs: List<String>) {
+    override fun playNext(songs: List<String>) {
         added = added - songs.toSet()
         insert(if (queue.isEmpty()) 0 else index + 1, songs)
         changed()
     }
 
-    fun addToQueue(songs: List<String>) {
+    override fun addToQueue(songs: List<String>) {
         // What you add yourself comes before what the endless queue came up with.
         val at = if (order != null) null else (index + 1 until queue.size).firstOrNull { queue[it].id in added }
         added = added - songs.toSet()
@@ -112,7 +130,7 @@ class PlayerConnection(
         if (phase == Phase.ENDED && wanted) { index = this.queue.lastIndex; open(play = true) } else changed()
     }
 
-    fun remove(index: Int) {
+    override fun remove(index: Int) {
         if (index !in queue.indices) return
         val current = index == this.index
         val following = if (current) neighbour(1, repeat == Repeat.ALL)?.takeIf { it != index } else null
@@ -131,7 +149,7 @@ class PlayerConnection(
         changed()
     }
 
-    fun toggle() {
+    override fun toggle() {
         if (queue.isEmpty()) return
         when {
             wanted && (phase == Phase.READY || phase == Phase.LOADING) -> pause(true)
@@ -141,22 +159,23 @@ class PlayerConnection(
         }
     }
 
+    override fun pause() { if (wanted) pause(true) }
     private fun pause(on: Boolean) {
         at(positionMs); wanted = !on
         engine { it.set("pause", on) }
         show()
     }
 
-    fun next() { go(neighbour(1, repeat == Repeat.ALL) ?: return) }
-    fun previous() {
+    override fun next() { go(neighbour(1, repeat == Repeat.ALL) ?: return) }
+    override fun previous() {
         val before = neighbour(-1, repeat == Repeat.ALL)
         if (positionMs > 3_000 || before == null) seekTo(0) else go(before)
     }
-    fun skipTo(index: Int) { if (index in queue.indices) { this.index = index; open(play = true) } }
+    override fun skipTo(index: Int) { if (index in queue.indices) { this.index = index; open(play = true) } }
     private fun go(to: Int) { index = to; open(play = wanted) }
 
-    fun seekTo(ms: Long) {
-        at(ms)
+    override fun seekTo(ms: Long) {
+        at(ms); jumps++
         when (phase) {
             Phase.READY, Phase.LOADING -> { deafUntil = System.nanoTime() + 400_000_000; engine { it.command("seek", ms / 1000.0, "absolute", "exact") } }
             Phase.ENDED -> open(play = wanted, from = ms)
@@ -165,10 +184,8 @@ class PlayerConnection(
         show()
     }
 
-    fun toggleShuffle() { order = if (order == null) PlayOrder.startingWith(index, queue.size) else null; changed() }
-    fun cycleRepeat() = repeat(Repeat.next(repeat))
-    fun repeatOff() = repeat(Repeat.OFF)
-    private fun repeat(to: Int) { repeat = to; engineIfRunning { it.set("loop-file", if (to == Repeat.ONE) "inf" else "no") }; changed() }
+    override fun shuffle(on: Boolean) { if (on != (order != null)) { order = if (on) PlayOrder.startingWith(index, queue.size) else null; changed() } }
+    override fun repeat(to: Int) { repeat = to; engineIfRunning { it.set("loop-file", if (to == Repeat.ONE) "inf" else "no") }; changed() }
 
     fun stop() {
         added = emptySet(); number++
@@ -180,7 +197,7 @@ class PlayerConnection(
     fun setVolume(to: Int) {
         val v = to.coerceIn(0, 100)
         if (v == _volume.value) return
-        _volume.value = v
+        _volume.value = v; level.value = v / 100f
         engineIfRunning { it.set("volume", v) }
     }
 
@@ -200,7 +217,7 @@ class PlayerConnection(
         val left = if (queue.isEmpty()) 0 else generateSequence(index) { i -> order.let { o -> if (o == null) (i + 1).takeIf { it < queue.size } else o.after(i) } }.drop(1).take(NowPlaying.ENOUGH).count()
         _now.value = NowPlaying(
             ids, index, moving, wanted && (phase == Phase.LOADING || phase == Phase.READY && stalled), order != null, repeat,
-            durationMs, left, wanted && phase != Phase.IDLE, added, number,
+            durationMs, left, wanted && phase != Phase.IDLE, added, number, order?.order, jumps,
         )
     }
 
@@ -212,6 +229,8 @@ class PlayerConnection(
     private val entries = ConcurrentHashMap<Int, Item>()
     /** Counts the songs opened from here, to tell what mpv does by itself from what was asked. */
     private var opened = 0
+    /** Where in the song it was opened. */
+    private var openedAt = 0L
 
     init { scope.launch(Dispatchers.IO) { for (w in work) w() } }
 
@@ -247,7 +266,7 @@ class PlayerConnection(
     /** Plays the current song from [from]. */
     private fun open(play: Boolean, from: Long = 0) {
         val item = queue.getOrNull(index) ?: return
-        phase = Phase.LOADING; wanted = play; stalled = false; at(from); durationMs = song(item.id)?.durationMs ?: 0; opened++
+        openedAt = from; phase = Phase.LOADING; wanted = play; stalled = false; at(from); durationMs = song(item.id)?.durationMs ?: 0; opened++
         onProblem(null, null)
         engine { m ->
             m.set("pause", !play)
@@ -286,7 +305,7 @@ class PlayerConnection(
             // mpv can be faster than its answer to the command, which says which song the number is.
             "start-file" -> scope.launch { started(entry?.let { itemOf(it) }) }
             "file-loaded" -> scope.launch { loaded() }
-            "end-file" -> { val why = e["reason"]?.jsonPrimitive?.contentOrNull; val error = e["file_error"]?.jsonPrimitive?.contentOrNull; val item = entry?.let { entries[it] }; scope.launch { ended(item, why, error) } }
+            "end-file" -> { val why = e["reason"]?.jsonPrimitive?.contentOrNull; val error = e["file_error"]?.jsonPrimitive?.contentOrNull; scope.launch { ended(entry?.let { itemOf(it) }, why, error) } }
             "property-change" -> when (e["name"]?.jsonPrimitive?.contentOrNull) {
                 "time-pos" -> value?.doubleOrNull?.let { s -> scope.launch { if (phase == Phase.READY && System.nanoTime() > deafUntil) at((s * 1000).toLong()) } }
                 "duration" -> value?.doubleOrNull?.let { s -> scope.launch { if (phase == Phase.READY || phase == Phase.LOADING) { durationMs = (s * 1000).toLong(); show() } } }
@@ -299,7 +318,7 @@ class PlayerConnection(
     private fun JsonElement.jsonPrimitiveOrNull() = runCatching { jsonPrimitive }.getOrNull()
 
     private suspend fun itemOf(entry: Int): Item? {
-        repeat(40) { entries[entry]?.let { return it }; kotlinx.coroutines.delay(5) }
+        repeat(40) { entries[entry]?.let { return it }; delay(5) }
         return null
     }
 
@@ -308,7 +327,7 @@ class PlayerConnection(
         if (to < 0) return
         if (phase == Phase.LOADING) { if (to == index) around = null; return }
         // By itself: the song before ended, or a media key was pressed.
-        index = to; phase = Phase.LOADING; stalled = false; at(0); durationMs = song(item.id)?.durationMs ?: 0; around = null; opened++
+        index = to; openedAt = 0; phase = Phase.LOADING; stalled = false; at(0); durationMs = song(item.id)?.durationMs ?: 0; around = null; opened++
         onProblem(null, null)
         show(); save()
     }
@@ -324,16 +343,19 @@ class PlayerConnection(
     private fun ended(item: Item?, why: String?, error: String?) {
         if (item == null || item !== queue.getOrNull(index)) return
         when (why) {
-            "error" -> broke(error.orEmpty())
-            "eof" -> if (phase == Phase.READY) {
-                val following = neighbour(1, repeat == Repeat.ALL)
-                // A song that was added at the very last moment, when mpv had already stopped.
-                if (following != null) { if (around?.second == null) { index = following; open(play = true) } }
-                else { phase = Phase.ENDED; if (durationMs > 0) at(durationMs); show(); save() }
-            }
+            // Opened so close to its end that there was nothing left to hear.
+            "error" -> if (openedAt > 0 && "no audio" in error.orEmpty()) over() else broke(error.orEmpty())
+            // mpv goes on by itself with a song it was told about. If that came at the very last moment, it has already stopped.
+            "eof" -> if (phase == Phase.READY) { if (around?.second == null) over() else { val at = opened; scope.launch { delay(NEXT_MS); if (opened == at && phase == Phase.READY) over() } } }
             // The Stop key. Playing again picks up from here.
             "stop" -> if (phase == Phase.READY && around != null) { at(positionMs); phase = Phase.IDLE; wanted = false; show(); save() }
         }
+    }
+
+    /** The current song is over, and mpv does nothing by itself. */
+    private fun over() {
+        val following = neighbour(1, repeat == Repeat.ALL)
+        if (following != null) { index = following; open(play = wanted) } else { phase = Phase.ENDED; if (durationMs > 0) at(durationMs); show(); save() }
     }
 
     private fun broke(reason: String) {
@@ -346,7 +368,7 @@ class PlayerConnection(
 
     private var lastSaved: SavedQueue? = null
     private val disk = Dispatchers.IO.limitedParallelism(1)
-    private fun saved() = SavedQueue(queue.map { it.id }, index, positionMs, added)
+    private fun saved() = SavedQueue(queue.map { it.id }, index, positionMs, added, order?.order, repeat)
     private fun save() {
         val now = saved()
         if (now == lastSaved) return
@@ -365,5 +387,9 @@ class PlayerConnection(
     /** For rendering screens without a player. */
     fun pretend(now: NowPlaying, positionMs: Long = 0) { _now.value = now; heardMs = positionMs }
 
-    companion object { const val MISSING = "The player is missing. Install MB Music again." }
+    companion object {
+        const val MISSING = "The player is missing. Install MB Music again."
+        /** How long mpv may take to begin the next song by itself. */
+        private const val NEXT_MS = 500L
+    }
 }

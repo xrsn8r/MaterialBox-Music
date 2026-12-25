@@ -1,6 +1,5 @@
 package app.materialbox.music.ui
 
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -19,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -28,7 +28,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
+import app.materialbox.music.data.Song
 import app.materialbox.music.player.NowPlaying
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -56,13 +58,23 @@ internal fun Modifier.dragsSheet(sheet: PlayerSheet, height: Float) = draggable(
     rememberDraggableState { sheet.drag(-it / height) }, Orientation.Vertical, onDragStopped = { v -> sheet.settle(-v / height) },
 )
 
+/** Finds a song by its id, wherever it's from. */
+@Composable
+internal fun rememberSongs(): (String) -> Song? {
+    val container = LocalAppContainer.current
+    val library by container.library.state.collectAsStateWithLifecycle()
+    val added by container.addons.songs.collectAsStateWithLifecycle()
+    val shared by container.connect.songs.collectAsStateWithLifecycle()
+    return { id -> library.songs[id] ?: added[id] ?: shared[id] }
+}
+
 /** The position, refreshed only while playing and on screen. */
 @Composable
 internal fun rememberPosition(now: NowPlaying): Long {
     val player = LocalAppContainer.current.player
     val lifecycle = LocalLifecycleOwner.current
     var at by remember(now.songId) { mutableLongStateOf(player.positionMs) }
-    LaunchedEffect(now.songId, now.playing, now.durationMs) {
+    LaunchedEffect(now.songId, now.playing, now.durationMs, now.jumps) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             at = player.positionMs
             while (now.playing) { delay(500); at = player.positionMs }

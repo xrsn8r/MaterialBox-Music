@@ -160,36 +160,6 @@ internal fun rememberTorrentPicker(onPicked: (Addition.Torrent?) -> Unit): () ->
     return { pick.launch("*/*") }
 }
 
-/** Null on devices whose volume can't be changed. */
-@Composable
-internal fun rememberVolume(): Volume? {
-    val context = LocalContext.current.applicationContext
-    val volume = remember { MediaVolume(context.getSystemService(AudioManager::class.java)) }
-    DisposableEffect(volume) {
-        val receiver = object : BroadcastReceiver() { override fun onReceive(c: Context?, i: Intent?) = volume.look() }
-        ContextCompat.registerReceiver(context, receiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), ContextCompat.RECEIVER_NOT_EXPORTED)
-        onDispose { context.unregisterReceiver(receiver) }
-    }
-    return volume.takeIf { !it.fixed }
-}
-
-private class MediaVolume(private val audio: AudioManager) : Volume {
-    val fixed = audio.isVolumeFixed
-    private val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-    private fun real() = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-    override var level by mutableFloatStateOf(real().toFloat() / max)
-        private set
-
-    /** The phone only has so many steps. Between two of them the line stays where the finger left it. */
-    fun look() { if ((level * max).roundToInt() != real()) level = real().toFloat() / max }
-
-    override fun set(to: Float) {
-        level = to
-        val step = (to * max).roundToInt()
-        if (step != real()) runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0) }
-    }
-}
-
 /** The player is dark in light mode too, so the clock above it has to turn white while it's open. */
 @Composable
 internal fun LightStatusIcons(sheet: PlayerSheet) {

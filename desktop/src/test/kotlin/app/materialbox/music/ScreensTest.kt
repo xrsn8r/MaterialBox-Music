@@ -24,6 +24,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.runDesktopComposeUiTest
+import app.materialbox.music.connect.ConnectDevice
+import app.materialbox.music.connect.ConnectState
 import app.materialbox.music.data.ThemeMode
 import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.ui.AppRoot
@@ -109,7 +111,7 @@ class ScreensTest {
 
     private fun AppContainer.pretendPlaying(playing: Boolean = false): List<String> {
         val songs = library.state.value.albums.first { it.title == "Night Bus" }.songs.map { it.id }
-        player.pretend(NowPlaying(songs, 1, playing = playing, durationMs = 224_000), 41_000)
+        own.pretend(NowPlaying(songs, 1, playing = playing, durationMs = 224_000), 41_000)
         return songs
     }
 
@@ -151,6 +153,17 @@ class ScreensTest {
         onNodeWithText(words[4]).assertExists()
     }
 
+    @Test fun playingOnThePhone() = shown { app, back ->
+        val songs = app.pretendPlaying()
+        val phone = ConnectDevice("p", "Pixel", phone = true); val pc = ConnectDevice("me", "Desk-pc", phone = false, self = true)
+        runOnUiThread { app.connect.pretend(ConnectState(ConnectState.Status.ONLINE, listOf(phone, pc), elsewhere = phone), NowPlaying(songs, 2, durationMs = 224_000), level = 0.4f) }
+        waitUntil("the phone", 5_000) { onAllNodesWithText("Pixel").fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(400); shot("connect-bar")
+        onNodeWithContentDescription("Connect").tap(this); waitForIdle(); Thread.sleep(700); shot("connect")
+        onNodeWithText("Paused").assertExists(); onNodeWithText("This PC").assertExists()
+        assertTrue(runOnUiThread { back.back() })
+    }
+
     @Test fun aSmallWindow() = shown(840, 600) { app, _ ->
         app.pretendPlaying()
         waitUntil("the bar", 5_000) { onAllNodes(hasContentDescription("Play")).fetchSemanticsNodes().isNotEmpty() }
@@ -160,8 +173,8 @@ class ScreensTest {
 
     @Test fun inLight() = shown(theme = ThemeMode.LIGHT) { app, _ ->
         app.pretendPlaying(); Thread.sleep(500); shot("light")
-        app.player.setVolume(30)
-        onNodeWithContentDescription("Mute").tap(this); assertEquals(0, app.player.volume.value)
-        onNodeWithContentDescription("Unmute").tap(this); assertEquals(30, app.player.volume.value)
+        app.own.setVolume(30)
+        onNodeWithContentDescription("Mute").tap(this); assertEquals(0, app.own.volume.value)
+        onNodeWithContentDescription("Unmute").tap(this); assertEquals(30, app.own.volume.value)
     }
 }

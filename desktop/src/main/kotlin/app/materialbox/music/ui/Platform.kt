@@ -198,13 +198,6 @@ internal fun rememberTorrentPicker(onPicked: (Addition.Torrent?) -> Unit): () ->
     }
 }
 
-@Composable
-internal fun rememberVolume(): Volume? {
-    val player = LocalAppContainer.current.player
-    val now = player.volume.collectAsState()
-    return remember(player) { object : Volume { override val level get() = now.value / 100f; override fun set(to: Float) = player.setVolume(Math.round(to * 100)) } }
-}
-
 /** Buttons to scroll with, as a mouse wheel only goes up and down. They show while the mouse is over the row. */
 @Composable
 internal fun Sideways(state: ScrollableState, modifier: Modifier, content: @Composable () -> Unit) {
