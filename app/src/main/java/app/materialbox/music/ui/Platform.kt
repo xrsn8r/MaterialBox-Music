@@ -1,5 +1,9 @@
 package app.materialbox.music.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import java.io.File
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.gestures.ScrollableState
 import android.content.BroadcastReceiver
@@ -171,5 +175,24 @@ internal fun LightStatusIcons(sheet: PlayerSheet) {
         fun set(on: Boolean) { bars.isAppearanceLightStatusBars = on; bars.isAppearanceLightNavigationBars = on }
         set(light && !covering)
         onDispose { set(light) }
+    }
+}
+
+internal const val shareLabel = "Share"
+
+/** Hands a picture to another app. Only this one folder can be read by others, and only the file they're given. */
+@Composable
+internal fun rememberShare(): suspend (ImageBitmap, String) -> Unit {
+    val context = LocalContext.current; val toast = rememberToast()
+    return { picture, name ->
+        val uri = attempt { withContext(Dispatchers.IO) {
+            val file = File(context.cacheDir, "shared").apply { mkdirs() }.resolve("$name.png")
+            // From the graphics chip's memory into the app's.
+            val bitmap = picture.asAndroidBitmap().let { if (it.config == Bitmap.Config.HARDWARE) it.copy(Bitmap.Config.ARGB_8888, false) else it }
+            file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            FileProvider.getUriForFile(context, "${context.packageName}.share", file)
+        } }.getOrNull()
+        val send = uri?.let { Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, it).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newUri(context.contentResolver, name, it) } }
+        if (send == null || runCatching { context.startActivity(Intent.createChooser(send, null)) }.isFailure) toast("The picture couldn't be shared")
     }
 }

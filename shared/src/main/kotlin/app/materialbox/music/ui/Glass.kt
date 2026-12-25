@@ -19,6 +19,10 @@ import dev.chrisbanes.haze.blur.materials.HazeMaterials
 @Composable
 internal fun glassTint(): Color = with(MaterialTheme.colorScheme) { if (LocalPureBlack.current) surfaceContainerHighest else surfaceContainerHigh }
 
+/** For cards and tiles on a coloured page: the colours come through. */
+@Composable
+internal fun seeThrough(): Color = with(MaterialTheme.colorScheme) { if (LocalDarkTheme.current) onSurface.copy(alpha = 0.09f) else surfaceContainerLowest.copy(alpha = 0.62f) }
+
 /** Frosted glass over the app: Haze blur on Android 16+ (API 36), a translucent surface elsewhere and in Battery Saver. */
 @Composable
 internal fun Modifier.frosted(hazeState: HazeState, shape: Shape = CircleShape): Modifier {

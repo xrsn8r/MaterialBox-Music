@@ -127,7 +127,7 @@ class History(private val dir: File, private val scope: CoroutineScope, private 
 }
 
 /** What was played most in some time. */
-class Listening(val plays: Int, val ms: Long, val songs: List<Top<Song>>, val artists: List<Top<String>>, val albums: List<Top<Album>>, val latest: List<Play>) {
+class Listening(val plays: Int, val ms: Long, val songs: List<Top<Song>>, val artists: List<Top<String>>, val albums: List<Top<Album>>, val latest: List<Play>, /** All of them, not only the ones listed. */ val songCount: Int, val artistCount: Int) {
     /** [last] is the song of it that was heard last. */
     class Top<T>(val what: T, val plays: Int, val last: Song)
 
@@ -135,27 +135,24 @@ class Listening(val plays: Int, val ms: Long, val songs: List<Top<Song>>, val ar
         const val MOST = 50
 
         /** [plays] since [from]. What's in the [library] is shown as it's known there, with its album. */
-        fun since(from: Long, pages: List<HistoryPage>, library: LibraryState): Listening {
-            val plays = pages.flatMap { it.plays }.filter { it.at >= from }.sortedByDescending { it.at }
+        fun since(from: Long, pages: List<HistoryPage>, library: LibraryState, until: Long = Long.MAX_VALUE): Listening {
+            val plays = pages.flatMap { it.plays }.filter { it.at in from..<until }.sortedByDescending { it.at }
             // Added to TorBox again, or played from an addon: it's the same song by its name.
             val names = library.songs.values.associateBy { nameKey(it.title, it.artist) }
             val known = HashMap<Song, Song>(); fun now(s: Song) = known.getOrPut(s) { library.songs[s.id] ?: names[nameKey(s.title, s.artist)] ?: s }
-            fun <T, K : Any> top(key: (Song) -> K?, what: (Song) -> T?): List<Top<T>> {
-                val keys = HashMap<Song, K?>()
-                return plays.groupBy { p -> keys.getOrPut(p.song) { key(now(p.song)) } }.filterKeys { it != null }.values
-                    // The one heard last goes first when two were played as often.
-                    .sortedByDescending { it.size }.take(MOST).mapNotNull { all -> val last = now(all.first().song); what(last)?.let { Top(it, all.size, last) } }
-            }
+            fun <K : Any> by(key: (Song) -> K?): Collection<List<Play>> { val keys = HashMap<Song, K?>(); return plays.groupBy { p -> keys.getOrPut(p.song) { key(now(p.song)) } }.filterKeys { it != null }.values }
+            // The one heard last goes first when two were played as often.
+            fun <T> Collection<List<Play>>.top(what: (Song) -> T?): List<Top<T>> = sortedByDescending { it.size }.take(MOST).mapNotNull { all -> val last = now(all.first().song); what(last)?.let { Top(it, all.size, last) } }
             val byAlbum = library.albums.associateBy { nameKey(it.title, it.artist) }
             // Finding out whose song it is takes a while, and many songs have the same answer.
-            val artists = HashMap<Pair<String?, String>, String?>(); fun by(s: Song) = artists.getOrPut(s.artist to s.albumId) { library.artistOf(s) }
+            val singers = HashMap<Pair<String?, String>, String?>(); fun whose(s: Song) = singers.getOrPut(s.artist to s.albumId) { library.artistOf(s) }
             fun album(s: Song): Album? = library.album(s.albumId) ?: byAlbum[nameKey(s.album, s.artist)]
+            val songs = by { nameKey(it.title, it.artist) }
+            val artists = by { s -> whose(s)?.let(CoverSearch::plain)?.ifEmpty { null } }
             return Listening(
-                plays.size, plays.sumOf { it.song.durationMs },
-                top({ nameKey(it.title, it.artist) }, { it }),
-                top({ s -> by(s)?.let(CoverSearch::plain)?.ifEmpty { null } }, ::by),
-                top({ s -> s.album.takeIf { it.isNotBlank() && s.albumId != MusicParser.LOOSE }?.let { nameKey(it, album(s)?.artist ?: s.artist) } }) { s -> album(s) ?: Album(s.albumId, s.album, s.artist, null, listOf(s), coverUrl = s.coverUrl) },
-                plays.take(MOST).map { it.copy(song = now(it.song)) },
+                plays.size, plays.sumOf { it.song.durationMs }, songs.top { it }, artists.top(::whose),
+                by { s -> s.album.takeIf { it.isNotBlank() && s.albumId != MusicParser.LOOSE }?.let { nameKey(it, album(s)?.artist ?: s.artist) } }.top { s -> album(s) ?: Album(s.albumId, s.album, s.artist, null, listOf(s), coverUrl = s.coverUrl) },
+                plays.take(MOST).map { it.copy(song = now(it.song)) }, songs.size, artists.size,
             )
         }
     }

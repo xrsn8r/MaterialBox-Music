@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -83,6 +84,7 @@ import app.materialbox.music.data.Artist
 import app.materialbox.music.data.LibraryState
 import app.materialbox.music.data.MusicParser
 import app.materialbox.music.data.Owned
+import app.materialbox.music.data.Smart
 import app.materialbox.music.data.Song
 import app.materialbox.music.data.filledFrom
 import app.materialbox.music.data.isSameAs
@@ -92,7 +94,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** What tapping things does, the same on every screen. */
-class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play: (songs: List<Song>, start: Int, shuffle: Boolean) -> Unit, val add: () -> Unit = {}, val liked: () -> Unit = {}, val playlist: (String) -> Unit = {}, val ask: () -> Unit = {}, val history: () -> Unit = {})
+class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play: (songs: List<Song>, start: Int, shuffle: Boolean) -> Unit, val add: () -> Unit = {}, val liked: () -> Unit = {}, val playlist: (String) -> Unit = {}, val ask: () -> Unit = {}, val history: () -> Unit = {}, val smart: (Smart) -> Unit = {}, val recap: (Int) -> Unit = {})
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -120,7 +122,7 @@ private fun NoLibrary(state: LibraryState, actions: Actions) {
 }
 
 @Composable
-internal fun HomeScreen(padding: PaddingValues, actions: Actions, onAddonAlbum: (AddonAlbum) -> Unit = {}) {
+internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyListState, onAddonAlbum: (AddonAlbum) -> Unit = {}) {
     val container = LocalAppContainer.current
     val state by container.library.state.collectAsStateWithLifecycle()
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
@@ -140,30 +142,29 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, onAddonAlbum: 
     val looking by container.discovery.busy.collectAsStateWithLifecycle()
     val discover = remember(found, owned, addons) { found.toShow(owned, addons) }
     LaunchedEffect(addons, state.loaded) { if (addons.isNotEmpty() && state.loaded) container.scope.launch { container.discover() } }
-    val haze = rememberCover(recent.firstOrNull() ?: added.firstOrNull()) ?: discover.rows.firstOrNull()?.albums?.firstOrNull()?.coverUrl
     Refreshable(state, also = { if (addons.isNotEmpty()) container.discover(force = true) }) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = padding) {
+        // On a PC it's behind the side bar too, so it's drawn there.
+        if (isPhone) HomeBackdrop(list)
+        LazyColumn(Modifier.fillMaxSize(), list, padding) {
             item {
-                Box {
-                    CoverHaze(haze, 320.dp)
-                    Column(Modifier.belowStatusBar()) {
-                        ScreenTitle("Home", Modifier.padding(horizontal = 16.dp)) {
-                            FilledTonalIconButton(actions.history) { Icon(Icons.Rounded.History, "Listening history") }
-                            AddButton(actions)
-                        }
-                        if (liked.isNotEmpty() || pinned.isNotEmpty() || quick.isNotEmpty()) Shortcuts(liked.isNotEmpty(), pinned, quick, actions, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
-                        if (state.albums.isNotEmpty() || addons.isNotEmpty()) AskRow(state.albums, actions)
-                        UpdateNotice()
-                        Arrivals(state.arriving, Modifier.padding(horizontal = 16.dp))
-                        if (state.albums.isEmpty()) NoLibrary(state, actions)
-                        else {
-                            if (state.error != null) Text(state.error!!, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                            if (earlier.isNotEmpty()) AlbumRow("Recently played", earlier, actions)
-                            else if (new.isNotEmpty()) AlbumRow("New in your TorBox", new, actions)
-                        }
+                Column(Modifier.belowStatusBar()) {
+                    ScreenTitle("Home", Modifier.padding(horizontal = 16.dp)) {
+                        FilledTonalIconButton(actions.history) { Icon(Icons.Rounded.History, "Listening history") }
+                        AddButton(actions)
+                    }
+                    if (liked.isNotEmpty() || pinned.isNotEmpty() || quick.isNotEmpty()) Shortcuts(liked.isNotEmpty(), pinned, quick, actions, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+                    if (state.albums.isNotEmpty() || addons.isNotEmpty()) AskRow(state.albums, actions)
+                    UpdateNotice()
+                    Arrivals(state.arriving, Modifier.padding(horizontal = 16.dp))
+                    if (state.albums.isEmpty()) NoLibrary(state, actions)
+                    else {
+                        if (state.error != null) Text(state.error!!, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        if (earlier.isNotEmpty()) AlbumRow("Recently played", earlier, actions)
+                        else if (new.isNotEmpty()) AlbumRow("New in your TorBox", new, actions)
                     }
                 }
             }
+            item("for you") { ForYou(actions) }
             if (earlier.isNotEmpty() && new.isNotEmpty()) item { AlbumRow("New in your TorBox", new, actions) }
             items(discover.rows, key = { "discover:${it.title}" }) { AddonAlbums(it.title, it.albums, onAddonAlbum) }
             if (discover.isEmpty && looking) item("looking") { RowTitle("Discover"); Busy() }
@@ -179,7 +180,7 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, onAddonAlbum: 
 /** Asking for a playlist, and playing anything at all. */
 @Composable
 private fun AskRow(albums: List<Album>, actions: Actions) = Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    Surface(actions.ask, Modifier.weight(1f).height(56.dp), shape = CircleShape, color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    Surface(actions.ask, Modifier.weight(1f).height(56.dp), shape = CircleShape, color = seeThrough()) {
         Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
             Text("Describe a playlist", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
@@ -250,6 +251,7 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions) {
     val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
     val liked by LocalAppContainer.current.liked.songs.collectAsStateWithLifecycle()
     val playlists by LocalAppContainer.current.playlists.all.collectAsStateWithLifecycle()
+    val made by LocalAppContainer.current.made.collectAsStateWithLifecycle()
     var shelf by rememberSaveable { mutableStateOf(Shelf.ALBUMS) }
     var order by rememberSaveable { mutableStateOf(Order.TITLE) }
     val saved by LocalAppContainer.current.offline.songs.collectAsStateWithLifecycle()
@@ -298,6 +300,8 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions) {
                         if (playlists.isEmpty()) Message("No playlists yet", "Make one from any songs you like, or paste the link of a public Spotify playlist.") { buttons() }
                         else Box(Modifier.padding(horizontal = GridEdge, vertical = 8.dp)) { buttons() }
                     }
+                    line("smart") { Text("These fill themselves", Modifier.padding(horizontal = GridEdge).padding(top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium.copy(fontFamily = HeaderFont)) }
+                    Smart.entries.forEach { s -> line("smart:$s") { SmartRow(s, made?.lists?.get(s).orEmpty(), state, GridEdge) { actions.smart(s) } } }
                 }
                 Shelf.DOWNLOADED -> {
                     if (downloaded.isEmpty()) line("nothing") { Message("Nothing downloaded yet", "Open an album and tap the arrow next to Shuffle to keep it on your $thisDevice.") }

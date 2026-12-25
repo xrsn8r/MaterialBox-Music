@@ -1,5 +1,9 @@
 package app.materialbox.music
 
+import androidx.compose.ui.semantics.getOrNull
+import app.materialbox.music.data.Smart
+import app.materialbox.music.data.Play
+import app.materialbox.music.data.HistoryPage
 import android.app.Application
 import android.graphics.Bitmap
 import android.os.Looper
@@ -266,6 +270,53 @@ class ScreensTest {
         compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); open("Playback")
         compose.onNodeWithText("Clear history").performScrollTo().performClick(); shows("Clear your listening history?"); compose.onNodeWithText("Clear").performClick()
         until { compose.waitForIdle(); container.history.pages.value.isEmpty() }
+    }
+
+    /** Two years of listening, the newest play a few hours ago. */
+    private fun listenedForAges() {
+        val songs = container.library.state.value.albums.flatMap { it.songs }
+        val day = 24 * 60 * 60_000L; val now = System.currentTimeMillis()
+        val plays = (0 until 700).flatMap { d -> List(1 + d * 7 % 5) { n -> Play(now - d * day - n * 200_000L - 3 * 3_600_000L, songs[(d * n + d % 11) % songs.size].copy(durationMs = 204_000)) } }
+        compose.runOnUiThread { container.history.merge(plays.chunked(50).mapIndexed { i, p -> HistoryPage("p$i", p) }, emptySet()) }
+    }
+
+    @Test fun playlistsThatFillThemselves() {
+        show { AppRoot(signedIn = true) }
+        signIn(); listenedForAges()
+        until { compose.waitForIdle(); compose.onAllNodesWithText("For you").fetchSemanticsNodes().isNotEmpty() }; settle(); shot("home-for-you")
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("For you")); settle(); shot("home-for-you-2")
+        compose.onAllNodesWithText("On repeat").onFirst().performClick(); settle(); compose.mainClock.advanceTimeBy(1_500); settle()
+        shows("What you've played most in the last 30 days"); shot("smart-repeat")
+        assertTrue(container.made.value!!.lists.getValue(Smart.REPEAT).size > 20)
+        compose.onNodeWithContentDescription("Back").performClick(); settle(); compose.mainClock.advanceTimeBy(1_000); settle()
+        compose.onNode(hasContentDescription("Library") or hasText("Library")).performClick(); settle(); compose.onNodeWithText("Playlists").performClick(); settle()
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Not played yet")); settle(); shot("library-smart")
+    }
+
+    @Test fun aYearInMusic() {
+        show { AppRoot(signedIn = true) }
+        signIn(); listenedForAges()
+        val year = java.time.LocalDate.now().year - 1
+        compose.onNodeWithContentDescription("Listening history").performClick(); settle()
+        until { compose.waitForIdle(); compose.onAllNodesWithText("$year").fetchSemanticsNodes().isNotEmpty() || compose.onAllNodesWithText("Your $year").fetchSemanticsNodes().isNotEmpty() }; settle(); shot("history-years")
+        (if (compose.onAllNodesWithText("$year").fetchSemanticsNodes().isNotEmpty()) compose.onNodeWithText("$year") else compose.onNodeWithText("Your $year")).performClick(); settle()
+        fun page(n: Int, text: String) { until { compose.waitForIdle(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }; compose.mainClock.advanceTimeBy(2_500); settle(); compose.onNodeWithContentDescription("Page $n of 7").assertExists(); shot("recap-$n") }
+        page(1, "Your\n$year")
+        for ((n, text) in listOf(2 to "You listened for", 3 to "Nobody was played more than", 4 to "Your top songs", 5 to "The album you kept coming back to", 6 to "Your time for music is", 7 to "in music")) {
+            compose.onAllNodes(androidx.compose.ui.test.hasClickAction() and androidx.compose.ui.test.SemanticsMatcher("goes on") { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)?.label == "Next page" }).onFirst().performTouchInput { down(androidx.compose.ui.geometry.Offset(width - 8f, height / 2f)); up() }
+            compose.mainClock.advanceTimeBy(1_000); page(n, text)
+            if (n == 4) { compose.onNodeWithText("Save as playlist").performClick(); until { container.playlists.all.value.any { it.name == "Top songs $year" && it.entries.size > 20 } } }
+        }
+        // The picture another app gets.
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        compose.onNodeWithText("Share").performClick(); var sent: android.content.Intent? = null
+        compose.mainClock.advanceTimeByFrame(); compose.onAllNodes(isRoot()).onFirst().captureToImage() // Draws it.
+        until { compose.mainClock.advanceTimeByFrame(); compose.waitForIdle(); sent = org.robolectric.Shadows.shadowOf(app).nextStartedActivity ?: sent; sent != null }
+        val inner = sent!!.getParcelableExtra(android.content.Intent.EXTRA_INTENT, android.content.Intent::class.java)!!
+        val uri = inner.getParcelableExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)!!; assertEquals("content", uri.scheme); assertEquals("image/png", app.contentResolver.getType(uri))
+        val bytes = app.contentResolver.openInputStream(uri)!!.use { it.readBytes() }; val picture = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size); assertEquals(1080, picture.width)
+        File(System.getenv("MB_SHOTS") ?: app.cacheDir.path, "recap-shared.png").writeBytes(bytes)
+        compose.onNodeWithContentDescription("Close").performClick(); settle()
     }
 
     @Test fun soundSettings() {

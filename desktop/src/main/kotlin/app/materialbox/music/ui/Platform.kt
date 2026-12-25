@@ -1,5 +1,8 @@
 package app.materialbox.music.ui
 
+import org.jetbrains.skia.Image
+import org.jetbrains.skia.EncodedImageFormat
+import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -247,3 +250,20 @@ private suspend fun chooseFolder(now: File): File? = withContext(Dispatchers.IO)
     }
     picked
 }
+
+internal const val shareLabel = "Save picture"
+
+/** Tests take the picture themselves. */
+val LocalShare = staticCompositionLocalOf<(suspend (ImageBitmap, String) -> Unit)?> { null }
+
+@Composable
+internal fun rememberShare(): suspend (ImageBitmap, String) -> Unit {
+    val toast = rememberToast()
+    return LocalShare.current ?: { picture, name ->
+        val dialog = FileDialog(null as Frame?, "Save picture", FileDialog.SAVE).apply { file = "$name.png"; isVisible = true }
+        val to = dialog.file?.let { File(dialog.directory, if (it.endsWith(".png", true)) it else "$it.png") }
+        if (to != null) toast(if (withContext(Dispatchers.IO) { runCatching { to.writeBytes(picture.png()) } }.isSuccess) "Saved as ${to.name}" else "The picture couldn't be saved there")
+    }
+}
+
+internal fun ImageBitmap.png(): ByteArray = Image.makeFromBitmap(asSkiaBitmap()).encodeToData(EncodedImageFormat.PNG)!!.bytes

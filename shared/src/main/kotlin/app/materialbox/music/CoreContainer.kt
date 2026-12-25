@@ -22,8 +22,12 @@ import app.materialbox.music.data.OpenRouter
 import app.materialbox.music.data.PlaylistIdeas
 import app.materialbox.music.data.Playlists
 import app.materialbox.music.data.ReadTags
+import app.materialbox.music.data.Recap
 import app.materialbox.music.data.Release
 import app.materialbox.music.data.Settings
+import app.materialbox.music.data.Smart
+import app.materialbox.music.data.SmartPlaylists
+import app.materialbox.music.data.SmartSong
 import app.materialbox.music.data.Song
 import app.materialbox.music.data.Spotify
 import app.materialbox.music.data.TopSong
@@ -48,8 +52,10 @@ import app.materialbox.music.sync.SyncedSettings
 import app.materialbox.music.update.Updates
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -57,11 +63,18 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
@@ -121,6 +134,15 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
     /** How loud songs are played, and the equalizer. */
     val sound: Sound by lazy { Sound(File(files, "loudness.json"), scope, settings, ::song) { own.now.value } }
     val history = History(File(files, "history"), scope, { settings.prefs.value?.history == true })
+    /** What the listening history is made into: playlists that fill themselves, and the [year] to look back on now, if any. */
+    class Made(val lists: Map<Smart, List<SmartSong>>, val year: Int?)
+    /** Worked out while something shows it, and null until then. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val made: StateFlow<Made?> by lazy {
+        combine(history.pages, library.state.distinctUntilChangedBy { it.albums }, addons.installed, offline.songs.map { all -> all.filterValues { it.done }.keys }.distinctUntilChanged()) { pages, music, installed, saved ->
+            { Made(SmartPlaylists.fill(pages, music, Liked.whereabouts(music.songs, installed, saved), System.currentTimeMillis()), Recap.offered(LocalDate.now(), Recap.years(pages))) }
+        }.mapLatest { fill -> delay(100); fill() }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
+    }
     val ai = OpenRouter(http, services.ai)
     val sync: MusicSync by lazy { MusicSync(http, File(files, "sync.json"), scope, "$deviceName · MB Music".take(40), listOf(SyncedLikes(liked), SyncedPlaylists(playlists), SyncedAddons(addons), SyncedHistory(history), SyncedSettings(settings))) }
 

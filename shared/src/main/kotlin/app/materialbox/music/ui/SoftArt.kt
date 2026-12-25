@@ -19,6 +19,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 /**
@@ -31,6 +34,8 @@ object SoftArt {
 
     /** How far the colours run into each other, in pixels of the tiny picture. */
     private const val RADIUS = 7
+    /** How large one cover is in a mix. */
+    private const val FIELD = 24
 
     fun cached(url: String?): ImageBitmap? = url?.let { cache[it] }
 
@@ -41,6 +46,30 @@ object SoftArt {
             val h = (SIZE * p.height / p.width.coerceAtLeast(1)).coerceIn(1, SIZE * 3)
             Pixels(blur(p.scaled(SIZE, h).argb, SIZE, h, RADIUS), SIZE, h).toImage()
         }.also { cache.put(url, it) }
+    }
+
+    /** The [covers] run into each other in one picture, [columns] next to each other. With a [gap] colour they're apart, like lights. Null when none could be loaded. */
+    suspend fun mix(context: PlatformContext, covers: List<String>, columns: Int, rows: Int, gap: Int? = null): ImageBitmap? {
+        val key = mixKey(covers, columns, rows, gap); cached(key)?.let { return it }
+        val parts = coroutineScope { covers.map { async { attempt { loadPixels(context, it, SIZE) }.getOrNull() } }.awaitAll() }.filterNotNull()
+        if (parts.isEmpty()) return null
+        return withContext(Dispatchers.Default) { mix(parts, columns, rows, gap).toImage() }.also { if (parts.size == covers.size) cache.put(key, it) }
+    }
+
+    internal fun mixKey(covers: List<String>, columns: Int, rows: Int, gap: Int?) = "$columns $rows $gap ${covers.joinToString(" ")}"
+
+    /** Pure: every part gets a field, moved on by one in each round so the same ones aren't neighbours. With a [gap], every other field stays that colour. */
+    fun mix(parts: List<Pixels>, columns: Int, rows: Int, gap: Int? = null): Pixels {
+        val small = parts.map { it.scaled(FIELD, FIELD) }
+        val w = columns * FIELD; val h = rows * FIELD
+        val out = IntArray(w * h) { i ->
+            val x = i % w; val y = i / w; val field = y / FIELD * columns + x / FIELD
+            // From the top right, where the page has room for it.
+            if (gap != null && (field / columns + field % columns) % 2 != (columns - 1) % 2) return@IntArray gap
+            val n = if (gap == null) field else (field / columns * columns + columns - 1 - field % columns) / 2
+            small[(n + n / small.size) % small.size].argb[y % FIELD * FIELD + x % FIELD]
+        }
+        return Pixels(blur(out, w, h, FIELD * 2 / 5), w, h)
     }
 
     /** Pure: three box blurs each way, which is close to a gaussian. Edges repeat. Alpha is dropped. */

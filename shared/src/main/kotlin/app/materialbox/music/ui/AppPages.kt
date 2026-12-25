@@ -10,6 +10,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -28,6 +30,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import app.materialbox.music.data.AddonAlbum
 import app.materialbox.music.data.MusicParser
+import app.materialbox.music.data.Smart
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import androidx.compose.runtime.Stable
@@ -42,13 +45,16 @@ import app.materialbox.music.AppContainer
 @Serializable internal data object LikedRoute
 @Serializable internal data object HistoryRoute
 @Serializable internal data class PlaylistRoute(val id: String)
+// By name: an enum in a route is looked up by its class name, which the release build changes.
+@Serializable internal data class SmartRoute(val kind: String)
+@Serializable internal data class RecapRoute(val year: Int)
 @Serializable internal data class AlbumRoute(val id: String)
 @Serializable internal data class ArtistRoute(val name: String)
 @Serializable internal data class AddonAlbumRoute(val addon: String, val kind: String, val id: String, val title: String, val artist: String? = null, val year: Int = 0, val cover: String? = null)
 
 /** The app's pages and the ways between them. What's around them, such as the tabs, differs per platform. */
 @Stable
-class AppNav internal constructor(internal val nav: NavHostController, private val container: AppContainer) {
+class AppNav internal constructor(internal val nav: NavHostController, private val container: AppContainer, /** How far Home is scrolled. */ internal val home: LazyListState) {
     internal val spots = CoverSpots()
     internal var adding by mutableStateOf(false)
     internal var asking by mutableStateOf(false)
@@ -85,13 +91,15 @@ class AppNav internal constructor(internal val nav: NavHostController, private v
         playlist = { nav.navigate(PlaylistRoute(it)) { launchSingleTop = true } },
         ask = { asking = true },
         history = { nav.navigate(HistoryRoute) { launchSingleTop = true } },
+        smart = { nav.navigate(SmartRoute(it.name)) { launchSingleTop = true } },
+        recap = { nav.navigate(RecapRoute(it)) { launchSingleTop = true } },
     )
 }
 
 @Composable
 fun rememberAppNav(): AppNav {
-    val nav = rememberNavController(); val container = LocalAppContainer.current
-    return remember(nav) { AppNav(nav, container) }
+    val nav = rememberNavController(); val container = LocalAppContainer.current; val home = rememberLazyListState()
+    return remember(nav, home) { AppNav(nav, container, home) }
 }
 
 @Composable
@@ -112,13 +120,15 @@ fun AppPages(app: AppNav, padding: PaddingValues, modifier: Modifier = Modifier)
         // The same for a back swipe, which moves them along with the finger.
         predictivePopEnterTransition = { comeBack() }, predictivePopExitTransition = { leave() },
     ) {
-        composable<HomeRoute> { HomeScreen(padding, actions, open) }
+        composable<HomeRoute> { HomeScreen(padding, actions, app.home, open) }
         composable<LibraryRoute> { LibraryScreen(padding, actions) }
         composable<SettingsRoute> { SettingsScreen(padding) }
         composable<SearchRoute> { SearchScreen(padding, actions, open) }
         composable<AlbumRoute> { e -> FromCover(spots[e.id]) { AlbumScreen(e.toRoute<AlbumRoute>().id, padding, actions) { nav.popBackStack() } } }
         composable<LikedRoute> { LikedScreen(padding, actions) { nav.popBackStack() } }
         composable<HistoryRoute> { ListeningScreen(padding, actions, open) { nav.popBackStack() } }
+        composable<SmartRoute> { entry -> SmartScreen(Smart.entries.first { it.name == entry.toRoute<SmartRoute>().kind }, padding, actions) { nav.popBackStack() } }
+        composable<RecapRoute> { RecapScreen(it.toRoute<RecapRoute>().year, padding, actions) { nav.popBackStack() } }
         composable<PlaylistRoute> { PlaylistScreen(it.toRoute<PlaylistRoute>().id, padding, actions) { nav.popBackStack() } }
         composable<AddonAlbumRoute> { e -> val r = e.toRoute<AddonAlbumRoute>(); FromCover(spots[e.id]) { AddonAlbumScreen(AddonAlbum(r.addon, r.kind, r.id, r.title, r.artist, r.year.takeIf { y -> y > 0 }, r.cover), padding, actions) { nav.popBackStack() } } }
         composable<ArtistRoute> { ArtistScreen(it.toRoute<ArtistRoute>().name, padding, actions, open) { nav.popBackStack() } }
@@ -135,4 +145,4 @@ fun AppSheets(app: AppNav) {
     if (app.adding || incoming != null) key(incoming) { AddMusicSheet(incoming, app.actions.playlist) { app.adding = false; container.incoming.value = null } }
 }
 
-private fun androidx.navigation.NavDestination.isPage() = hasRoute(LikedRoute::class) || hasRoute(HistoryRoute::class) || hasRoute(PlaylistRoute::class) || hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)
+private fun androidx.navigation.NavDestination.isPage() = hasRoute(LikedRoute::class) || hasRoute(HistoryRoute::class) || hasRoute(SmartRoute::class) || hasRoute(RecapRoute::class) || hasRoute(PlaylistRoute::class) || hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)

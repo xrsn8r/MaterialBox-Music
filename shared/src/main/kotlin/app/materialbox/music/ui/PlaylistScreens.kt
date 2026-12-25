@@ -177,7 +177,7 @@ private fun Tiles(tiles: List<TileContent>, wide: Int, modifier: Modifier) = Box
 
 @Composable
 private fun Tile(name: String, modifier: Modifier, onClick: () -> Unit, onHold: (() -> Unit)? = null, cover: @Composable () -> Unit) = Row(
-    modifier.clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.surfaceContainerHigh).combinedClickable(onClick = onClick, onLongClickLabel = onHold?.let { "Pin or unpin" }, onLongClick = onHold),
+    modifier.clip(MaterialTheme.shapes.medium).background(seeThrough()).combinedClickable(onClick = onClick, onLongClickLabel = onHold?.let { "Pin or unpin" }, onLongClick = onHold),
     verticalAlignment = Alignment.CenterVertically,
 ) {
     cover()

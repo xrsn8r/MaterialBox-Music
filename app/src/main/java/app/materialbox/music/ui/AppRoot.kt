@@ -1,5 +1,8 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.runtime.derivedStateOf
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -93,7 +96,10 @@ private fun Player() {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = constraints.maxHeight.toFloat()
         AppPages(app, padding, Modifier.hazeSource(haze).nestedScroll(shrink))
-        StatusBarScrim(Modifier.align(Alignment.TopCenter))
+        // Nothing is behind the status bar while Home is at its top, so its colours go all the way up.
+        val clear by remember { derivedStateOf { app.home.firstVisibleItemIndex == 0 && app.home.firstVisibleItemScrollOffset == 0 } }
+        val scrim by animateFloatAsState(if (tab == 0 && clear) 0f else 1f, label = "scrim")
+        StatusBarScrim(Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = scrim })
 
         // Scrolled down, the tabs shrink to one button and the mini-player moves in beside it.
         val beside = compact && showBar

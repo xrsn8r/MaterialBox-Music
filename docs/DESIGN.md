@@ -1,6 +1,8 @@
 # How it's put together
 
-**Look.** Minimal, dark and a little hazy, like MaterialBox. DM Sans for titles, the system font for the rest. Corners: 12 for thumbnails in a list, 20 for covers and cards, 28 for the big cover and sheets; buttons and chips are pills. Colour comes from the cover on album and player pages, and from the wallpaper elsewhere.
+**Look.** Minimal, dark and a little hazy, like MaterialBox. DM Sans for titles, the system font for the rest. Corners: 12 for thumbnails in a list, 20 for covers and cards, 28 for the big cover and sheets; buttons and chips are pills. Colour comes from covers wherever there are some, and from the wallpaper elsewhere.
+
+**Home's background** (`ui/HomeBackdrop.kt`, `SoftArt.mix`) is the cover that's playing and the ones played before it, blurred and spread over the page like lights, with dark room between them. It's one tiny picture, made once and stretched. It moves only when the page is scrolled, so it costs no battery while nothing happens. Pure black stays black at the bottom. The cards of playlists and the pages of a year use the same picture.
 
 **Two apps, one code base.** `shared/` holds everything that isn't about Android: the library, addons, lyrics, syncing and nearly all screens. It isn't a module: both `app/` and `desktop/` compile its folder. Where they differ, both have a class or function with the same name and package: `AppContainer`, `PlayerConnection`, `Offline`, `Updates` and `ui/Platform.kt`.
 
@@ -41,6 +43,10 @@
 **The endless queue** (`Endless.kt`) looks for more when fewer than three songs are left. It picks up to three artists from the songs you chose, never from ones it added itself, so it doesn't drift away. Deezer's artist mixes say what goes with them. Your own songs and an addon's take turns, at most two per artist each time, and nothing that's in the queue comes back. Songs are added one by one as they're found, and if the music ran out meanwhile it carries on. Songs you queue yourself go before these.
 
 **The listening history** (`History.kt`) counts on the device that plays: half of the song, or four minutes. Plays are kept in pages of 50, one file and one synced entry each. Every device only writes pages of its own, and only the last one still changes, so syncing stays small and there's nothing to merge. Each play holds the song's names, because songs get new ids when they're added to TorBox again. `Listening` puts them together by name and shows them as the library knows them now.
+
+**Playlists that fill themselves** (`SmartPlaylists.kt`) are worked out from the history and the library whenever one of them changes and someone's looking, so nothing is stored or synced. Songs go by their names there, like in the history. Only songs that can be played now are in them, and one with fewer than five stays hidden. "Not played yet" has a new order every day and keeps it for that day.
+
+**A year in music** (`Recap.kt`, `ui/RecapScreen.kt`) is made from the same history, in the time zone the device is in. It takes 20 plays; pages without anything to say are left out. The shared card is what's on the screen, drawn once more and larger. On the phone other apps can read only the one folder those pictures are in.
 
 **The sleep timer** (`SleepTimer.kt`) runs on the device that plays, and Connect only passes on when it ends. It fades over the last 20 seconds with a loudness of its own, so the volume you've set isn't touched. "End of this song" goes by the position in the song, so pausing, skipping and seeking all work, and it stops just before the next one starts.
 

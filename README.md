@@ -15,6 +15,8 @@ A music player for Android and Windows, for the music in your own [TorBox](https
 - **Close at hand:** Liked Songs, up to four pinned playlists and the albums you played last are at the top of Home. Swipe a song right to queue it, or left to play it next.
 - **Endless queue:** when the queue is almost over, related songs from your own music and your addons join it. Turn it off in the player's menu or at the end of the queue.
 - **Listening history:** your most played songs, artists and albums of the week, the month, the year or all time. A song counts once you've heard half of it. It stays on your devices, and with syncing they count together. Turn it off under **Settings → Playback**.
+- **Playlists that fill themselves:** what's on repeat, your most played, what's new, what you haven't heard in a while and what you've never played. They're on Home and in the library.
+- **Your year in music:** how long you listened, your top artists, songs and albums, and when you listen most, with a card to share. Home shows it in December and January, and the listening history has every year.
 - **Even volume:** quiet and loud songs play about equally loud. The app uses what a file says about its loudness, or measures a song the first time it plays. An album keeps its own quiet and loud songs. Turn it off under **Settings → Playback**.
 - **Equalizer:** seven bands you can drag, and presets to start from. It's in the player's menu, and each device keeps its own.
 - **Sleep timer:** the music fades out after a set time, or stops at the end of the song. It's in the player's menu, and works for a device you control with Connect too.
@@ -25,7 +27,7 @@ A music player for Android and Windows, for the music in your own [TorBox](https
 - **Offline:** download albums or songs to your phone, on Wi-Fi only unless you say otherwise. On Windows they're ordinary music files in a folder you can open.
 - **Plays in the background**, with controls on the lock screen, headphones and watches, and with the media keys on a PC.
 - **Keeps what you've played** for a while (up to 2 GB), so hearing it again uses no data.
-- **Material 3 Expressive**, coloured by the album you're listening to.
+- **Material 3 Expressive**, coloured by the album you're listening to and the ones you played last.
 
 Plays FLAC, MP3, AAC (M4A), Ogg Vorbis, Opus and WAV on Android 12 and later, and on 64-bit Windows 10 and 11.
 

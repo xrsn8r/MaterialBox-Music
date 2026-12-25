@@ -1,5 +1,12 @@
 package app.materialbox.music
 
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.input.key.Key
+import app.materialbox.music.data.Play
+import app.materialbox.music.data.HistoryPage
+import app.materialbox.music.ui.LocalShare
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Canvas
@@ -45,6 +52,7 @@ import app.materialbox.music.ui.MusicTheme
 import app.materialbox.music.ui.SheetBackdrop
 import java.io.File
 import java.nio.file.Files
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
@@ -87,6 +95,8 @@ class ScreensTest {
 
     private fun ImageBitmap.png() = Image.makeFromBitmap(asSkiaBitmap()).encodeToData(EncodedImageFormat.PNG)!!.bytes
 
+    private var shared: ImageBitmap? = null
+
     @After fun end() { box.close(); dir.deleteRecursively() }
 
     private fun DesktopComposeUiTest.shot(name: String) {
@@ -96,16 +106,16 @@ class ScreensTest {
         File(to, "$name.png").writeBytes(image.png())
     }
 
-    private fun shown(width: Int = 1240, height: Int = 800, theme: ThemeMode = ThemeMode.DARK, block: DesktopComposeUiTest.(AppContainer, BackActions) -> Unit) {
+    private fun shown(width: Int = 1240, height: Int = 800, theme: ThemeMode = ThemeMode.DARK, black: Boolean = false, block: DesktopComposeUiTest.(AppContainer, BackActions) -> Unit) {
         val app = AppContainer(dir, Services(box.url, box.url, box.url, box.url, box.url), connectPlayer = false)
         runBlocking { app.settings.setFindCovers(false); app.settings.setEndless(false); app.settings.setTheme(theme) }
         app.scope.launch { app.signIn("tok") }
         try {
-            runDesktopComposeUiTest(width, height) {
+            runDesktopComposeUiTest(width, height, testTimeout = 3.minutes) {
                 val back = BackActions()
                 setContent {
-                    CompositionLocalProvider(LocalAppContainer provides app, LocalBackActions provides back, LocalSheetBackdrop provides SheetBackdrop()) {
-                        MusicTheme(theme, false) { AppRoot(signedIn = true) }
+                    CompositionLocalProvider(LocalAppContainer provides app, LocalBackActions provides back, LocalSheetBackdrop provides SheetBackdrop(), LocalShare provides { image, _ -> shared = image }) {
+                        MusicTheme(theme, black) { AppRoot(signedIn = true) }
                     }
                 }
                 waitUntil("library", 10_000) { app.library.state.value.albums.size == names.size }
@@ -165,6 +175,50 @@ class ScreensTest {
         onNodeWithContentDescription("Close player").tap(this); Thread.sleep(700); waitForIdle()
         onNodeWithContentDescription("Listening history").tap(this); there("30 days"); there("Songs"); Thread.sleep(500); shot("history")
     }
+
+    /** Until everything has faded in. Only matters when pictures are taken. */
+    private fun forThePicture(ms: Long) = Thread.sleep(if (System.getenv("MB_SHOTS") != null) ms else 100)
+
+    /** Two years of listening. */
+    private fun AppContainer.listenedForAges(test: DesktopComposeUiTest) {
+        val songs = library.state.value.albums.flatMap { it.songs }; val day = 24 * 60 * 60_000L; val now = System.currentTimeMillis()
+        val plays = (0 until 700).flatMap { d -> List(1 + d * 7 % 5) { n -> Play(now - d * day - n * 200_000L - 3 * 3_600_000L, songs[(d * n + d % 11) % songs.size].copy(durationMs = 204_000)) } }
+        test.runOnUiThread { history.merge(plays.chunked(50).mapIndexed { i, p -> HistoryPage("p$i", p) }, emptySet()) }
+    }
+
+    @Test fun playlistsThatFillThemselves() = shown { app, _ ->
+        fun there(text: String) = waitUntil(text, 10_000) { onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        app.listenedForAges(this)
+        there("On repeat"); app.pretendPlaying(); forThePicture(2_500); shot("home-for-you")
+        onNodeWithText("Most played").tap(this); there("Your favourites of all time"); forThePicture(1_800); shot("smart-most")
+        onNodeWithContentDescription("Back").assertExists()
+    }
+
+    @Test fun theYear() = shown { app, _ ->
+        fun there(text: String) = waitUntil(text, 10_000) { onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        app.listenedForAges(this); there("On repeat"); onNodeWithContentDescription("Listening history").tap(this)
+        val year = java.time.LocalDate.now().year - 1
+        waitUntil("the year", 10_000) { onAllNodesWithText("$year").fetchSemanticsNodes().isNotEmpty() }; forThePicture(1_500); shot("history-years")
+        onNodeWithText("$year").tap(this); there("Your\n$year"); forThePicture(1_800); shot("recap-1")
+        listOf("You listened for", "Nobody was played more than", "Your top songs", "The album you kept coming back to", "Your time for music is", "Save picture").forEachIndexed { i, text ->
+            // With the mouse, and with the keyboard.
+            if (i % 2 == 0) onNodeWithContentDescription("Next page").tap(this) else runOnUiThread { onRoot().performKeyInput { pressKey(Key.DirectionRight) } }
+            there(text); waitUntil("page ${i + 2}", 5_000) { onAllNodesWithContentDescription("Page ${i + 2} of 7").fetchSemanticsNodes().isNotEmpty() }; forThePicture(1_700); shot("recap-${i + 2}")
+        }
+        // The picture to share, wider than the card on the screen.
+        onNodeWithText("Save picture").tap(this); waitUntil("the picture", 5_000) { shared != null }
+        val picture = shared!!; assertEquals(1080, picture.width); assertTrue("${picture.height} high", picture.height > 800); System.getenv("MB_SHOTS")?.let { File(it, "recap-shared.png").writeBytes(picture.png()) }
+    }
+
+    /** Home and the year's first page in the other looks. */
+    private fun looks(name: String, theme: ThemeMode, black: Boolean) = shown(theme = theme, black = black) { app, _ ->
+        app.listenedForAges(this); waitUntil("lists", 10_000) { onAllNodesWithText("Most played").fetchSemanticsNodes().isNotEmpty() }; app.pretendPlaying(); forThePicture(2_500); shot("home-$name")
+        onNodeWithText("in music, so far").tap(this); waitUntil("the year", 10_000) { onAllNodesWithText("Your\n${java.time.LocalDate.now().year}").fetchSemanticsNodes().isNotEmpty() }; forThePicture(1_800)
+        runOnUiThread { onRoot().performKeyInput { pressKey(Key.DirectionRight) } }; waitUntil("page 2", 5_000) { onAllNodesWithContentDescription("Page 2 of 7").fetchSemanticsNodes().isNotEmpty() }; forThePicture(2_200); shot("recap-$name")
+    }
+
+    @Test fun homeInLight() = looks("light", ThemeMode.LIGHT, false)
+    @Test fun homeInBlack() = looks("black", ThemeMode.DARK, true)
 
     @Test fun makingAPlaylist() = shown { app, _ ->
         fun lists() = app.playlists.all.value

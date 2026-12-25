@@ -45,6 +45,8 @@ import app.materialbox.music.data.AddonAlbum
 import app.materialbox.music.data.Album
 import app.materialbox.music.data.Liked
 import app.materialbox.music.data.Listening
+import app.materialbox.music.data.Recap
+import app.materialbox.music.data.Smart
 import app.materialbox.music.data.Release
 import app.materialbox.music.data.Song
 import kotlinx.coroutines.Dispatchers
@@ -82,6 +84,8 @@ internal fun ListeningScreen(padding: PaddingValues, actions: Actions, onAddonAl
     var allSongs by rememberSaveable { mutableStateOf(false) }
     var allLatest by rememberSaveable { mutableStateOf(false) }
     val listening by produceState<Listening?>(null, pages, state.albums, span) { value = withContext(Dispatchers.Default) { Listening.since(span.start(), pages, state) } }
+    val made by container.made.collectAsStateWithLifecycle()
+    val years by produceState(emptyList<Int>(), pages) { value = withContext(Dispatchers.Default) { Recap.years(pages) } }
     val where = remember(state.songs, addons, saved) { Liked.whereabouts(state.songs, addons, saved.filterValues { it.done }.keys) }
     val scope = rememberCoroutineScope(); val toast = rememberToast()
     fun open(a: Album) {
@@ -97,6 +101,13 @@ internal fun ListeningScreen(padding: PaddingValues, actions: Actions, onAddonAl
                 else Message("Nothing here yet", "A song counts once you've heard half of it. What you play from now on shows up here.")
             }
             return@LazyColumn
+        }
+        if (years.isNotEmpty()) item("years") {
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+                val covers = rememberCoversOf(made?.lists?.get(Smart.MOST).orEmpty().map { it.song }, state, 3)
+                YearCard(years.first(), covers, Modifier.fillMaxWidth().height(136.dp), columns = 3) { actions.recap(years.first()) }
+                if (years.size > 1) Row(Modifier.padding(top = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { years.drop(1).forEach { y -> FilledTonalButton({ actions.recap(y) }) { Text("$y") } } }
+            }
         }
         item("spans") {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -143,7 +154,7 @@ private fun LazyListScope.songRows(title: String, songs: List<Pair<Song, Boolean
     item("$title end") { Spacer(Modifier.height(12.dp)) }
 }
 
-private fun plays(n: Int) = if (n == 1) "1 play" else "$n plays"
+internal fun plays(n: Int) = if (n == 1) "1 play" else "$n plays"
 
 internal fun length(ms: Long): String {
     val minutes = (ms + 30_000) / 60_000; val hours = minutes / 60

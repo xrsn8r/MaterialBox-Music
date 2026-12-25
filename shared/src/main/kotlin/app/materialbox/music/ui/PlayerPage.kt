@@ -227,9 +227,10 @@ private fun Backdrop(cover: String?) = Box(Modifier.fillMaxSize().background(Nig
 /** How long one cover's colours take to become the next one's. */
 private const val FADE_MS = 600
 private val Night = Color(0xFF0E0E11)
-private val Vivid = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.35f) })
+internal val Vivid = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.35f) })
 
-private fun shade(art: ImageBitmap): Float {
+/** How much a picture has to be darkened for white text on it. */
+internal fun shade(art: ImageBitmap): Float {
     val map = art.toPixelMap()
     val luma = FloatArray(map.width * map.height) { i -> map[i % map.width, i / map.width].let { 0.299f * it.red + 0.587f * it.green + 0.114f * it.blue } }
     luma.sort()

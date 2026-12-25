@@ -4,8 +4,6 @@ Roughly in this order, but nothing is promised and the order can change.
 
 **Everyday listening**
 
-- **Smart playlists** that fill themselves: most played, recently added, not heard in months.
-- **Your year in music:** a recap made from the listening history.
 - **Crossfade:** songs blend into each other.
 
 **Your collection**
