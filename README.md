@@ -18,6 +18,8 @@ A music player for Android and Windows, for the music in your own [TorBox](https
 - **Listening history:** your most played songs, artists and albums of the week, the month, the year or all time. A song counts once you've heard half of it. It stays on your devices, and with syncing they count together. Turn it off under **Settings → Playback**.
 - **New releases:** Home shows what the artists you play put out in the last three months. They're looked up on Deezer about once a day, with the same switch as covers.
 - **ListenBrainz:** connect your account to keep a record of what you play on [ListenBrainz](https://listenbrainz.org), a free and open service. It gets the title, artist, album and time of each song that counts as heard, and profiles there are public. Nothing is sent unless you add your token in Settings.
+- **Correct what's wrong:** change a song's or an album's title, artist, year or cover from its menu. Covers come from Deezer or your own pictures. Your files stay as they are, and corrections sync.
+- **Clean up:** finds albums you have twice, ones with missing songs and ones without an artist or cover. You can remove a copy from TorBox, and your stars and playlists go on with the one you keep. It's under **Settings → TorBox**.
 - **Playlists that fill themselves:** what's on repeat, your most played, what's new, what you haven't heard in a while and what you've never played. They're on Home and in the library.
 - **Your year in music:** how long you listened, your top artists, songs and albums, and when you listen most, with a card to share. Home shows it in December and January, and the listening history has every year.
 - **Even volume:** quiet and loud songs play about equally loud. The app uses what a file says about its loudness, or measures a song the first time it plays. An album keeps its own quiet and loud songs. Turn it off under **Settings → Playback**.
@@ -26,7 +28,7 @@ A music player for Android and Windows, for the music in your own [TorBox](https
 - **Sleep timer:** the music fades out after a set time, or stops at the end of the song. It's in the player's menu, and works for a device you control with Connect too.
 - **Liked Songs:** tap the star on the player, and the song goes into a playlist in your library.
 - **Keep it for good:** a switch puts your music into TorBox's Airlock by itself, so it isn't deleted after 30 days without use.
-- **The same on every device:** sign in to your own [MaterialBox server](https://github.com/xrsn8r/MaterialBox/tree/main/server) (1.14.0 or later) to sync liked songs, playlists, listening history, addons and settings. It's all encrypted on your device first, so the server can't read it.
+- **The same on every device:** sign in to your own [MaterialBox server](https://github.com/xrsn8r/MaterialBox/tree/main/server) (1.14.0 or later) to sync liked songs, playlists, listening history, corrections, addons and settings. It's all encrypted on your device first, so the server can't read it.
 - **Connect:** all your devices share one queue. See what's playing on another one, control it from the one in your hand, and move the music over without losing your place. It goes through the same server (1.15.0 or later), which can't read what you play.
 - **Offline:** download albums or songs to your phone, on Wi-Fi only unless you say otherwise. On Windows they're ordinary music files in a folder you can open.
 - **Plays in the background**, with controls on the lock screen, headphones and watches, and with the media keys on a PC.

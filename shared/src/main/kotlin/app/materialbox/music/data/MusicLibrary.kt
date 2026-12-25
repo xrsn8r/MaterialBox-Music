@@ -69,6 +69,9 @@ class MusicLibrary(
     private val saved: () -> Set<String> = { emptySet() },
     /** Called with everything in the account each time it was read. */
     private val listed: (List<Download>) -> Unit = {},
+    /** What was corrected by hand. */
+    private val fixes: () -> Fixes = { Fixes() },
+    private val picture: suspend (address: String) -> ByteArray? = { null },
     /** The albums a song without names of its own could be from. */
     private val identify: suspend (artist: String, title: String) -> List<Tags> = { _, _ -> emptyList() },
     private val lookup: suspend (artist: String, title: String, single: Boolean) -> ByteArray? = { _, _, _ -> null },
@@ -175,8 +178,29 @@ class MusicLibrary(
     }
 
     private suspend fun publish() {
-        val albums = withContext(Dispatchers.Default) { build(downloads, tags) }
+        val albums = withContext(Dispatchers.Default) { build(downloads, tags).corrected(fixes()) }
         _state.update { it.copy(albums = albums, loaded = true) }
+    }
+
+    /** Shows what was just corrected, here or on another device. */
+    suspend fun correct() {
+        lock.withLock { if (_state.value.loaded) publish() }
+        _covers.update { it + 1 }
+    }
+
+    /** What's in the account right now, with every file and not only the music. */
+    suspend fun inTorBox(): List<Download> = torbox.list(fresh = true).done
+
+    /** Deletes an album's downloads from the account. Whether nothing else is in them has to be clear before. */
+    suspend fun remove(album: Album) {
+        for ((type, id) in CleanUp.downloadsOf(album)) {
+            torbox.delete(type, id)
+            lock.withLock {
+                downloads = downloads.filter { it.type != type || it.id != id }
+                withContext(Dispatchers.IO) { write(listFile, ListSerializer(Download.serializer()), downloads) }
+                publish()
+            }
+        }
     }
 
     suspend fun clear() = lock.withLock {
@@ -281,7 +305,7 @@ class MusicLibrary(
     private fun missingFile(key: String) = File(coverDir, coverFile(key).name.replace(".jpg", ".missing"))
 
     /** The album's cover as a file on the phone. The first time it comes from TorBox, a song, or the cover search. */
-    suspend fun cover(album: Album): File? = cover(album.id, album.coverFile, listOf(album.songs.first(), album.songs.last()).distinct()) {
+    suspend fun cover(album: Album): File? = chosen(album)?.let { chosenCover(it) } ?: cover(album.id, album.coverFile, listOf(album.songs.first(), album.songs.last()).distinct()) {
         // Reading the songs may have corrected the names.
         val a = _state.value.album(album.id) ?: album
         a.artist?.let { by ->
@@ -293,11 +317,35 @@ class MusicLibrary(
     /** A single's own cover; for any other song, its album's. */
     suspend fun cover(song: Song): File? {
         if (song.albumId != MusicParser.LOOSE) return _state.value.album(song.albumId)?.let { cover(it) }
+        fixes().songs[song.id]?.cover?.let { chosenCover(it) }?.let { return it }
         return cover(song.id, null, listOf(song)) {
             val s = _state.value.songs[song.id] ?: song
             s.artist?.let { lookup(it, s.title, true) }
         }
     }
+
+    private fun chosen(album: Album) = if (album.id == MusicParser.LOOSE) null else fixes().of(album)?.cover
+    /** What an album's cover is kept under now. Another one has another name, so nobody shows the old one. */
+    fun keyOf(album: Album) = chosen(album) ?: album.id
+    fun keyOf(song: Song): String = (if (song.albumId == MusicParser.LOOSE) fixes().songs[song.id]?.cover else _state.value.album(song.albumId)?.let(::chosen)) ?: coverKey(song)
+    /** A song's cover, if it's on this device already. */
+    fun savedCover(song: Song): File? = listOf(keyOf(song), coverKey(song)).map(::coverFile).firstOrNull { it.exists() }
+
+    /** The picture you chose. Null when it can't be had now, or it's only on another device. */
+    private suspend fun chosenCover(what: String): File? {
+        coverFile(what).let { if (it.exists()) return it }
+        if (what.startsWith(OWN) || (noCover[what] ?: 0) > System.currentTimeMillis()) return null
+        return coverSlots.withPermit { attempt { this.picture(what)?.let { save(what, it) } }.getOrNull() }.also { if (it == null) noCover[what] = System.currentTimeMillis() + TRY_AGAIN_MS }
+    }
+
+    /** Keeps a picture from this device, and returns what it goes by as a cover. Null when it isn't one. */
+    suspend fun keepPicture(bytes: ByteArray): String? {
+        val name = OWN + withContext(Dispatchers.Default) { MessageDigest.getInstance("SHA-1").digest(bytes).joinToString("") { "%02x".format(it) } }
+        return save(name, bytes)?.let { name }
+    }
+
+    /** Whether a cover was looked for and not found. */
+    fun hasNoCover(album: Album) = album.id != MusicParser.LOOSE && chosen(album) == null && !coverFile(album.id).exists() && missingFile(album.id).exists()
 
     private suspend fun cover(key: String, picture: String?, songs: List<Song>, search: suspend () -> ByteArray?): File? {
         val file = coverFile(key)
@@ -338,6 +386,7 @@ class MusicLibrary(
         private val NAMES = MapSerializer(String.serializer(), String.serializer())
         private const val LOOK_AGAIN_MS = 7 * 24 * 3_600_000L
         private const val GROUP = 25
+        private const val OWN = "own:"
         private const val TRY_AGAIN_MS = 5 * 60_000L
 
         /** What a song's cover is kept under: its album or, for a single, the song itself. */

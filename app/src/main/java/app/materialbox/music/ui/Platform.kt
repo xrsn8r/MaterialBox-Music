@@ -18,6 +18,7 @@ import android.graphics.Matrix
 import android.graphics.Shader
 import android.media.AudioManager
 import android.net.Uri
+import androidx.activity.result.PickVisualMediaRequest
 import android.os.Build
 import android.os.PersistableBundle
 import android.widget.Toast
@@ -162,6 +163,16 @@ internal fun rememberTorrentPicker(onPicked: (Addition.Torrent?) -> Unit): () ->
         if (uri != null) scope.launch { onPicked(attempt { container.readTorrent(context, uri) }.getOrNull()) }
     }
     return { pick.launch("*/*") }
+}
+
+/** Lets you choose a picture. [onPicked] gets null when it can't be read. */
+@Composable
+internal fun rememberPicturePicker(onPicked: (ByteArray?) -> Unit): () -> Unit {
+    val context = LocalContext.current; val scope = rememberCoroutineScope()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? ->
+        if (uri != null) scope.launch { onPicked(attempt { withContext(Dispatchers.IO) { context.contentResolver.openInputStream(uri)?.use { it.readBytes() } } }.getOrNull()) }
+    }
+    return { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 }
 
 /** The player is dark in light mode too, so the clock above it has to turn white while it's open. */

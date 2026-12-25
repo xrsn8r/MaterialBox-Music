@@ -116,8 +116,8 @@ fun rememberCover(album: Album?, song: Song? = null): String? {
     val saved by library.covers.collectAsStateWithLifecycle()
     // Singles don't share a cover: each has its own.
     val single = song?.takeIf { it.albumId == MusicParser.LOOSE } ?: album?.takeIf { it.id == MusicParser.LOOSE }?.songs?.firstOrNull()
-    val key = single?.id ?: album?.id
-    val path by produceState(key?.let(library::coverFile)?.takeIf { it.exists() }?.path, key, saved) {
+    val key = single?.let(library::keyOf) ?: album?.let(library::keyOf)
+    val path by produceState(key?.let(library::coverFile)?.takeIf { it.exists() }?.path, key, single?.id ?: album?.id, saved) {
         value = (if (single != null) library.cover(single) else album?.let { library.cover(it) })?.path
     }
     return path
@@ -192,6 +192,7 @@ fun SongRow(
                 DropdownMenuItem({ Text(if (liked) "Remove star" else "Add star") }, { menu = false; stars.toggle(song) }, leadingIcon = { Icon(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, null) })
                 AddToPlaylistItem(song) { menu = false }
                 more { menu = false }
+                EditDetailsItem(song) { menu = false }
                 val openArtist = LocalOpenArtist.current
                 val by = remember(song) { container.library.state.value.artistOf(song) }
                 val toArtist: @Composable () -> Unit = { if (openArtist != null && by != null) DropdownMenuItem({ Text("Go to artist") }, { menu = false; openArtist(by) }, leadingIcon = { Icon(Icons.Rounded.Person, null) }) }

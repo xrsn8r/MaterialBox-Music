@@ -57,6 +57,12 @@ class Liked(private val file: File, private val scope: CoroutineScope, private v
         save()
     }
 
+    /** Songs that were removed, and the copies that take their places. */
+    fun replace(with: Map<String, Song>) {
+        if (_stars.value.none { it.song.id in with }) return
+        change { all -> all.map { s -> with[s.song.id]?.let { s.copy(song = it) } ?: s }.distinctBy { it.song.id } }; save()
+    }
+
     /** Nothing is written before the saved list was read, or it would be lost. */
     private fun save() {
         if (loaded) scope.launch(oneAtATime) { runCatching { file.writeWhole(json.encodeToString(type, _stars.value).toByteArray()) } }

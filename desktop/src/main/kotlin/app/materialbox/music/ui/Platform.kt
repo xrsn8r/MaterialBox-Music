@@ -201,6 +201,15 @@ internal fun rememberTorrentPicker(onPicked: (Addition.Torrent?) -> Unit): () ->
     }
 }
 
+@Composable
+internal fun rememberPicturePicker(onPicked: (ByteArray?) -> Unit): () -> Unit {
+    val scope = rememberCoroutineScope()
+    return {
+        val dialog = FileDialog(null as Frame?, "Choose a picture", FileDialog.LOAD).apply { file = "*.jpg;*.jpeg;*.png;*.webp"; isVisible = true }
+        dialog.files.firstOrNull()?.let { f -> scope.launch { onPicked(attempt { withContext(Dispatchers.IO) { f.readBytes() } }.getOrNull()) } }
+    }
+}
+
 /** Buttons to scroll with, as a mouse wheel only goes up and down. They show while the mouse is over the row. */
 @Composable
 internal fun Sideways(state: ScrollableState, modifier: Modifier, content: @Composable () -> Unit) {

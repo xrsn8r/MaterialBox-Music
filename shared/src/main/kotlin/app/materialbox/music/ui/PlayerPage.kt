@@ -373,6 +373,7 @@ private fun More(now: NowPlaying, song: Song, toArtist: (() -> Unit)?, toAlbum: 
             DropdownMenuItem({ Text("Equalizer") }, { open = false; onEqualizer() }, Modifier.semantics { stateDescription = if (shaped) "On" else "Off" }, leadingIcon = { Icon(Icons.Rounded.GraphicEq, null) }, trailingIcon = { if (shaped) Icon(Icons.Rounded.Check, null) })
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             AddToPlaylistItem(song) { open = false }
+            EditDetailsItem(song) { open = false }
             if (toAlbum != null) DropdownMenuItem({ Text("Go to album") }, { open = false; toAlbum() }, leadingIcon = { Icon(Icons.Rounded.Album, null) })
             if (toArtist != null) DropdownMenuItem({ Text("Go to artist") }, { open = false; toArtist() }, leadingIcon = { Icon(Icons.Rounded.Person, null) })
             DropdownMenuItem({ Text("Search lyrics") }, { open = false; onFindLyrics() }, leadingIcon = { Icon(Icons.Rounded.Lyrics, null) })

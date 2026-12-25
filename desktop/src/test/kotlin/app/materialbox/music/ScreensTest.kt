@@ -72,24 +72,28 @@ import org.junit.Test
 @OptIn(ExperimentalTestApi::class)
 class ScreensTest {
     private val dir = Files.createTempDirectory("mbm").toFile()
-    private val names = listOf("Ivy Lane - Night Bus (2003) [FLAC]", "The Meadowlarks - Paper Boats (2019) [FLAC]", "Moss & Ferry - Low Tide (2021)", "Saltwind - Glass Hours (2015) [320]", "Orchard Radio - Third Floor (2024) [FLAC]", "Ivy Lane - Small Weather (2006)", "Kestrel - Undertow (2018)", "Wren Hollow - Lanterns (2020)")
+    private var names = listOf("Ivy Lane - Night Bus (2003) [FLAC]", "The Meadowlarks - Paper Boats (2019) [FLAC]", "Moss & Ferry - Low Tide (2021)", "Saltwind - Glass Hours (2015) [320]", "Orchard Radio - Third Floor (2024) [FLAC]", "Ivy Lane - Small Weather (2006)", "Kestrel - Undertow (2018)", "Wren Hollow - Lanterns (2020)")
     private val tracks = listOf("Harbour", "Rain on the Depot", "Last Stop", "Yellow Coat", "Transfer", "Window Seat", "Night Bus", "Morning, Somewhere", "The Long Way Home")
     private val words = listOf("Nobody waits for the last one home", "Streetlight counting on the glass", "I keep a coat for the weather", "And a window for the past", "Rain on the depot, rain on the line", "Hold me a seat by the door", "We were the only ones singing", "Now there's nobody singing at all")
-    private val box = FakeTorBox { path, q, _ ->
+    private val box = FakeTorBox { path, q, ex ->
         when {
             path.endsWith("/mylist") -> ok(names.withIndex().joinToString(",", "[", "]") { (i, n) ->
-                """{"id":${i + 1},"name":"$n","download_type":"torrent","created_at":"2026-01-0${9 - i}","cached":true,"files":[${tracks.mapIndexed { t, s -> """{"id":$t,"name":"$n/0${t + 1} - $s.flac","size":900}""" }.joinToString(",")},{"id":50,"name":"$n/cover.jpg","size":9000}]}"""
+                """{"id":${i + 1},"name":"$n","download_type":"torrent","created_at":"2026-01-0${(9 - i).coerceAtLeast(1)}","cached":true,"files":[${tracks.mapIndexed { t, s -> """{"id":$t,"name":"$n/0${t + 1} - $s.flac","size":900}""" }.joinToString(",")},{"id":50,"name":"$n/cover.jpg","size":9000}]}"""
             })
             path.endsWith("/requestdl") -> ok("\"${self()}/cdn/${q["torrent_id"]}/${q["file_id"]}\"")
             path.startsWith("/cdn/") && path.endsWith("/50") -> 200 to cover(path.split('/')[2].toInt())
             path == "/get" -> 200 to """{"trackName":"${q["track_name"]}","artistName":"${q["artist_name"]}","duration":224,"syncedLyrics":"${words.withIndex().joinToString("\\n") { (i, w) -> "[00:%02d.00] $w".format(20 + i * 6) }}"}"""
             path == "/search/artist" && q["q"] == "Saltwind" -> 200 to """{"data":[{"id":7,"name":"Saltwind"}]}"""
             path == "/artist/7/albums" -> 200 to """{"data":[${listOf("Tall Grass" to 2L, "Nightswimmers" to 20L).joinToString(",") { (t, d) -> """{"title":"$t","release_date":"${java.time.LocalDate.now().minusDays(d)}","record_type":"album","md5_image":"a","cover_big":"$url/cdn/${d % 7 + 1}/50"}""" }}]}"""
-            path == "/search/artist" -> 200 to """{"data":[]}"""
+            path.endsWith("/controltorrent") -> { removed += ex.requestBody.readBytes().decodeToString(); ok("null") }
+            path == "/search/album" && "Small Weather" in q["q"]!! -> 200 to """{"data":[${(1..5).joinToString(",") { """{"id":$it,"title":"Small Weather","nb_tracks":${10 + it},"artist":{"name":"Ivy Lane"},"md5_image":"a","cover_medium":"$url/cdn/$it/50","cover_xl":"$url/cdn/$it/50"}""" }}]}"""
+            path == "/album/1/tracks" -> 200 to """{"data":[${(tracks + "Paper Lanterns" + "Closing Time").joinToString(",") { """{"title":"$it"}""" }}]}"""
+            path == "/search/artist" || path == "/search/album" -> 200 to """{"data":[]}"""
             else -> no(404, "NOT_FOUND")
         }
     }
     private fun self(): String = box.url
+    private val removed = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     private fun cover(i: Int): ByteArray {
         val pairs = listOf(0xFF1B2A49 to 0xFFE07A3F, 0xFF7FB7BE to 0xFFF6E7CB, 0xFF22577A to 0xFF80ED99, 0xFF3D2C4E to 0xFFD65DB1, 0xFFB23A48 to 0xFFFCB9B2, 0xFF264653 to 0xFFE9C46A, 0xFF0B132B to 0xFF5BC0BE, 0xFF5F0F40 to 0xFFFB8B24)
@@ -168,6 +172,42 @@ class ScreensTest {
         onNodeWithText("See all").tap(this); waitUntil("the page", 5_000) { onAllNodesWithText("This week").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(600); shot("releases")
         assertTrue(runOnUiThread { back.back() }); waitUntil("Home", 5_000) { onAllNodesWithText("See all").fetchSemanticsNodes().isNotEmpty() }
         onNode(hasText("Settings") and hasClickAction()).tap(this); onNode(hasText("ListenBrainz") and hasClickAction()).tap(this); waitForIdle(); Thread.sleep(400); onNodeWithText("Get your token").performScrollTo(); shot("brainz")
+    }
+
+    @Test fun cleaningUpAndCorrecting() {
+        names = names + "Ivy Lane - Night Bus (2003) [320]" + "Tape 7"
+        shown { app, _ ->
+            fun there(text: String) = waitUntil(text, 10_000) { onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+            runBlocking { app.settings.setFindCovers(true) }
+            val copies = app.library.state.value.albums.filter { it.title == "Night Bus" }; assertEquals(2, copies.size)
+            app.liked.toggle(copies[0].songs[0]); app.liked.toggle(copies[1].songs[1]); val list = app.playlists.make("Mine", copies[0].songs.take(2) + copies[1].songs.take(1))
+            onNode(hasText("Settings") and hasClickAction()).tap(this); onNode(hasText("TorBox") and hasClickAction()).tap(this); waitForIdle(); Thread.sleep(400)
+            onNodeWithText("Clean up").tap(this); there("Albums you have twice"); there("Paper Lanterns"); Thread.sleep(800); shot("clean-up")
+            onAllNodesWithText("Remove").onLast().tap(this); there("Remove this copy?"); Thread.sleep(300); shot("clean-up-remove")
+            assertTrue("Nothing goes without a yes", removed.isEmpty())
+            onNodeWithText("Remove from TorBox").tap(this); waitUntil("gone", 10_000) { app.library.state.value.albums.count { it.title == "Night Bus" } == 1 }
+            assertEquals(1, removed.size); val kept = app.library.state.value.albums.first { it.title == "Night Bus" }
+            assertTrue(removed[0], "\"torrent_id\":${kept.songs[0].id.split(':')[1]}," !in removed[0] && "\"all\":false" in removed[0])
+            waitUntil("stars", 5_000) { app.liked.songs.value.all { it.id in app.library.state.value.songs } && app.playlists.all.value.first { it.id == list }.entries.all { it.song!!.id in app.library.state.value.songs } }
+            assertEquals(2, app.liked.songs.value.size)
+            // An album with missing songs opens.
+            onNodeWithText("Small Weather").tap(this); waitUntil("the album", 5_000) { onAllNodesWithContentDescription("Edit details").fetchSemanticsNodes().isNotEmpty() }
+        }
+    }
+
+    @Test fun editingAnAlbum() = shown { app, _ ->
+        fun there(text: String) = waitUntil(text, 10_000) { onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        val album = app.library.state.value.albums.first { it.title == "Small Weather" }
+        onNode(hasText("Library") and hasClickAction()).tap(this); onAllNodes(hasScrollToNodeAction())[1].performScrollToNode(hasText("Small Weather")); onAllNodesWithText("Small Weather").onLast().tap(this)
+        waitUntil("the page", 5_000) { onAllNodesWithContentDescription("Edit details").fetchSemanticsNodes().isNotEmpty() }
+        onNodeWithContentDescription("Edit details").tap(this); there("Edit album")
+        waitUntil("covers", 10_000) { onAllNodesWithContentDescription("Small Weather by Ivy Lane").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(700)
+        onAllNodesWithContentDescription("Small Weather by Ivy Lane").onFirst().tap(this)
+        onNode(hasSetTextAction() and hasText("Title")).performTextReplacement("Smaller Weather"); Thread.sleep(1200); waitForIdle(); shot("edit-album")
+        onNodeWithText("Save").tap(this); waitUntil("the new name", 5_000) { app.library.state.value.album(album.id)?.title == "Smaller Weather" }
+        assertTrue(app.library.keyOf(app.library.state.value.album(album.id)!!).startsWith("http")); Thread.sleep(700); shot("edited-album")
+        onNodeWithContentDescription("Options for Harbour").tap(this); there("Edit details"); onNodeWithText("Edit details").tap(this); there("Edit song"); Thread.sleep(500); shot("edit-song")
+        app.corrections.fix(app.corrections.all.value.albums.values.single().copy(title = null, cover = null)); waitUntil("as it was", 5_000) { app.library.state.value.album(album.id)?.title == "Small Weather" }
     }
 
     @Test fun pullingTheCoverAside() = shown(840, 1000) { app, _ ->

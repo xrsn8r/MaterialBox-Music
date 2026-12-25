@@ -84,7 +84,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SettingsScreen(padding: PaddingValues, scroll: ScrollState = rememberScrollState()) {
+fun SettingsScreen(padding: PaddingValues, scroll: ScrollState = rememberScrollState(), onCleanUp: () -> Unit = {}) {
     val container = LocalAppContainer.current
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
     val library by container.library.state.collectAsStateWithLifecycle()
@@ -97,7 +97,7 @@ fun SettingsScreen(padding: PaddingValues, scroll: ScrollState = rememberScrollS
     Column(Modifier.fillMaxSize().verticalScroll(scroll).wrapContentWidth().widthIn(max = 720.dp).belowStatusBar().padding(horizontal = 16.dp).padding(padding)) {
         ScreenTitle("Settings")
         Section("Your music", listOf(
-            Group("TorBox", Icons.Rounded.CloudQueue, if (library.refreshing) "Looking for new music…" else library.error ?: airlock.problem ?: libraryLine(library)) { TorBoxSettings() },
+            Group("TorBox", Icons.Rounded.CloudQueue, if (library.refreshing) "Looking for new music…" else library.error ?: airlock.problem ?: libraryLine(library)) { TorBoxSettings(onCleanUp) },
             Group("Addons", Icons.Rounded.Extension, when {
                 addons.isEmpty() -> "None yet"
                 addons.none { it.on } -> "Off"
@@ -169,7 +169,7 @@ private fun Folder(group: Group, shape: Shape) {
 private fun Part(title: String) = Text(title, Modifier.padding(top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
 
 @Composable
-private fun TorBoxSettings() {
+private fun TorBoxSettings(onCleanUp: () -> Unit) {
     val container = LocalAppContainer.current
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
     val state by container.library.state.collectAsStateWithLifecycle()
@@ -183,6 +183,10 @@ private fun TorBoxSettings() {
         airlock.total == 0 -> "Your music is put there as soon as it's in TorBox."
         else -> "${airlock.kept} of ${airlock.total} music downloads are in it. New ones follow by themselves."
     })
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onCleanUp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text("Clean up", style = MaterialTheme.typography.bodyLarge); Note("Finds albums you have twice, or that miss songs or details") }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilledTonalButton({ container.scope.launch { container.library.refresh(thorough = true) } }, enabled = !state.refreshing) { Text("Refresh library") }
         TextButton({ signOut = true }) { Text("Sign out") }

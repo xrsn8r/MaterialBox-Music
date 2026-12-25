@@ -2,6 +2,8 @@ package app.materialbox.music.sync
 
 import app.materialbox.music.data.Addon
 import app.materialbox.music.data.Addons
+import app.materialbox.music.data.AlbumFix
+import app.materialbox.music.data.Corrections
 import app.materialbox.music.data.Entry
 import app.materialbox.music.data.History
 import app.materialbox.music.data.HistoryPage
@@ -9,6 +11,7 @@ import app.materialbox.music.data.Liked
 import app.materialbox.music.data.Playlist
 import app.materialbox.music.data.Playlists
 import app.materialbox.music.data.Settings
+import app.materialbox.music.data.SongFix
 import app.materialbox.music.data.Source
 import app.materialbox.music.data.Star
 import kotlinx.coroutines.Dispatchers
@@ -86,6 +89,21 @@ class SyncedHistory(private val history: History) : Synced {
     }
 
     private companion object { const val KIND = "plays" }
+}
+
+/** Corrections made by hand. A picture from one device stays there; the others show the usual cover. */
+class SyncedCorrections(private val corrections: Corrections) : Synced {
+    override val kinds = setOf(SONG, ALBUM)
+    override suspend fun entries(): Map<Id, JsonElement> = corrections.all.value.let { all ->
+        all.songs.entries.associate { (id, f) -> Id(SONG, id) to json.encodeToJsonElement(SongFix.serializer(), f) } + all.albums.entries.associate { (id, f) -> Id(ALBUM, id) to json.encodeToJsonElement(AlbumFix.serializer(), f) }
+    }
+    override suspend fun apply(changes: List<Change>) {
+        fun <T : Any> new(kind: String, of: KSerializer<T>) = changes.filter { it.id.kind == kind }.mapNotNull { c -> c.value?.read(of)?.let { c.id.key to it } }.toMap()
+        fun gone(kind: String) = changes.filter { it.id.kind == kind && it.value == null }.mapTo(HashSet()) { it.id.key }
+        corrections.merge(new(SONG, SongFix.serializer()), gone(SONG), new(ALBUM, AlbumFix.serializer()), gone(ALBUM))
+    }
+
+    private companion object { const val SONG = "songfix"; const val ALBUM = "albumfix" }
 }
 
 /** The look, the player's settings, recently played albums and the OpenRouter key. What's about this phone, such as Wi-Fi only, stays here. */

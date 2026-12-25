@@ -451,7 +451,8 @@ class PlaybackTest {
             val end = System.currentTimeMillis() + 15_000
             while (!(n().playing && container.own.positionMs > 200 && unanswered() == 0)) {
                 if (System.currentTimeMillis() > end) throw AssertionError("round $round: ${n()} at ${container.own.positionMs}, unanswered ${unanswered()}, exo state ${exo.playbackState}, error ${exo.playerError} after ${did.takeLast(24)}")
-                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(2)
+                // On a busy computer the songs would otherwise be over before the answers are here.
+                shadowOf(Looper.getMainLooper()).run { if (unanswered() > 0) idle() else idleFor(Duration.ofMillis(20)) }; Thread.sleep(2)
             }
             did.clear()
         }

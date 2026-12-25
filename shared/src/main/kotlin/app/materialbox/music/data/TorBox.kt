@@ -146,6 +146,19 @@ class TorBox(
         io { call(url(path), body.toString().toRequestBody("application/json".toMediaType()), auth = true, put = true) }
     }
 
+    /** Deletes one download from the account for good. */
+    suspend fun delete(type: String, id: Long) {
+        val (path, field) = when (type) {
+            "usenet" -> "usenet/controlusenetdownload" to "usenet_id"
+            "webdl" -> "webdl/controlwebdownload" to "webdl_id"
+            "torrent" -> "torrents/controltorrent" to "torrent_id"
+            else -> throw TorBoxException("This can't be removed.", 0)
+        }
+        // Never "all": that would empty the account.
+        val body = buildJsonObject { put(field, id); put("operation", "delete"); put("all", false) }
+        io { call(url(path), body.toString().toRequestBody("application/json".toMediaType()), auth = true) }
+    }
+
     private fun download(d: JsonObject): Download? {
         fun flag(key: String) = (d[key] as? JsonPrimitive)?.booleanOrNull == true
         val done = flag("cached") || flag("download_finished") || ((d["progress"] as? JsonPrimitive)?.doubleOrNull ?: 0.0) >= 1.0

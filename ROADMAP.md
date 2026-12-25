@@ -2,11 +2,6 @@
 
 Roughly in this order, but nothing is promised and the order can change.
 
-**Your collection**
-
-- **Fix song details:** correct a wrong title, artist or cover by hand.
-- **Library clean-up:** find albums you have twice, and ones with missing songs.
-
 **Smaller things**
 
 - **Passkeys on Windows:** sign in to syncing with Windows Hello instead of a code.

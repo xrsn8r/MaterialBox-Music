@@ -308,7 +308,7 @@ class MusicSync(http: OkHttpClient, private val file: File, private val scope: C
 
     companion object {
         /** Raise when more is synced, so devices fetch what an older version skipped. */
-        private const val VERSION = 4
+        private const val VERSION = 5
         private const val KEY = "key"
         private const val NO_PROFILE = "No such profile"
         private const val SETTLE_MS = 3_000L

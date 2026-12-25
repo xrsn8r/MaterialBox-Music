@@ -247,6 +247,22 @@ class ScreensTest {
         compose.onNodeWithText("Tall Grass").performClick(); settle(); compose.mainClock.advanceTimeBy(1_500); until { compose.waitForIdle(); compose.onAllNodesWithText("This week").fetchSemanticsNodes().isEmpty() && compose.onAllNodesWithText("Saltwind").fetchSemanticsNodes().isNotEmpty() }
     }
 
+    @Test fun cleaningUpFromSettings() {
+        show { AppRoot(signedIn = true) }
+        signIn()
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle()
+        open("TorBox"); compose.onNodeWithText("Clean up").performScrollTo().performClick(); settle(); compose.mainClock.advanceTimeBy(1_500); settle()
+        until { compose.waitForIdle(); container.cleanUp.state.value.left == 0 }; settle(); shot("clean-up")
+        assertTrue(compose.onAllNodesWithText("Clean up").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test fun correctingAnAlbum() {
+        show { val state = container.library.state.collectAsState().value; state.albums.firstOrNull { it.songs[0].id.startsWith("torrent:1:") }?.let { a -> androidx.compose.runtime.key(a.id) { app.materialbox.music.ui.EditAlbum(a) {} } } }
+        container.scope.launch { container.signIn("tok") }; until { compose.waitForIdle(); compose.onAllNodesWithText("Edit album").fetchSemanticsNodes().isNotEmpty() }; settle(); shot("edit-album")
+        compose.onAllNodes(androidx.compose.ui.test.hasSetTextAction())[1].performTextReplacement("Saltwind"); compose.onNodeWithText("Save").performScrollTo().performClick()
+        until { compose.waitForIdle(); container.library.state.value.albums.any { it.songs[0].id.startsWith("torrent:1:") && it.artist == "Saltwind" } }
+    }
+
     @Test fun connectingListenBrainz() {
         show { AppRoot(signedIn = true) }
         signIn(); listenedForAges()

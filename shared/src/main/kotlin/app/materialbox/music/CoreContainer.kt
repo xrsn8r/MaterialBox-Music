@@ -7,7 +7,10 @@ import app.materialbox.music.data.AddonAlbum
 import app.materialbox.music.data.Addons
 import app.materialbox.music.data.AiException
 import app.materialbox.music.data.Airlock
+import app.materialbox.music.data.Album
 import app.materialbox.music.data.Artists
+import app.materialbox.music.data.CleanUp
+import app.materialbox.music.data.Corrections
 import app.materialbox.music.data.CoverSearch
 import app.materialbox.music.data.Discovery
 import app.materialbox.music.data.Endless
@@ -41,6 +44,7 @@ import app.materialbox.music.data.Unison
 import app.materialbox.music.data.attempt
 import app.materialbox.music.data.mainArtist
 import app.materialbox.music.data.nameKey
+import app.materialbox.music.data.sameTitle
 import app.materialbox.music.player.Crossfade
 import app.materialbox.music.player.Links
 import app.materialbox.music.player.MusicPlayer
@@ -51,6 +55,7 @@ import app.materialbox.music.player.Sound
 import app.materialbox.music.player.Volume
 import app.materialbox.music.sync.MusicSync
 import app.materialbox.music.sync.SyncedAddons
+import app.materialbox.music.sync.SyncedCorrections
 import app.materialbox.music.sync.SyncedHistory
 import app.materialbox.music.sync.SyncedLikes
 import app.materialbox.music.sync.SyncedPlaylists
@@ -76,6 +81,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
@@ -133,11 +139,14 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
     val brainz = ListenBrainz(http, services.brainz, File(files, "listens.json"), scope, appVersion) { settings.prefs.value?.brainzToken }
     val lyrics = LyricsFinder(File(files, "lyrics"), listOf(LrcLib(http, services.lyrics), Unison(http, services.unison)), off = { settings.prefs.value?.lyricsOff.orEmpty() })
     val airlock: Airlock = Airlock(File(files, "airlock.json"), scope, torbox, on = { settings.prefs.value?.airlock == true }, turnOff = { settings.setAirlock(false) })
+    val corrections = Corrections(File(files, "corrections.json"), scope)
+    val cleanUp = CleanUp(File(files, "cleanup.json"), covers)
     val library: MusicLibrary = MusicLibrary(File(files, "library"), torbox, scope, ::tagsOf, ::fetch, ::shrink,
         saved = { offline.songs.value.filterValues { it.done }.keys },
         listed = { airlock.look(it) },
         lookup = { artist, title, single -> if (looksUp) covers.find(artist, title, single) else null },
-        identify = { artist, title -> if (looksUp) covers.albumsOf(artist, title) else emptyList() })
+        identify = { artist, title -> if (looksUp) covers.albumsOf(artist, title) else emptyList() },
+        fixes = { corrections.all.value }, picture = covers::picture)
     val playlists: Playlists = Playlists(File(files, "playlists.json"), scope, Spotify(http, services.spotify), { library.state.value.songs }) { query ->
         addons.installed.value.filter { it.on }.map { a -> scope.async { attempt { addons.search(a, query).songs } } }.awaitAll()
     }
@@ -156,7 +165,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
         }.mapLatest { fill -> delay(100); fill() }.flowOn(Dispatchers.Default).stateIn(scope, SharingStarted.WhileSubscribed(5_000), null)
     }
     val ai = OpenRouter(http, services.ai)
-    val sync: MusicSync by lazy { MusicSync(http, File(files, "sync.json"), scope, "$deviceName · MB Music".take(40), listOf(SyncedLikes(liked), SyncedPlaylists(playlists), SyncedAddons(addons), SyncedHistory(history), SyncedSettings(settings))) }
+    val sync: MusicSync by lazy { MusicSync(http, File(files, "sync.json"), scope, "$deviceName · MB Music".take(40), listOf(SyncedLikes(liked), SyncedPlaylists(playlists), SyncedAddons(addons), SyncedHistory(history), SyncedCorrections(corrections), SyncedSettings(settings))) }
 
     /** Has the chosen model make a playlist. Its songs are then looked for like imported ones. */
     suspend fun makePlaylist(ask: String, mineOnly: Boolean): String {
@@ -213,6 +222,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
         scope.launch { endless.run() }
         scope.launch { history.listen(own.now, ::song, heard = { brainz.heard(it) }) }
         scope.launch { brainz.follow(own.now, ::song) }
+        scope.launch { corrections.all.drop(1).collect { library.correct() } }
         // On its own, so the queue never has to wait for the settings.
         scope.launch { if (settings.prefs.filterNotNull().first().brainzToken != null) brainz.load() }
         // Also when it was removed on another device.
@@ -226,6 +236,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
         starting = scope.launch {
             sound.load()
             liked.load()
+            corrections.load()
             library.load()
             addons.load()
             discovery.load()
@@ -234,7 +245,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
             history.load()
             newReleases.load()
             airlock.load()
-            sync.start(merge(liked.stars, playlists.all, addons.installed, history.pages, settings.changes), startOver = liked.unreadable || playlists.unreadable || addons.unreadable || history.unreadable)
+            sync.start(merge(liked.stars, playlists.all, addons.installed, history.pages, corrections.all, settings.changes), startOver = liked.unreadable || playlists.unreadable || addons.unreadable || history.unreadable || corrections.unreadable)
             if (connectPlayer) own.connect()
             connect.start(combine(sync.account, settings.prefs) { a, p -> a.takeIf { p?.token != null } })
             if (settings.prefs.first { it != null }?.token != null) library.refresh()
@@ -263,6 +274,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
         airlock.forget()
         discovery.clear()
         newReleases.clear()
+        cleanUp.clear()
         sound.clear()
         withContext(Dispatchers.IO) { clearCache() }
     }
@@ -286,6 +298,26 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
                 .map { Followed(it, albums[CoverSearch.plain(it)].orEmpty().map { a -> a.title }) }
         }
         if (who.isNotEmpty()) if (goodForMs == null) newReleases.refresh(who) else newReleases.refresh(who, goodForMs)
+    }
+
+    /** Covers to choose from for something you're correcting. */
+    suspend fun findPictures(artist: String, title: String, single: Boolean) = covers.pictures(artist, title, single)
+
+    /** Compares your albums with the songs they should have. */
+    suspend fun lookForGaps() { if (looksUp) cleanUp.look(library.state.value.albums) }
+
+    /**
+     * Deletes one copy of an album from TorBox, after looking at what's in its downloads right now. Stars and
+     * playlists go on with [instead]. Returns why it was left alone, or null when it's gone.
+     */
+    suspend fun removeCopy(album: Album, instead: Album): String? {
+        CleanUp.inTheWay(album, library.state.value.albums, library.inTorBox())?.let { return it }
+        if (CleanUp.downloadsOf(album).any { it in CleanUp.downloadsOf(instead) }) return "Both copies are in the same download, so removing one would remove the other too."
+        val places = album.songs.mapNotNull { s -> instead.songs.firstOrNull { sameTitle(it.title, s.title) }?.let { s.id to it } }.toMap()
+        library.remove(album)
+        liked.replace(places); playlists.replace(places)
+        offline.remove(album.songs.map { it.id }.filter { it in offline.songs.value })
+        return null
     }
 
     fun download(songs: List<Song>) {

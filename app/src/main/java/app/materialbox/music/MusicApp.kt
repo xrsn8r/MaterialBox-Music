@@ -85,7 +85,7 @@ class AppContainer(private val app: Application, services: Services = Services()
     fun mediaItem(id: String): MediaItem? {
         if (!known(id)) return null
         val song = song(id)
-        val cover = song?.let { library.coverFile(MusicLibrary.coverKey(it)) }?.takeIf { it.exists() }
+        val cover = song?.let(library::savedCover)
         return MediaItem.Builder().setMediaId(id).setUri(lastingUri(id)).setMediaMetadata(
             MediaMetadata.Builder().setTitle(song?.title).setArtist(song?.artist).setAlbumTitle(song?.album)
                 .setArtworkUri(cover?.toUri() ?: song?.coverUrl?.toUri()).setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).setIsPlayable(true).setIsBrowsable(false).build(),

@@ -25,6 +25,29 @@ class CoverSearch(private val http: OkHttpClient, private val base: String = "ht
         get(url).use { it.body.bytes() }
     }
 
+    /** A picture to choose from: small to look at, and large to keep. */
+    class Picture(val title: String, val artist: String, val small: String, val large: String)
+
+    /** Covers that could be meant. It's you who picks one, so they don't have to match closely. */
+    suspend fun pictures(artist: String, title: String, single: Boolean): List<Picture> = runInterruptible(Dispatchers.IO) {
+        results(if (single) "search" else "search/album", "$artist ${core(title)}".trim(), 24).mapNotNull { r ->
+            val album = r["album"] as? JsonObject ?: r
+            Picture(album.text("title").orEmpty(), (r["artist"] as? JsonObject)?.text("name").orEmpty(), album.cover("cover_medium") ?: return@mapNotNull null, album.cover("cover_xl") ?: album.cover("cover_big") ?: return@mapNotNull null)
+        }.distinctBy { it.large }
+    }
+
+    suspend fun picture(address: String): ByteArray = runInterruptible(Dispatchers.IO) { get(address).use { it.body.bytes() } }
+
+    class Edition(val id: String, val songs: Int)
+    /** The album in each form it came out in. */
+    suspend fun editions(artist: String, title: String): List<Edition> = runInterruptible(Dispatchers.IO) {
+        results("search/album", """artist:"${quoted(artist)}" album:"${quoted(core(title))}"""", 50).mapNotNull { a ->
+            if (!same((a["artist"] as? JsonObject)?.text("name").orEmpty(), artist) || !sameTitle(a.text("title").orEmpty(), title)) return@mapNotNull null
+            Edition(a.text("id") ?: return@mapNotNull null, a.text("nb_tracks")?.toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null)
+        }
+    }
+    suspend fun songsOf(edition: String): List<String> = runInterruptible(Dispatchers.IO) { results("album/$edition/tracks", null, 500).mapNotNull { it.text("title") } }
+
     /** The albums a song is on, by its artist and title. Which is which can be the wrong way round in a file name, so both are tried. */
     suspend fun albumsOf(artist: String, title: String): List<Tags> = runInterruptible(Dispatchers.IO) {
         listOf(artist to title, title to artist).firstNotNullOfOrNull { (by, name) ->

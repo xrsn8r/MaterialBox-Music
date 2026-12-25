@@ -185,6 +185,12 @@ class Playlists(
     fun remove(id: String, track: String) { _all.update { all -> all.map { p -> if (p.id == id) p.copy(entries = p.entries.filter { it.track != track }) else p } }; save() }
     fun choose(id: String, track: String, song: Song) { change(id, track) { it.copy(song = song, looked = true, maybe = emptyList()) }; save() }
 
+    /** Songs that were removed, and the copies that take their places. */
+    fun replace(with: Map<String, Song>) {
+        if (_all.value.none { p -> p.entries.any { it.song?.id in with } }) return
+        _all.update { all -> all.map { p -> if (p.entries.none { it.song?.id in with }) p else p.copy(entries = p.entries.map { e -> with[e.song?.id]?.let { e.copy(song = it) } ?: e }) } }; save()
+    }
+
     /** Another try for the ones nobody was sure about, for instance after adding an addon. */
     fun lookAgain(id: String) {
         _all.update { all -> all.map { p -> if (p.id == id) p.copy(entries = p.entries.map { if (it.unsure) it.copy(looked = false) else it }) else p } }

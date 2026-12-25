@@ -80,7 +80,7 @@ val LocalPlaylistTools = staticCompositionLocalOf<PlaylistTools?> { null }
 fun WithPlaylistTools(content: @Composable () -> Unit) {
     val tools = remember { PlaylistTools() }
     val playlists = LocalAppContainer.current.playlists
-    CompositionLocalProvider(LocalPlaylistTools provides tools, content)
+    CompositionLocalProvider(LocalPlaylistTools provides tools) { WithDetailsEditor(content) }
     tools.adding?.let { songs ->
         GlassSheet({ tools.adding = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) { AddToPlaylist(songs) { tools.adding = null } }
     }
