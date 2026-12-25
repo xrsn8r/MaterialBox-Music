@@ -76,7 +76,7 @@
 - A phone with the screen off is only connected while it plays and for a while after pausing, to save battery.
 - `ConnectTest` runs several pretend devices in simulated time. `ConnectRealTest` runs two whole apps against a real server when `MB_SYNC_SERVER` is set.
 
-**The widget** (`widget/PlayerWidget.kt`, Android) is drawn by the launcher, so it's made of plain views, and only the kinds Android allows there (no `Space` or `View`). It's redrawn when the song, its cover or "playing" changes, never on a timer, and nothing runs without one. A tap can start the app from nothing: it first gets last time's queue back and, with syncing on, finds out within a second and a half whether another device plays. Its buttons say "play" or "pause", not "the other one", since the picture may be old.
+**The widget** (`widget/PlayerWidget.kt`, Android) is drawn by the launcher, so it's made of plain views, and only the kinds Android allows there (no `Space` or `View`). Behind it is the player page's backdrop: the blurred cover, darkened for light text, which looks the same by day and at night. Without a cover it's a plain card in the theme's colours. It's redrawn when the song, its cover or "playing" changes, never on a timer, and nothing runs without one. A tap can start the app from nothing: it first gets last time's queue back and, with syncing on, finds out within a second and a half whether another device plays. Its buttons say "play" or "pause", not "the other one", since the picture may be old.
 
 **The mini player** (`ui/MiniPlayer.kt`, Windows) and the icon by the clock are other ways to see the same running app: `Main.kt` shows the app, the mini player or only the icon. Closing keeps the app running only while this PC plays something.
 

@@ -8,12 +8,19 @@ import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asAndroidColorFilter
 import androidx.compose.ui.graphics.toArgb
 import app.materialbox.music.AppContainer
 import app.materialbox.music.MainActivity
@@ -23,6 +30,10 @@ import app.materialbox.music.data.MusicParser
 import app.materialbox.music.data.Song
 import app.materialbox.music.data.attempt
 import app.materialbox.music.ui.ArtworkColors
+import app.materialbox.music.ui.Night
+import app.materialbox.music.ui.SoftArt
+import app.materialbox.music.ui.Vivid
+import app.materialbox.music.ui.shade
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
@@ -101,8 +112,9 @@ class WidgetUpdater(private val context: Context, private val container: AppCont
         container.scope.launch {
             wanted.flatMapLatest { if (it == 0) emptyFlow() else states() }.collectLatest { s ->
                 val picture = s.cover?.let { attempt { picture(it) }.getOrNull() }
+                val soft = s.cover?.let { attempt { SoftArt.load(context, it) }.getOrNull() }?.let(::backdrop)
                 val seed = s.cover?.let { attempt { ArtworkColors.seed(context, it) }.getOrNull() } ?: PLAIN
-                manager.updateAppWidget(manager.getAppWidgetIds(self), views(context, s, picture, ArtworkColors.scheme(seed, false), ArtworkColors.scheme(seed, true)))
+                manager.updateAppWidget(manager.getAppWidgetIds(self), views(context, s, picture, soft, ArtworkColors.scheme(seed, false), ArtworkColors.scheme(seed, true)))
             }
         }
     }
@@ -130,19 +142,35 @@ class WidgetUpdater(private val context: Context, private val container: AppCont
         /** For covers without a colour. */
         val PLAIN = 0xFF5B6B9C.toInt()
 
-        fun views(context: Context, s: WidgetState, picture: Bitmap?, light: ColorScheme, dark: ColorScheme): RemoteViews {
+        /** The player page's background: the blurred cover glowing in from the edges of almost black. Widgets stretch it to their size. */
+        fun backdrop(art: ImageBitmap): Bitmap {
+            val w = art.width; val h = art.height; val shade = shade(art); val night = Night.toArgb() and 0xFFFFFF
+            return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { out ->
+                Canvas(out).apply {
+                    drawColor(Night.toArgb())
+                    drawBitmap(art.asAndroidBitmap(), 0f, 0f, Paint().apply { alpha = ((1 - shade) * 255).toInt(); colorFilter = Vivid.asAndroidColorFilter() })
+                    drawPaint(Paint().apply { shader = RadialGradient(w / 2f, h / 2f, maxOf(w, h) * 0.6f, night or (0x73 shl 24), night, Shader.TileMode.CLAMP) })
+                }
+            }
+        }
+
+        fun views(context: Context, s: WidgetState, picture: Bitmap?, soft: Bitmap?, light: ColorScheme, dark: ColorScheme): RemoteViews {
             fun open() = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
             fun press(what: String) = PendingIntent.getBroadcast(context, 0, Intent(context, PlayerWidget::class.java).setAction(what), PendingIntent.FLAG_IMMUTABLE)
             fun layout(id: Int, coverDp: Float? = null) = RemoteViews(context.packageName, id).apply {
-                val onPicture = id == R.layout.widget_square
-                fun tint(view: Int, how: String, of: (ColorScheme) -> Color) = setColorStateList(view, how, ColorStateList.valueOf(of(light).toArgb()), ColorStateList.valueOf(of(dark).toArgb()))
+                val square = id == R.layout.widget_square
+                // Always light text and buttons there, by day as well.
+                val onPicture = square || soft != null
+                val day = if (soft != null) dark else light
+                fun tint(view: Int, how: String, of: (ColorScheme) -> Color) = setColorStateList(view, how, ColorStateList.valueOf(of(day).toArgb()), ColorStateList.valueOf(of(dark).toArgb()))
                 fun ink(view: Int, of: (ColorScheme) -> Color) = if (onPicture) setTextColor(view, of(dark).toArgb()) else setColorInt(view, "setTextColor", of(light).toArgb(), of(dark).toArgb())
                 tint(android.R.id.background, "setBackgroundTintList") { it.surfaceContainerHigh }
                 setOnClickPendingIntent(android.R.id.background, open())
                 setContentDescription(android.R.id.background, if (s.title == null) "MB Music" else listOfNotNull(s.title, s.about).joinToString())
                 if (coverDp != null) { setViewLayoutWidth(R.id.cover, coverDp, TypedValue.COMPLEX_UNIT_DIP); setViewLayoutHeight(R.id.cover, coverDp, TypedValue.COMPLEX_UNIT_DIP) }
                 if (picture != null) setImageViewBitmap(R.id.cover, picture) else setImageViewResource(R.id.cover, R.drawable.ic_widget_note)
-                if (!onPicture) tint(R.id.cover, "setBackgroundTintList") { it.primaryContainer }
+                if (!square) { if (soft != null) setImageViewBitmap(R.id.backdrop, soft) else setImageViewResource(R.id.backdrop, 0) }
+                if (!square) tint(R.id.cover, "setBackgroundTintList") { it.primaryContainer }
                 if (id != R.layout.widget_small) {
                     setTextViewText(R.id.title, s.title ?: "MB Music"); ink(R.id.title) { it.onSurface }
                     setTextViewText(R.id.artist, if (s.title == null) context.getString(R.string.widget_empty) else s.about.orEmpty()); ink(R.id.artist) { it.onSurfaceVariant }

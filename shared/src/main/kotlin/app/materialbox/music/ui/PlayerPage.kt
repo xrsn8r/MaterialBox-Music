@@ -233,7 +233,7 @@ private fun Backdrop(cover: String?) = Box(Modifier.fillMaxSize().background(Nig
 
 /** How long one cover's colours take to become the next one's. */
 private const val FADE_MS = 600
-private val Night = Color(0xFF0E0E11)
+internal val Night = Color(0xFF0E0E11)
 internal val Vivid = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(1.35f) })
 
 /** How much a picture has to be darkened for white text on it. */

@@ -32,7 +32,7 @@ A music player for Android and Windows, for the music in your own [TorBox](https
 - **Connect:** all your devices share one queue. See what's playing on another one, control it from the one in your hand, and move the music over without losing your place. It goes through the same server (1.15.0 or later), which can't read what you play.
 - **Offline:** download albums or songs to your phone, on Wi-Fi only unless you say otherwise. On Windows they're ordinary music files in a folder you can open.
 - **Plays in the background**, with controls on the lock screen, headphones and watches, and with the media keys on a PC.
-- **Home screen widget** on Android: the cover and the controls, in the cover's colours, from a small button to a big card. Add it from your home screen, or under **Settings → Appearance**.
+- **Home screen widget** on Android: the cover and the controls on the player's blurred background, from a small button to a big card. Add it from your home screen, or under **Settings → Appearance**.
 - **Mini player** on Windows: a small window that stays on top of the others. It's next to the window's buttons, or press Ctrl+M. If you close the app while music plays, it goes on with an icon by the clock. Turn that off under **Settings → Playback**.
 - **Keeps what you've played** for a while (up to 2 GB), so hearing it again uses no data.
 - **Material 3 Expressive**, coloured by the album you're listening to and the ones you played last.

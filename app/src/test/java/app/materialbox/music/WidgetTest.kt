@@ -14,7 +14,9 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.RemoteViews
 import android.widget.TextView
+import androidx.compose.ui.graphics.asImageBitmap
 import app.materialbox.music.ui.ArtworkColors
+import app.materialbox.music.ui.SoftArt
 import app.materialbox.music.widget.WidgetState
 import app.materialbox.music.widget.WidgetUpdater
 import org.junit.Assert.assertEquals
@@ -42,9 +44,14 @@ class WidgetTest {
         }
     }
 
+    private fun soft(b: Bitmap) = Bitmap.createScaledBitmap(b, 96, 96, true).let { s ->
+        val p = IntArray(96 * 96).also { s.getPixels(it, 0, 96, 0, 0, 96, 96) }
+        Bitmap.createBitmap(SoftArt.blur(p, 96, 96, 7), 96, 96, Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+
     private fun drawn(name: String, w: Int, h: Int, state: WidgetState, cover: Bitmap? = picture): View {
         val seed = 0xFFE07A3F.toInt()
-        val views = WidgetUpdater.views(context, state, cover, ArtworkColors.scheme(seed, false), ArtworkColors.scheme(seed, true))
+        val views = WidgetUpdater.views(context, state, cover, cover?.let { WidgetUpdater.backdrop(soft(it)) }, ArtworkColors.scheme(seed, false), ArtworkColors.scheme(seed, true))
         val dp = context.resources.displayMetrics.density
         val parent = FrameLayout(context)
         val apply = RemoteViews::class.java.methods.first { it.name == "apply" && it.parameterCount == 4 && it.parameterTypes[3] == SizeF::class.java }
@@ -69,6 +76,14 @@ class WidgetTest {
         for ((n, h) in listOf("large" to 120, "tall" to 190)) { val v = drawn(n, 360, h, s); assertTrue(n, listOf(R.id.cover, R.id.title, R.id.artist, R.id.previous, R.id.toggle, R.id.next).all { v.inside(it) }) }
         assertEquals("Pause", row.findViewById<View>(R.id.toggle).contentDescription)
         assertNotNull(drawn("long", 330, 120, WidgetState("A Very Long Title That Never Seems to Want to End", "Ivy Lane · Desk-pc"), cover = null))
+    }
+
+    /** White text has to stay readable even on a white cover. */
+    @Test fun aWhiteCoverIsDarkened() {
+        val white = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
+        val b = WidgetUpdater.backdrop(white.asImageBitmap())
+        for (x in listOf(0, 20, 48, 95)) assertTrue(Color.luminance(b.getPixel(x, 48)) < 0.15f)
+        drawn("white", 360, 64, WidgetState("Rain on the Depot", "Ivy Lane", playing = true), white)
     }
 
     @Test fun withoutMusic() {
