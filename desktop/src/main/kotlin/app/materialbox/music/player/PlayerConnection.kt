@@ -199,8 +199,12 @@ class PlayerConnection(
         val v = to.coerceIn(0, 100)
         if (v == _volume.value) return
         _volume.value = v; level.value = v / 100f
-        engineIfRunning { it.set("volume", v) }
+        loudness()
     }
+
+    private var faded = 1f
+    override fun fade(to: Float) { val v = to.coerceIn(0f, 1f); if (v != faded) { faded = v; loudness() } }
+    private fun loudness() { val v = _volume.value * faded; engineIfRunning { it.set("volume", v) } }
 
     /** The place in the list of the song [by] turns further on, in the order they play. */
     private fun neighbour(by: Int, wrap: Boolean): Int? {

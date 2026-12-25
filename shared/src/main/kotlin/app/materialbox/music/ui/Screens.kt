@@ -1,7 +1,5 @@
 package app.materialbox.music.ui
 
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -13,9 +11,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
@@ -91,7 +92,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** What tapping things does, the same on every screen. */
-class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play: (songs: List<Song>, start: Int, shuffle: Boolean) -> Unit, val add: () -> Unit = {}, val liked: () -> Unit = {}, val playlist: (String) -> Unit = {}, val ask: () -> Unit = {})
+class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play: (songs: List<Song>, start: Int, shuffle: Boolean) -> Unit, val add: () -> Unit = {}, val liked: () -> Unit = {}, val playlist: (String) -> Unit = {}, val ask: () -> Unit = {}, val history: () -> Unit = {})
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -146,7 +147,10 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, onAddonAlbum: 
                 Box {
                     CoverHaze(haze, 320.dp)
                     Column(Modifier.belowStatusBar()) {
-                        ScreenTitle("Home", Modifier.padding(horizontal = 16.dp)) { AddButton(actions) }
+                        ScreenTitle("Home", Modifier.padding(horizontal = 16.dp)) {
+                            FilledTonalIconButton(actions.history) { Icon(Icons.Rounded.History, "Listening history") }
+                            AddButton(actions)
+                        }
                         if (liked.isNotEmpty() || pinned.isNotEmpty() || quick.isNotEmpty()) Shortcuts(liked.isNotEmpty(), pinned, quick, actions, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
                         if (state.albums.isNotEmpty() || addons.isNotEmpty()) AskRow(state.albums, actions)
                         UpdateNotice()
@@ -285,9 +289,14 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions) {
             when (shelf) {
                 Shelf.PLAYLISTS -> {
                     playlists.forEach { p -> line("playlist:${p.id}") { PlaylistRow(p, GridEdge) { actions.playlist(p.id) } } }
-                    line("import") {
-                        if (playlists.isEmpty()) Message("Bring a playlist over", "Paste the link of a public Spotify playlist, and its songs are found in your TorBox and addons.") { Button(actions.add) { Text("Import from Spotify") } }
-                        else TextButton(actions.add, Modifier.padding(horizontal = GridEdge)) { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Import from Spotify") }
+                    line("new") {
+                        val tools = LocalPlaylistTools.current
+                        val buttons = @Composable { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (tools != null) FilledTonalButton({ tools.make(actions.playlist) }) { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("New playlist") }
+                            TextButton(actions.add) { Text("Import from Spotify") }
+                        } }
+                        if (playlists.isEmpty()) Message("No playlists yet", "Make one from any songs you like, or paste the link of a public Spotify playlist.") { buttons() }
+                        else Box(Modifier.padding(horizontal = GridEdge, vertical = 8.dp)) { buttons() }
                     }
                 }
                 Shelf.DOWNLOADED -> {
@@ -359,7 +368,7 @@ internal fun AlbumPage(album: Album, padding: PaddingValues, actions: Actions, o
                 Box {
                     CoverHaze(cover, 560.dp)
                     Column(Modifier.belowStatusBar().padding(horizontal = 16.dp, vertical = 16.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.align(Alignment.Start)) { BackButton(onBack) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { BackButton(onBack); AddToPlaylistButton(album.songs) }
                         PageHead(0.68f, { Cover(album, it.onPlaced(LocalPageCover.current), MaterialTheme.shapes.extraLarge) }) { align ->
                             Text(album.title, style = MaterialTheme.typography.headlineMedium, textAlign = align, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             album.artist?.let { a ->

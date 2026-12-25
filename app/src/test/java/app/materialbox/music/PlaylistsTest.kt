@@ -115,6 +115,32 @@ class PlaylistsTest {
         b.delete(key); assertTrue(b.all.value.isEmpty())
     }
 
+    @Test fun yourOwnPlaylists() = runBlocking {
+        fun lists() = Playlists(file, scope, Spotify(OkHttpClient(), box.url), { emptyMap() }, 1) { error("Nothing to look for") }
+        val a = lists(); a.load(); fun titles() = a.all.value.single().entries.map { it.title }
+        val key = a.make(" Late trains ", listOf(song("Harbour", "Ivy Lane"), song("Rain", "Saltwind")))
+        a.all.value.single().let { assertEquals("Late trains", it.name); assertEquals(true, it.pinned); assertEquals(0, it.looking) }
+        val new = listOf(song("Harbour", "Ivy Lane"), song("Kites", "Kestrel"), song("Kites", "Kestrel"))
+        assertEquals("Only what isn't in it yet", listOf("Kites"), a.all.value.single().without(new).map { it.title })
+        a.add(key, new); a.add(key, new); assertEquals(listOf("Harbour", "Rain", "Kites"), titles())
+        a.move(key, a.all.value.single().entries[2].track, 0); assertEquals(listOf("Kites", "Harbour", "Rain"), titles())
+        a.move(key, a.all.value.single().entries[0].track, 99); a.rename(key, "Night trains"); a.remove(key, a.all.value.single().entries[0].track); assertEquals(listOf("Rain", "Kites"), titles())
+        until { file.readText().let { "Night trains" in it && "Harbour" !in it } }
+        val b = lists(); b.load(); assertEquals(a.all.value, b.all.value)
+    }
+
+    @Test fun anUpdateFromSpotifyKeepsWhatYouChanged() = runBlocking {
+        val a = Playlists(file, scope, Spotify(OkHttpClient(), box.url), { emptyMap() }, 1) { q -> listOf(Result.success(listOf(addon("Harbour", "Ivy Lane", 200), addon("Rain", "Saltwind", 180), addon("Kites", "Kestrel", 150)).filter { it.title in q })) }
+        a.load(); val key = a.import("spotify:playlist:$id"); suspend fun found() = withTimeout(5_000) { a.all.first { it.single().looking == 0 } }.single().entries.map { it.song?.title }
+        found(); a.add(key, listOf(song("Lanterns", "Moss"))); a.rename(key, "Mine")
+        tracks = tracks + Triple("Transfer", "Moss", 90_000); a.import("spotify:playlist:$id")
+        assertEquals(listOf("Harbour", "Rain", "Kites", null, "Lanterns"), found()); assertEquals("Mine", a.all.value.single().name)
+        // In your own order, new songs go after the one they follow there.
+        a.move(key, "track:Kites", 0); a.move(key, a.all.value.single().entries.last().track, 1); assertEquals(listOf("Kites", "Lanterns", "Harbour", "Rain", null), found())
+        tracks = listOf(Triple("Yellow Coat", "Moss", 1), Triple("Harbour", "Ivy Lane", 200_000), Triple("Window", "Moss", 1), Triple("Kites", "Kestrel", 150_000)); a.import("spotify:playlist:$id")
+        found(); assertEquals(listOf("Yellow Coat", "Kites", "Lanterns", "Harbour", "Window"), a.all.value.single().entries.map { it.title })
+    }
+
     @Test fun fourCanBePinned() = runBlocking {
         file.parentFile.mkdirs(); file.writeText((1..6).joinToString(",", "[", "]") { """{"id":"$it","name":"List $it"}""" })
         fun lists() = Playlists(file, scope, Spotify(OkHttpClient(), box.url), { emptyMap() }, 1) { listOf(Result.success(emptyList())) }

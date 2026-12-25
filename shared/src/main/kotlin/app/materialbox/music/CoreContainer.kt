@@ -12,6 +12,7 @@ import app.materialbox.music.data.CoverSearch
 import app.materialbox.music.data.Discovery
 import app.materialbox.music.data.Endless
 import app.materialbox.music.data.FileRef
+import app.materialbox.music.data.History
 import app.materialbox.music.data.Liked
 import app.materialbox.music.data.LrcLib
 import app.materialbox.music.data.LyricsFinder
@@ -35,13 +36,17 @@ import app.materialbox.music.player.Links
 import app.materialbox.music.player.MusicPlayer
 import app.materialbox.music.player.Offline
 import app.materialbox.music.player.PlayerConnection
+import app.materialbox.music.player.SleepTimer
 import app.materialbox.music.player.Volume
 import app.materialbox.music.sync.MusicSync
 import app.materialbox.music.sync.SyncedAddons
+import app.materialbox.music.sync.SyncedHistory
 import app.materialbox.music.sync.SyncedLikes
 import app.materialbox.music.sync.SyncedPlaylists
 import app.materialbox.music.sync.SyncedSettings
 import app.materialbox.music.update.Updates
+import java.io.File
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -61,8 +66,6 @@ import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.File
-import java.util.concurrent.TimeUnit
 
 /** Where everything on the internet is. Tests put their own servers here. */
 data class Services(
@@ -114,8 +117,9 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
     val playlists: Playlists = Playlists(File(files, "playlists.json"), scope, Spotify(http, services.spotify), { library.state.value.songs }) { query ->
         addons.installed.value.filter { it.on }.map { a -> scope.async { attempt { addons.search(a, query).songs } } }.awaitAll()
     }
+    val history = History(File(files, "history"), scope, { settings.prefs.value?.history == true })
     val ai = OpenRouter(http, services.ai)
-    val sync: MusicSync by lazy { MusicSync(http, File(files, "sync.json"), scope, "$deviceName · MB Music".take(40), listOf(SyncedLikes(liked), SyncedPlaylists(playlists), SyncedAddons(addons), SyncedSettings(settings))) }
+    val sync: MusicSync by lazy { MusicSync(http, File(files, "sync.json"), scope, "$deviceName · MB Music".take(40), listOf(SyncedLikes(liked), SyncedPlaylists(playlists), SyncedAddons(addons), SyncedHistory(history), SyncedSettings(settings))) }
 
     /** Has the chosen model make a playlist. Its songs are then looked for like imported ones. */
     suspend fun makePlaylist(ask: String, mineOnly: Boolean): String {
@@ -151,7 +155,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
     /** A song by its id, from the library or an addon. */
     fun song(id: String): Song? = library.state.value.songs[id] ?: addons.songs.value[id] ?: connect.songs.value[id]
 
-    val connect: Connect by lazy { Connect(File(files, "connect.json"), scope, kind, own, volume, playbackError, ::song, ::meet, refused = { sync.request(0) }, wire = { quiet -> Link(http, ::online, quiet) }) }
+    val connect: Connect by lazy { Connect(File(files, "connect.json"), scope, kind, own, SleepTimer(own, scope), volume, playbackError, ::song, ::meet, refused = { sync.request(0) }, wire = { quiet -> Link(http, ::online, quiet) }) }
     val player: MusicPlayer get() = connect.player
 
     private val met = HashSet<String>()
@@ -168,6 +172,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
 
     protected fun start(connectPlayer: Boolean) {
         scope.launch { endless.run() }
+        scope.launch { history.listen(own.now, ::song) }
         // Addons that save what you play into TorBox take a moment to do it.
         scope.launch {
             addons.opened.conflate().collect {
@@ -181,8 +186,9 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
             discovery.load()
             offline.load()
             playlists.load()
+            history.load()
             airlock.load()
-            sync.start(merge(liked.stars, playlists.all, addons.installed, settings.changes), startOver = liked.unreadable || playlists.unreadable || addons.unreadable)
+            sync.start(merge(liked.stars, playlists.all, addons.installed, history.pages, settings.changes), startOver = liked.unreadable || playlists.unreadable || addons.unreadable || history.unreadable)
             if (connectPlayer) own.connect()
             connect.start(combine(sync.account, settings.prefs) { a, p -> a.takeIf { p?.token != null } })
             if (settings.prefs.first { it != null }?.token != null) library.refresh()

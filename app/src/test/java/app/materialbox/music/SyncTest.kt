@@ -1,12 +1,9 @@
 package app.materialbox.music
 
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.cancelAndJoin
 import app.materialbox.music.data.Addon
 import app.materialbox.music.data.Addons
 import app.materialbox.music.data.Entry
+import app.materialbox.music.data.History
 import app.materialbox.music.data.Liked
 import app.materialbox.music.data.Playlist
 import app.materialbox.music.data.Playlists
@@ -17,15 +14,22 @@ import app.materialbox.music.sync.MusicSync
 import app.materialbox.music.sync.SyncException
 import app.materialbox.music.sync.SyncKey
 import app.materialbox.music.sync.SyncedAddons
+import app.materialbox.music.sync.SyncedHistory
 import app.materialbox.music.sync.SyncedLikes
 import app.materialbox.music.sync.SyncedPlaylists
+import java.io.File
+import java.nio.file.Files
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -38,8 +42,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.File
-import java.nio.file.Files
 
 class SyncTest {
     /** With MB_SYNC_SERVER set to the start script of a built MaterialBox server, each test runs against a fresh one instead. */
@@ -62,8 +64,9 @@ class SyncTest {
         val liked = Liked(File(dir, "liked.json"), scope)
         val playlists = Playlists(File(dir, "playlists.json"), scope, Spotify(http, "http://127.0.0.1:1"), { emptyMap() }) { emptyList() }
         val addons = Addons(http, File(dir, "addons"), scope)
-        val sync = MusicSync(http, File(dir, "sync.json"), scope, "Phone · MB Music", listOf(SyncedLikes(liked), SyncedPlaylists(playlists), SyncedAddons(addons)))
-        suspend fun start() = apply { liked.load(); playlists.load(); addons.load(); sync.start(emptyFlow<Unit>(), liked.unreadable || playlists.unreadable || addons.unreadable) }
+        val history = History(File(dir, "history"), scope, { true })
+        val sync = MusicSync(http, File(dir, "sync.json"), scope, "Phone · MB Music", listOf(SyncedLikes(liked), SyncedPlaylists(playlists), SyncedAddons(addons), SyncedHistory(history)))
+        suspend fun start() = apply { liked.load(); playlists.load(); addons.load(); history.load(); sync.start(emptyFlow<Unit>(), liked.unreadable || playlists.unreadable || addons.unreadable || history.unreadable) }
         fun likes() = liked.songs.value.map { it.title }
     }
 
@@ -120,6 +123,19 @@ class SyncTest {
         b.playlists.delete("p"); b.addons.remove(addon.key); b.sync.sync(); a.sync.sync()
         assertTrue(a.playlists.all.value.isEmpty()); assertTrue(a.addons.installed.value.isEmpty())
         for (word in listOf("Harbour", "Late trains", "PRIVATE-KEY", "records.example", "t:1", a.sync.state.value.key!!, a.sync.state.value.key!!.replace("-", ""))) assertFalse(word, word in fake.seenText)
+    }
+
+    @Test fun listeningAndYourOwnPlaylistsGoAlong() = runBlocking {
+        val a = Phone().start(); repeat(60) { a.history.played(song("t:$it", "Song $it")) }
+        val list = a.playlists.make("Mine", (1..4).map { song("t:$it", "Song $it") }); a.playlists.move(list, a.playlists.all.value[0].entries[3].track, 0)
+        a.signIn(); a.sync.sync(); assertNull(a.sync.state.value.error)
+        val b = Phone().start(); repeat(3) { b.history.played(song("t:9", "Song 9")) }; b.signIn(by = a); b.sync.sync(); a.sync.sync()
+        fun Phone.plays() = history.pages.value.sumOf { it.plays.size }
+        assertEquals(63, a.plays()); assertEquals(63, b.plays()); assertEquals(a.playlists.all.value, b.playlists.all.value); assertTrue(b.playlists.all.value[0].arranged)
+        assertEquals(a.history.pages.value.sortedBy { it.id }, b.history.pages.value.sortedBy { it.id })
+        if (real == null) { fake.seenText.setLength(0); a.sync.sync(); assertFalse("Nothing to send", "\"kind\"" in fake.seenText) }
+        b.history.clear(); a.history.played(song("t:1", "Song 1")); b.sync.sync(); a.sync.sync(); b.sync.sync()
+        assertEquals(a.plays(), b.plays()); assertTrue(a.plays() <= 11)
     }
 
     /** Nothing changed, so nothing is sent; and a restart doesn't make everything look new or gone. */

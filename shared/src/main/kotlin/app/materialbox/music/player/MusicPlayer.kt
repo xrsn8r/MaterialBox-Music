@@ -26,6 +26,8 @@ interface OwnPlayer : MusicPlayer {
     /** The songs from last time are back, if there were any. */
     val ready: StateFlow<Boolean>
     fun pause()
+    /** Turns the music down without touching the volume you've set, from 1 down to 0. */
+    fun fade(to: Float)
     /** Replaces the queue with someone else's: its songs, the song it's at, and how it's shuffled and repeated. */
     fun load(from: NowPlaying, positionMs: Long, play: Boolean)
 }

@@ -13,6 +13,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
+import app.materialbox.music.data.Liked.Companion.isIn
 import java.io.File
 import java.util.UUID
 
@@ -34,20 +35,24 @@ data class Entry(
 private const val IDEA = "idea"
 /** An idea that's only looked for in your own music. */
 private const val OWN_IDEA = "idea:mine"
+/** You put it there yourself. */
+private const val OWN = "own"
 
 /** A Spotify playlist that songs came from. */
 @Serializable
 data class Source(val id: String, val shown: Int, val total: Int)
 
 @Serializable
-data class Playlist(val id: String, val name: String, val cover: String? = null, val sources: List<Source> = emptyList(), val entries: List<Entry> = emptyList(), val pinned: Boolean? = null, /** What was asked for, when a model made it. */ val prompt: String? = null, /** When it was added; 0 before 0.12.0. */ val made: Long = 0) {
+data class Playlist(val id: String, val name: String, val cover: String? = null, val sources: List<Source> = emptyList(), val entries: List<Entry> = emptyList(), val pinned: Boolean? = null, /** What was asked for, when a model made it. */ val prompt: String? = null, /** When it was added; 0 before 0.12.0. */ val made: Long = 0, /** You put its songs in an order of your own. */ val arranged: Boolean = false) {
     val looking get() = entries.count { it.song == null && !it.looked }
     val unsure get() = entries.filter { it.unsure }
+    /** Those of [songs] that aren't in it yet. */
+    fun without(songs: List<Song>): List<Song> { val mine = entries.mapNotNull { it.song }; return songs.distinctBy { it.id }.filterNot { it.isIn(mine) } }
     /** Songs Spotify has, but doesn't list. */
     val hidden get() = sources.sumOf { (it.total - it.shown).coerceAtLeast(0) }
 }
 
-/** Playlists brought over from Spotify. [search] asks every addon that's on, and [library] is the music in TorBox. */
+/** Your own playlists, and those from Spotify or a model. [search] asks every addon that's on, and [library] is the music in TorBox. */
 class Playlists(
     private val file: File,
     private val scope: CoroutineScope,
@@ -100,11 +105,49 @@ class Playlists(
         val source = Source(list.id, list.songs.size, list.total)
         val sources = old?.sources.orEmpty().let { s -> if (s.any { it.id == list.id }) s.map { if (it.id == list.id) source else it } else s + source }
         val here = new.mapTo(HashSet()) { it.track }
-        val entries = sources.flatMap { s -> if (s.id == list.id) new else known.values.filter { it.from == s.id && it.track !in here } }
-        val now = Playlist(id, if (into == null) list.name else old?.name ?: list.name, old?.cover?.takeIf { into != null } ?: list.cover, sources, entries, old?.pinned ?: hasRoom, old?.prompt, old?.made ?: System.currentTimeMillis())
+        val from = sources.mapTo(HashSet()) { it.id }
+        val entries = if (old?.arranged == true) fitIn(old.entries, new, list.id)
+        else sources.flatMap { s -> if (s.id == list.id) new else known.values.filter { it.from == s.id && it.track !in here } } + known.values.filter { it.from !in from && it.track !in here }
+        // Keeps the name it has here, as you may have changed it.
+        val now = Playlist(id, old?.name ?: list.name, old?.cover?.takeIf { into != null } ?: list.cover, sources, entries, old?.pinned ?: hasRoom, old?.prompt, old?.made ?: System.currentTimeMillis(), old?.arranged == true)
         _all.update { all -> if (all.any { it.id == id }) all.map { if (it.id == id) now else it } else listOf(now) + all }
         save(); look()
         return id
+    }
+
+    /** Brings your order up to date with [new]: a song you don't have yet goes after the one it follows there. */
+    private fun fitIn(old: List<Entry>, new: List<Entry>, from: String): List<Entry> {
+        val now = new.associateBy { it.track }; val had = old.mapTo(HashSet()) { it.track }
+        val all = old.mapNotNullTo(ArrayList()) { e -> now[e.track] ?: e.takeIf { it.from != from } }
+        new.forEachIndexed { i, e -> if (e.track !in had) all.add(if (i == 0) 0 else all.indexOfFirst { it.track == new[i - 1].track } + 1, e) }
+        return all
+    }
+
+    /** Makes a playlist of your own. */
+    fun make(name: String, songs: List<Song> = emptyList()): String {
+        val id = UUID.randomUUID().toString()
+        _all.update { listOf(Playlist(id, name.trim(), entries = songs.distinctBy { it.id }.map(::own), pinned = hasRoom, made = System.currentTimeMillis())) + it }
+        save()
+        return id
+    }
+
+    /** Puts [songs] at the end, without those that are in it already. */
+    fun add(id: String, songs: List<Song>) {
+        _all.update { all -> all.map { p -> if (p.id == id) p.copy(entries = p.entries + p.without(songs).map(::own)) else p } }; save()
+    }
+
+    // Short, as a playlist is synced with the ids of all its songs in one go.
+    private fun own(s: Song) = Entry("$OWN:" + UUID.randomUUID().toString().filter { it != '-' }.take(12), OWN, s.title, listOfNotNull(s.artist), s.durationMs, s, looked = true)
+
+    fun rename(id: String, name: String) { _all.update { all -> all.map { if (it.id == id) it.copy(name = name.trim()) else it } }; save() }
+
+    /** Moves a song to another place in the playlist. */
+    fun move(id: String, track: String, to: Int) {
+        _all.update { all -> all.map { p ->
+            val e = p.entries.firstOrNull { it.track == track }
+            if (p.id != id || e == null) p else p.copy(entries = (p.entries - e).toMutableList().apply { add(to.coerceIn(0, size), e) }, arranged = true)
+        } }
+        save()
     }
 
     /** Keeps a model's idea as a playlist and starts looking for its songs. */

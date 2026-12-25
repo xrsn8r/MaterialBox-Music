@@ -40,6 +40,7 @@ import app.materialbox.music.AppContainer
 @Serializable internal data object SettingsRoute
 @Serializable internal data object SearchRoute
 @Serializable internal data object LikedRoute
+@Serializable internal data object HistoryRoute
 @Serializable internal data class PlaylistRoute(val id: String)
 @Serializable internal data class AlbumRoute(val id: String)
 @Serializable internal data class ArtistRoute(val name: String)
@@ -52,9 +53,14 @@ class AppNav internal constructor(internal val nav: NavHostController, private v
     internal var adding by mutableStateOf(false)
     internal var asking by mutableStateOf(false)
 
-    fun go(route: Any) = nav.navigate(route) {
-        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-        launchSingleTop = true; restoreState = true
+    fun go(route: Any) {
+        // Home is always at the bottom, with one other place on top of it at most. Choosing the one you're in closes the pages opened there.
+        val others = listOf(LibraryRoute, SettingsRoute, SearchRoute).filter { runCatching { nav.getBackStackEntry(it) }.isSuccess }
+        if (if (route == HomeRoute) others.isEmpty() else route in others) { nav.popBackStack(route, false); return }
+        nav.navigate(route) {
+            popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true; restoreState = true
+        }
     }
 
     private fun openAlbum(route: Any) = spots.opening { nav.navigate(route) { launchSingleTop = true }; nav.currentBackStackEntry?.id }
@@ -78,6 +84,7 @@ class AppNav internal constructor(internal val nav: NavHostController, private v
         liked = { nav.navigate(LikedRoute) { launchSingleTop = true } },
         playlist = { nav.navigate(PlaylistRoute(it)) { launchSingleTop = true } },
         ask = { asking = true },
+        history = { nav.navigate(HistoryRoute) { launchSingleTop = true } },
     )
 }
 
@@ -111,6 +118,7 @@ fun AppPages(app: AppNav, padding: PaddingValues, modifier: Modifier = Modifier)
         composable<SearchRoute> { SearchScreen(padding, actions, open) }
         composable<AlbumRoute> { e -> FromCover(spots[e.id]) { AlbumScreen(e.toRoute<AlbumRoute>().id, padding, actions) { nav.popBackStack() } } }
         composable<LikedRoute> { LikedScreen(padding, actions) { nav.popBackStack() } }
+        composable<HistoryRoute> { ListeningScreen(padding, actions, open) { nav.popBackStack() } }
         composable<PlaylistRoute> { PlaylistScreen(it.toRoute<PlaylistRoute>().id, padding, actions) { nav.popBackStack() } }
         composable<AddonAlbumRoute> { e -> val r = e.toRoute<AddonAlbumRoute>(); FromCover(spots[e.id]) { AddonAlbumScreen(AddonAlbum(r.addon, r.kind, r.id, r.title, r.artist, r.year.takeIf { y -> y > 0 }, r.cover), padding, actions) { nav.popBackStack() } } }
         composable<ArtistRoute> { ArtistScreen(it.toRoute<ArtistRoute>().name, padding, actions, open) { nav.popBackStack() } }
@@ -127,4 +135,4 @@ fun AppSheets(app: AppNav) {
     if (app.adding || incoming != null) key(incoming) { AddMusicSheet(incoming, app.actions.playlist) { app.adding = false; container.incoming.value = null } }
 }
 
-private fun androidx.navigation.NavDestination.isPage() = hasRoute(LikedRoute::class) || hasRoute(PlaylistRoute::class) || hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)
+private fun androidx.navigation.NavDestination.isPage() = hasRoute(LikedRoute::class) || hasRoute(HistoryRoute::class) || hasRoute(PlaylistRoute::class) || hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)

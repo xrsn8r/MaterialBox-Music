@@ -2,10 +2,13 @@ package app.materialbox.music.connect
 
 import app.materialbox.music.data.Song
 import app.materialbox.music.data.writeWhole
-import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.MusicPlayer
+import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.OwnPlayer
+import app.materialbox.music.player.SleepTimer
 import app.materialbox.music.player.Volume
+import java.io.File
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -29,8 +32,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.put
-import java.io.File
-import kotlin.math.abs
 
 /** What the screens show about Connect. */
 data class ConnectState(
@@ -56,7 +57,7 @@ data class ConnectState(
  */
 class Connect internal constructor(
     private val file: File, private val scope: CoroutineScope, private val kind: String,
-    private val own: OwnPlayer, private val volume: Volume?, private val ownProblem: StateFlow<String?>,
+    private val own: OwnPlayer, private val timer: SleepTimer, private val volume: Volume?, private val ownProblem: StateFlow<String?>,
     private val song: (String) -> Song?,
     /** Songs from another device, before they're played here. */
     private val meet: (List<Song>) -> Unit,
@@ -89,6 +90,9 @@ class Connect internal constructor(
     private val _level = MutableStateFlow<Float?>(null)
     /** How loud the other device plays. Null when it can't say. */
     val level: StateFlow<Float?> = _level
+    private val _sleep = MutableStateFlow<Long?>(null)
+    /** When the sleep timer stops the music, wherever it plays. See [SleepTimer.at]. */
+    val sleep: StateFlow<Long?> = _sleep
 
     private val disk = working.limitedParallelism(1)
     private var seals: Seals? = null
@@ -220,6 +224,8 @@ class Connect internal constructor(
                 else if (busy && !apart) own.pause()
                 if (!busy) apart = false
                 remote = other.takeIf { !apart }
+                // It went along with the music.
+                if (remote != null) timer.set(null)
             }
             busy -> claim()
             else -> {
@@ -320,7 +326,7 @@ class Connect internal constructor(
             val mine = own.now.value; val before = onServer
             val queue = now?.queue ?: if (before?.sameAs(mine) == true) before else SharedQueue(mine.queue.map { song(it) ?: unknown(it) }, mine.added, mine.order)
             val state = (now?.state ?: SharedState(mine.index, own.positionMs, mine.durationMs, mine.playing, mine.loading, mine.repeat))
-                .copy(volume = volume?.level?.value, problem = ownProblem.value, at = kept.at, done = done.toMap())
+                .copy(volume = volume?.level?.value, problem = ownProblem.value, at = kept.at, done = done.toMap(), sleep = timer.at.value)
             sent?.let { if (what == "state" && queue === before && same(it, state)) return }
             val at = epoch
             val (a, b) = withContext(working) { s.seal(state) to if (queue === before) null else s.seal(queue) }
@@ -365,6 +371,7 @@ class Connect internal constructor(
             Ask.What.SHUFFLE -> own.shuffle(ask.on)
             Ask.What.REPEAT -> own.repeat(ask.to)
             Ask.What.VOLUME -> volume?.set(ask.level)
+            Ask.What.SLEEP -> timer.set(ask.ms.takeIf { ask.on })
         }
         done[from] = ask.n
         changed()
@@ -373,6 +380,7 @@ class Connect internal constructor(
     /** Goes on here with what was playing elsewhere. */
     private fun take(positionMs: Long, play: Boolean) {
         val s = shared?.takeIf { it.queue.songs.isNotEmpty() } ?: return
+        if (remote != null || !hosting) s.state.sleep?.takeIf { it == SleepTimer.END_OF_SONG || it > clock() }?.let(timer::set)
         hosting = true; apart = false; remote = null; far = null
         stamp()
         load(s, positionMs, play)
@@ -431,6 +439,11 @@ class Connect internal constructor(
         if (sliding?.isActive != true) sliding = scope.launch { delay(TOGETHER_MS); _level.value?.let { v -> ask(Ask.What.VOLUME, guess = { it.copy(volume = v) }) { it.copy(level = v) } } }
     }
 
+    /** Stops the music at a time or after the song. Null turns that off. */
+    fun setSleep(at: Long?) {
+        if (remote == null) timer.set(at) else ask(Ask.What.SLEEP, guess = { it.copy(sleep = at) }) { it.copy(ms = at ?: 0, on = at != null) }
+    }
+
     // ---- What the screens see
 
     private var note: String? = null
@@ -451,6 +464,7 @@ class Connect internal constructor(
         val t = if (remote != null) there else settling?.from
         _problem.value = note ?: if (remote != null) t?.state?.problem else ownProblem.value
         _level.value = if (remote != null) t?.state?.volume else null
+        _sleep.value = if (remote != null) t?.state?.sleep else timer.at.value
         if (t == null) { _now.value = own.now.value; return }
         val s = t.state; val before = _now.value
         // A jump is only told apart from playing on by where it was a moment ago.
@@ -488,12 +502,13 @@ class Connect internal constructor(
     }
 
     /** For rendering screens without a server. */
-    fun pretend(state: ConnectState, now: NowPlaying, level: Float? = null, problem: String? = null) { _state.value = state; _now.value = now; _level.value = level; _problem.value = problem }
+    fun pretend(state: ConnectState, now: NowPlaying, level: Float? = null, problem: String? = null, sleep: Long? = null) { _state.value = state; _now.value = now; _level.value = level; _problem.value = problem; _sleep.value = sleep }
 
     // Last, as these run right away and need everything above.
     init {
         scope.launch { own.now.collect { if (started) ownChanged() else show() } }
         scope.launch { ownProblem.collect { show(); changed() } }
+        scope.launch { timer.at.collect { show(); changed() } }
         volume?.let { v -> scope.launch { v.level.collect { changed() } } }
         scope.launch { for (x in outbox) x() }
     }

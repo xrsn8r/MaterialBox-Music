@@ -1,7 +1,12 @@
 package app.materialbox.music.ui
 
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -9,15 +14,31 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CloudQueue
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -26,15 +47,24 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.materialbox.music.data.LibraryState
 import app.materialbox.music.data.ThemeMode
 import app.materialbox.music.update.UpdateState
 import app.materialbox.music.update.Updates
@@ -46,88 +76,171 @@ import kotlinx.coroutines.withContext
 fun SettingsScreen(padding: PaddingValues) {
     val container = LocalAppContainer.current
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
-    val state by container.library.state.collectAsStateWithLifecycle()
-    var signOut by remember { mutableStateOf(false) }
-    var cleared by remember { mutableIntStateOf(0) }
-    val cached by produceState(0L, cleared) { value = withContext(Dispatchers.IO) { container.cachedBytes } }
+    val library by container.library.state.collectAsStateWithLifecycle()
+    val airlock by container.airlock.state.collectAsStateWithLifecycle()
+    val addons by container.addons.installed.collectAsStateWithLifecycle()
+    val sync by container.sync.state.collectAsStateWithLifecycle()
     val saved by container.offline.songs.collectAsStateWithLifecycle()
-    val downloaded by produceState(0L, saved.values.count { it.done }) { value = withContext(Dispatchers.IO) { container.offline.bytes } }
-    var removeAll by remember { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).wrapContentWidth().widthIn(max = 720.dp).belowStatusBar().padding(horizontal = 16.dp).padding(padding),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    val update by container.updates.state.collectAsStateWithLifecycle()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).wrapContentWidth().widthIn(max = 720.dp).belowStatusBar().padding(horizontal = 16.dp).padding(padding)) {
         ScreenTitle("Settings")
-        Card("TorBox") {
-            Note(if (state.refreshing) "Looking for new music…" else state.error ?: "${songCount(state.songs.size)} in ${state.albums.size} albums")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton({ container.scope.launch { container.library.refresh(thorough = true) } }, enabled = !state.refreshing) { Text("Refresh") }
-                TextButton({ signOut = true }) { Text("Sign out") }
-            }
-        }
-        Card("Airlock") {
-            val airlock by container.airlock.state.collectAsStateWithLifecycle()
-            Setting("Keep my music in Airlock", "TorBox deletes music nobody played for 30 days, except what's in your Airlock. How much fits depends on your plan", prefs?.airlock == true) { container.keepInAirlock(it) }
-            if (prefs?.airlock == true || airlock.problem != null) Note(when {
-                airlock.problem != null -> "${airlock.problem} ${airlock.kept} of ${airlock.total} music downloads are in it."
-                airlock.moving -> "Moving your music: ${airlock.kept} of ${airlock.total}"
-                airlock.total == 0 -> "Your music is put there as soon as it's in TorBox."
-                else -> "${airlock.kept} of ${airlock.total} music downloads are in it. New ones follow by themselves."
-            })
-        }
-        Card("Addons") { AddonSettings() }
-        Card("Sync") { SyncSettings() }
-        Card("AI playlists") { AiSetup() }
-        Card("Endless queue") {
-            Setting("Keep the music going", "Adds related songs when the queue is almost over. Deezer is asked which artists go together", prefs?.endless == true) { container.settings.setEndless(it) }
-            if (prefs?.endless == true) Setting("Use songs from addons", "Turn this off to only hear your own music. If an addon saves what you play to TorBox, the songs it adds end up there too", prefs?.endlessAddons == true) { container.settings.setEndlessAddons(it) }
-            if (prefs?.endless == true && prefs?.findCovers == false) Note("Looking things up is turned off below, so it only knows your own songs by the same artists.")
-        }
-        Card("Look") {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ThemeMode.entries.forEach { m ->
-                    FilterChip(prefs?.theme == m, { container.scope.launch { container.settings.setTheme(m) } }, { Text(m.name.lowercase().replaceFirstChar(Char::uppercase)) }, shape = CircleShape)
-                }
-            }
-            Setting("Pure black", "In dark mode", prefs?.pureBlack == true) { container.settings.setPureBlack(it) }
-            Setting("Look up missing covers and names", "Asks Deezer about artists and titles. It also finds similar artists, and the photos and songs for artist pages", prefs?.findCovers == true) { container.settings.setFindCovers(it); if (it) container.library.forgetMissingCovers() }
-        }
-        Card("Artist pages") {
-            Setting("Signatures", "Asks artistsignature.velixir.run about artists whose page you open. They're collected by volunteers and not checked", prefs?.signatures == true) { container.settings.setSignatures(it) }
-        }
-        Card("Lyrics") {
-            Note("Looked up when you open them in the player. Everything that's on is asked at once, and lyrics only show when they fit the song.")
-            listOf("LRCLIB" to "The largest collection. Follows the song line by line", "Unison" to "Smaller, and often follows every word").forEach { (name, about) ->
-                Setting(name, about, name !in prefs?.lyricsOff.orEmpty()) { container.settings.setLyricsFrom(name, it) }
-            }
-        }
-        Card("Downloads") {
-            val done = saved.values.count { it.done }
-            Note(if (done == 0) "Nothing downloaded yet." else "${songCount(done)} on this $thisDevice, using ${fileSize(downloaded)}.")
-            DownloadFolder()
-            if (isPhone) Setting("Only on Wi-Fi", "Downloads wait until you're on Wi-Fi", prefs?.wifiOnly == true) { container.settings.setWifiOnly(it) }
-            if (saved.isNotEmpty()) FilledTonalButton({ removeAll = true }) { Text("Remove all") }
-        }
-        Card("Storage") {
-            Note("Songs you've played are kept for a while, so playing them again uses no data. Using ${fileSize(cached)} of up to 2 GB.")
-            FilledTonalButton({ container.scope.launch { withContext(Dispatchers.IO) { container.clearCache() }; cleared++ } }, enabled = cached > 0) { Text("Clear") }
-        }
-        Card("Updates") {
-            val update by container.updates.state.collectAsStateWithLifecycle()
-            UpdateDetails(update, container.updates)
+        Section("Your music", listOf(
+            Group("TorBox", Icons.Rounded.CloudQueue, if (library.refreshing) "Looking for new music…" else library.error ?: airlock.problem ?: libraryLine(library)) { TorBoxSettings() },
+            Group("Addons", Icons.Rounded.Extension, when {
+                addons.isEmpty() -> "None yet"
+                addons.none { it.on } -> "Off"
+                else -> addons.filter { it.on }.joinToString { it.name }
+            }) { AddonSettings() },
+            Group("Sync", Icons.Rounded.Sync, when {
+                !sync.signedIn -> "Off"
+                sync.profile == null -> "Choose a profile"
+                sync.locked -> "Needs your sync key"
+                else -> sync.error ?: "On"
+            }) { SyncSettings() },
+            Group("Downloads and storage", Icons.Rounded.Download, saved.values.count { it.done }.let { if (it == 0) "Nothing downloaded yet" else "${songCount(it)} on this $thisDevice" }) { StorageSettings() },
+        ))
+        Section("Listening", listOf(
+            Group("Playback", Icons.Rounded.GraphicEq, "Endless queue, listening history") { PlaybackSettings() },
+            Group("Covers and lyrics", Icons.Rounded.Lyrics, "Where they come from, artist signatures") { DetailSettings() },
+            Group("AI playlists", Icons.Rounded.AutoAwesome, if (prefs?.aiKey == null) "Not set up" else prefs?.aiModel?.name ?: "No model yet") { AiSetup() },
+        ))
+        Section("App", listOf(
+            Group("Appearance", Icons.Rounded.Palette, listOfNotNull(prefs?.theme?.label, "Pure black".takeIf { prefs?.pureBlack == true }).joinToString()) { LookSettings() },
+            Group("Updates", Icons.Rounded.SystemUpdateAlt, updateLine(update), alert = update is UpdateState.Available || update is UpdateState.NeedsPermission) { UpdateDetails(update, container.updates) },
+        ))
+    }
+}
+
+private class Group(val title: String, val icon: ImageVector, /** How things stand, without opening it. */ val line: String, val alert: Boolean = false, val content: @Composable ColumnScope.() -> Unit)
+
+private fun libraryLine(state: LibraryState) = "${songCount(state.songs.size)} in ${state.albums.size} albums"
+
+@Composable
+private fun Section(title: String, groups: List<Group>) {
+    Text(title, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        groups.forEachIndexed { i, g ->
+            val top = if (i == 0) 20.dp else 6.dp; val bottom = if (i == groups.lastIndex) 20.dp else 6.dp
+            key(g.title) { Folder(g, RoundedCornerShape(top, top, bottom, bottom)) }
         }
     }
-    if (removeAll) AlertDialog(
-        { removeAll = false }, title = { Text("Remove all downloads?") },
-        text = { Text("They stay in TorBox, except songs that are no longer there.") },
-        confirmButton = { TextButton({ removeAll = false; container.offline.removeAll() }) { Text("Remove all") } },
-        dismissButton = { TextButton({ removeAll = false }) { Text("Cancel") } },
-    )
+}
+
+/** A row that opens in place. */
+@Composable
+private fun Folder(group: Group, shape: Shape) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val turn by animateFloatAsState(if (open) 180f else 0f, label = "arrow")
+    Surface(Modifier.fillMaxWidth(), shape = shape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Close" else "Open") { open = !open }.heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Icon(group.icon, null, tint = if (open || group.alert) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.weight(1f)) {
+                    Text(group.title, style = MaterialTheme.typography.titleMedium)
+                    Text(group.line, style = MaterialTheme.typography.bodyMedium, color = if (group.alert) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(Icons.Rounded.ExpandMore, null, Modifier.graphicsLayer { rotationZ = turn }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = group.content)
+            }
+        }
+    }
+}
+
+/** A name for some settings within a group. */
+@Composable
+private fun Part(title: String) = Text(title, Modifier.padding(top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+
+@Composable
+private fun TorBoxSettings() {
+    val container = LocalAppContainer.current
+    val prefs by container.settings.prefs.collectAsStateWithLifecycle()
+    val state by container.library.state.collectAsStateWithLifecycle()
+    val airlock by container.airlock.state.collectAsStateWithLifecycle()
+    var signOut by remember { mutableStateOf(false) }
+    if (state.refreshing || state.error != null || airlock.problem != null) Note(state.error ?: libraryLine(state))
+    Setting("Keep my music in Airlock", "TorBox deletes music nobody played for 30 days, except what's in your Airlock. How much fits depends on your plan", prefs?.airlock == true) { container.keepInAirlock(it) }
+    if (prefs?.airlock == true || airlock.problem != null) Note(when {
+        airlock.problem != null -> "${airlock.problem} ${airlock.kept} of ${airlock.total} music downloads are in it."
+        airlock.moving -> "Moving your music: ${airlock.kept} of ${airlock.total}"
+        airlock.total == 0 -> "Your music is put there as soon as it's in TorBox."
+        else -> "${airlock.kept} of ${airlock.total} music downloads are in it. New ones follow by themselves."
+    })
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton({ container.scope.launch { container.library.refresh(thorough = true) } }, enabled = !state.refreshing) { Text("Refresh library") }
+        TextButton({ signOut = true }) { Text("Sign out") }
+    }
     if (signOut) AlertDialog(
         { signOut = false }, title = { Text("Sign out of TorBox?") },
         text = { Text("Your music stays in TorBox. This $thisDevice forgets your library and removes your downloads.") },
         confirmButton = { TextButton({ signOut = false; container.scope.launch { container.signOut() } }) { Text("Sign out") } },
         dismissButton = { TextButton({ signOut = false }) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun PlaybackSettings() {
+    val container = LocalAppContainer.current
+    val prefs by container.settings.prefs.collectAsStateWithLifecycle()
+    Setting("Endless queue", "Adds related songs when the queue is almost over. Deezer is asked which artists go together", prefs?.endless == true) { container.settings.setEndless(it) }
+    if (prefs?.endless == true) Setting("Use songs from addons too", "Off, you only hear your own music. If an addon saves what you play to TorBox, the songs it adds end up there as well", prefs?.endlessAddons == true) { container.settings.setEndlessAddons(it) }
+    if (prefs?.endless == true && prefs?.findCovers == false) Note("Looking things up is turned off under Covers and lyrics, so it only knows your own songs by the same artists.")
+    Setting("Listening history", "For your most played songs, artists and albums. With sync, all your devices count together, and the server can't read it", prefs?.history == true) { container.settings.setHistory(it) }
+    ClearHistory()
+}
+
+@Composable
+private fun DetailSettings() {
+    val container = LocalAppContainer.current
+    val prefs by container.settings.prefs.collectAsStateWithLifecycle()
+    Setting("Look up covers and names", "Asks Deezer about music without a cover or artist. Artist pages get their photos, songs and similar artists from there too", prefs?.findCovers == true) { container.settings.setFindCovers(it); if (it) container.library.forgetMissingCovers() }
+    Setting("Artist signatures", "Asks artistsignature.velixir.run about artists whose page you open. They're collected by volunteers and not checked", prefs?.signatures == true) { container.settings.setSignatures(it) }
+    Part("Lyrics")
+    Note("Looked up when you open them in the player, and only shown when they fit the song.")
+    listOf("LRCLIB" to "The largest collection. Follows the song line by line", "Unison" to "Smaller, and often follows every word").forEach { (name, about) ->
+        Setting(name, about, name !in prefs?.lyricsOff.orEmpty()) { container.settings.setLyricsFrom(name, it) }
+    }
+}
+
+private val ThemeMode.label get() = name.lowercase().replaceFirstChar(Char::uppercase)
+
+@Composable
+private fun LookSettings() {
+    val container = LocalAppContainer.current
+    val prefs by container.settings.prefs.collectAsStateWithLifecycle()
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ThemeMode.entries.forEach { m -> FilterChip(prefs?.theme == m, { container.scope.launch { container.settings.setTheme(m) } }, { Text(m.label) }, shape = CircleShape) }
+    }
+    Setting("Pure black", "In dark mode", prefs?.pureBlack == true) { container.settings.setPureBlack(it) }
+}
+
+@Composable
+private fun StorageSettings() {
+    val container = LocalAppContainer.current
+    val prefs by container.settings.prefs.collectAsStateWithLifecycle()
+    val saved by container.offline.songs.collectAsStateWithLifecycle()
+    val done = saved.values.count { it.done }
+    val downloaded by produceState(0L, done) { value = withContext(Dispatchers.IO) { container.offline.bytes } }
+    var cleared by remember { mutableIntStateOf(0) }
+    val cached by produceState(0L, cleared) { value = withContext(Dispatchers.IO) { container.cachedBytes } }
+    var removeAll by remember { mutableStateOf(false) }
+    Part("Downloads")
+    Note(if (done == 0) "Songs and albums you download play without internet." else "${songCount(done)}, using ${fileSize(downloaded)}.")
+    DownloadFolder()
+    if (isPhone) Setting("Only on Wi-Fi", "Downloads wait until you're on Wi-Fi", prefs?.wifiOnly == true) { container.settings.setWifiOnly(it) }
+    if (saved.isNotEmpty()) FilledTonalButton({ removeAll = true }) { Text("Remove all downloads") }
+    Part("Played songs")
+    Note("They're kept for a while, so playing them again uses no data. Using ${fileSize(cached)} of up to 2 GB.")
+    if (cached > 0) FilledTonalButton({ container.scope.launch { withContext(Dispatchers.IO) { container.clearCache() }; cleared++ } }) { Text("Clear") }
+    if (removeAll) AlertDialog(
+        { removeAll = false }, title = { Text("Remove all downloads?") },
+        text = { Text("They stay in TorBox, except songs that are no longer there.") },
+        confirmButton = { TextButton({ removeAll = false; container.offline.removeAll() }) { Text("Remove all") } },
+        dismissButton = { TextButton({ removeAll = false }) { Text("Cancel") } },
     )
 }
 
@@ -143,27 +256,25 @@ private fun Setting(title: String, note: String, on: Boolean, change: suspend (B
     }
 }
 
+private fun updateLine(state: UpdateState) = when (state) {
+    UpdateState.Checking -> "Checking…"
+    UpdateState.UpToDate -> "You're up to date (${appVersion})"
+    is UpdateState.Available -> "Version ${state.update.version} is available"
+    is UpdateState.NeedsPermission -> "Allow MB Music to install apps, then come back here."
+    is UpdateState.Downloading -> "Downloading ${state.update.version}… ${(state.progress * 100).toInt()}%"
+    is UpdateState.Installing -> "Installing ${state.update.version}…"
+    is UpdateState.Failed -> state.message
+    UpdateState.Idle -> "Version ${appVersion}"
+}
+
 @Composable
 fun UpdateDetails(state: UpdateState, updates: Updates) {
-    Note(when (state) {
-        UpdateState.Checking -> "Checking…"
-        UpdateState.UpToDate -> "You're up to date (${appVersion})"
-        is UpdateState.Available -> "Version ${state.update.version} is available"
-        is UpdateState.NeedsPermission -> "Allow MB Music to install apps, then come back here."
-        is UpdateState.Downloading -> "Downloading ${state.update.version}… ${(state.progress * 100).toInt()}%"
-        is UpdateState.Installing -> "Installing ${state.update.version}…"
-        is UpdateState.Failed -> state.message
-        UpdateState.Idle -> "Version ${appVersion}"
-    })
+    // Too long for the line above it.
+    if (state is UpdateState.Failed || state is UpdateState.NeedsPermission) Note(updateLine(state))
     val ready = (state as? UpdateState.Available)?.update ?: (state as? UpdateState.NeedsPermission)?.update
     if (state is UpdateState.Available && state.update.notes.isNotEmpty()) Text(state.update.notes, style = MaterialTheme.typography.bodyMedium)
     if (ready != null) Button({ updates.install(ready) }) { Text("Update") }
     else if (state !is UpdateState.Downloading && state !is UpdateState.Installing) FilledTonalButton({ updates.check() }, enabled = state !is UpdateState.Checking) { Text("Check for updates") }
-}
-
-@Composable
-private fun Card(title: String, content: @Composable ColumnScope.() -> Unit) = Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
-    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Text(title, style = MaterialTheme.typography.titleLarge); content() }
 }
 
 @Composable

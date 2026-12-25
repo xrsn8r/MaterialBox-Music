@@ -29,6 +29,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -194,6 +195,92 @@ class ScreensTest {
         settle()
     }
 
+    /** Opens a group on the settings page. */
+    private fun open(group: String) { compose.onNode(hasText(group) and hasClickAction()).performScrollTo().performClick(); compose.waitForIdle(); compose.mainClock.advanceTimeBy(600); settle() }
+
+    @Test fun settingsInGroups() {
+        show { AppRoot(signedIn = true) }
+        signIn()
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); shot("settings")
+        listOf("TorBox", "Addons", "Sync", "Downloads and storage", "Playback", "Covers and lyrics", "AI playlists", "Appearance", "Updates").forEach { compose.onNode(hasText(it) and hasClickAction()).assertExists() }
+        listOf("Refresh library", "Endless queue", "LRCLIB", "Pure black", "Only on Wi-Fi", "Check for updates").forEach { assertTrue(it, compose.onAllNodesWithText(it).fetchSemanticsNodes().isEmpty()) }
+        open("Playback"); compose.onNodeWithText("Endless queue").assertExists(); compose.onNodeWithText("Listening history").performScrollTo().assertIsDisplayed(); shot("settings-playback")
+        open("Playback"); assertTrue(compose.onAllNodesWithText("Endless queue").fetchSemanticsNodes().isEmpty())
+        open("Covers and lyrics"); compose.onNodeWithText("Unison").performScrollTo(); settle(); shot("settings-lyrics"); open("Covers and lyrics")
+        open("Downloads and storage"); compose.onNodeWithText("Only on Wi-Fi").performScrollTo(); settle(); shot("settings-storage"); open("Downloads and storage")
+        open("Appearance"); compose.onNodeWithText("Pure black").performScrollTo().performClick(); until { compose.waitForIdle(); container.settings.prefs.value?.pureBlack == true }; settle(); shot("settings-look")
+        open("Updates"); compose.onNodeWithText("Check for updates").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun makingAPlaylist() {
+        show { AppRoot(signedIn = true) }
+        signIn()
+        fun text(t: String) = compose.onAllNodesWithText(t).onLast()
+        fun wait(t: String) = until { compose.waitForIdle(); compose.mainClock.advanceTimeBy(100); compose.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty() }
+        compose.onNode(hasContentDescription("Library") or hasText("Library")).performClick(); settle()
+        compose.onNode(hasText("Playlists") and hasClickAction()).performScrollTo().performClick(); settle(); shot("playlists-none")
+        // Asking for the name is left to the Windows app's tests: a dialog with a text field never comes to rest here.
+        compose.onNodeWithText("New playlist").assertIsDisplayed(); compose.runOnUiThread { container.playlists.make("Late trains") }
+        wait("Late trains"); text("Late trains").performClick(); wait("No songs in it yet"); compose.mainClock.advanceTimeBy(1_500); settle(); shot("playlist-empty")
+        val lists = container.playlists; fun titles() = lists.all.value.first { it.name == "Late trains" }.entries.map { it.title }
+        // From the menu of a song, and a whole album at once.
+        val album = container.library.state.value.albums.first { it.title == "Paper Boats" }
+        fun back() { compose.onAllNodesWithContentDescription("Back").onLast().performScrollTo().performClick(); settle(); compose.mainClock.advanceTimeBy(1_000); settle() }
+        back(); compose.onNode(hasContentDescription("Home") or hasText("Home")).performClick(); settle()
+        compose.onAllNodesWithText("Paper Boats").onFirst().performScrollTo().performClick(); wait("Rain on the Depot"); compose.mainClock.advanceTimeBy(1_500); settle(); shot("album-add")
+        compose.onNodeWithContentDescription("Options for Rain on the Depot").performScrollTo().performClick(); settle()
+        text("Add to playlist").performClick(); wait("Late trains"); compose.mainClock.advanceTimeBy(1_000); settle()
+        text("Late trains").performClick(); until { compose.waitForIdle(); titles() == listOf("Rain on the Depot") }; settle()
+        compose.mainClock.advanceTimeBy(1_000); settle()
+        compose.onAllNodesWithContentDescription("Add to playlist").onLast().performScrollTo().performClick(); wait("Late trains"); compose.mainClock.advanceTimeBy(1_000); settle(); text("Late trains").performClick()
+        until { compose.waitForIdle(); titles().size == album.songs.size }; compose.mainClock.advanceTimeBy(1_000); settle()
+
+        back(); compose.onNode(hasContentDescription("Library") or hasText("Library")).performClick(); wait("Late trains"); settle()
+        if (compose.onAllNodesWithContentDescription("Playlist options").fetchSemanticsNodes().isEmpty()) { text("Late trains").performClick(); settle() }
+        compose.mainClock.advanceTimeBy(1_500); settle(); shot("playlist-own")
+        compose.onNodeWithContentDescription("Playlist options").performClick(); settle(); text("Edit songs").performClick(); wait("Done"); settle(); shot("playlist-edit")
+        val before = titles()
+        compose.onNodeWithContentDescription("Drag ${before[0]}").performTouchInput { down(center); repeat(20) { moveBy(androidx.compose.ui.geometry.Offset(0f, 64.dp.toPx() * 2.1f / 20)) } }; compose.mainClock.advanceTimeBy(300); settle(); shot("playlist-drag")
+        assertEquals("Only once it's let go", before, titles())
+        compose.onNodeWithContentDescription("Drag ${before[0]}").performTouchInput { up() }; compose.mainClock.advanceTimeBy(800); settle()
+        assertEquals(listOf(before[1], before[2], before[0]) + before.drop(3), titles())
+        compose.onNodeWithContentDescription("Remove ${before[1]}").performClick(); settle(); assertEquals(listOf(before[2], before[0]) + before.drop(3), titles())
+        text("Done").performClick(); settle(); compose.onNodeWithContentDescription("Playlist options").assertIsDisplayed()
+    }
+
+    @Test fun whatWasListenedTo() {
+        show { AppRoot(signedIn = true) }
+        signIn()
+        compose.onNodeWithContentDescription("Listening history").performClick(); shows("Nothing here yet"); shot("history-none")
+        val albums = container.library.state.value.albums
+        compose.runOnUiThread {
+            for ((a, times) in listOf(1 to 5, 2 to 3, 3 to 2, 0 to 1)) repeat(times) { t -> albums[a].songs.take(7 - t).forEach { container.history.played(it, 204_000) } }
+            container.history.played(Song("torrent:77:1", "Paper Crown", "Kestrel", "gone", "Small Hours", null, null, "FLAC", 1), 190_000)
+        }
+        until { compose.waitForIdle(); compose.onAllNodesWithText(" plays  ·  ", substring = true).fetchSemanticsNodes().isNotEmpty() }; settle(); shot("history")
+        compose.onNodeWithText("30 days").assertIsDisplayed(); compose.onNodeWithText("Artists").assertExists()
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Recently played")); settle(); shot("history-more")
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToIndex(0); settle(); compose.onNodeWithContentDescription("Back").performClick(); settle(); compose.mainClock.advanceTimeBy(1_000); settle()
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); open("Playback")
+        compose.onNodeWithText("Clear history").performScrollTo().performClick(); shows("Clear your listening history?"); compose.onNodeWithText("Clear").performClick()
+        until { compose.waitForIdle(); container.history.pages.value.isEmpty() }
+    }
+
+    @Test fun theSleepTimer() {
+        container.scope.launch { container.signIn("tok") }
+        until { container.library.state.value.albums.size == names.size }
+        val songs = container.library.state.value.albums[1].songs.map { it.id }
+        container.own.pretend(NowPlaying(songs, 1, durationMs = 224_000), positionMs = 0)
+        show { AppRoot(signedIn = true) }; settle(); compose.onNodeWithText("Rain on the Depot").performClick(); compose.mainClock.advanceTimeBy(1_000); settle()
+        compose.onAllNodesWithContentDescription("More", substring = true).onLast().performClick(); settle()
+        compose.onNodeWithText("Sleep timer").performClick(); compose.mainClock.advanceTimeBy(1_000); settle()
+        compose.onNodeWithText("30 minutes").performClick(); until { compose.waitForIdle(); container.connect.sleep.value != null }
+        compose.mainClock.advanceTimeBy(1_000); settle(); compose.onNodeWithText("Stops in 30 min").assertIsDisplayed(); shot("sleep-on")
+        compose.onNodeWithText("Stops in 30 min").performClick(); compose.mainClock.advanceTimeBy(1_000); settle()
+        compose.onNodeWithText("Turn off").performClick(); until { compose.waitForIdle(); container.connect.sleep.value == null }; settle()
+        assertTrue(compose.onAllNodesWithText("Stops in", substring = true).fetchSemanticsNodes().isEmpty())
+    }
+
     @Test fun signInPages() {
         var code by mutableStateOf<SignInCode?>(null)
         var started = 0
@@ -231,7 +318,7 @@ class ScreensTest {
         compose.onNodeWithContentDescription("Close player").assertIsDisplayed().performClick()
         compose.mainClock.advanceTimeBy(1_500); settle()
         assertTrue(compose.onAllNodes(hasContentDescription("Close player")).fetchSemanticsNodes().isEmpty())
-        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); shot("settings")
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); open("TorBox")
         compose.onNodeWithText("Keep my music in Airlock").performClick()
         until { compose.waitForIdle(); torbox.asked.any { it.startsWith("PUT") } && !container.airlock.state.value.moving }
         settle(); compose.onNodeWithText("New ones follow by themselves.", substring = true).assertExists(); shot("settings-airlock")
@@ -474,7 +561,7 @@ class ScreensTest {
         server.profiles = """[{"id":"me","name":"Alex"},{"id":"kid","name":"Robin","locked":true}]"""
         show { CompositionLocalProvider(LocalAskPasskey provides { _: String -> """{"ok":1}""" }) { AppRoot(signedIn = true) } }
         signIn()
-        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle()
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); open("Sync")
         fun there(text: String) = until { compose.waitForIdle(); compose.mainClock.advanceTimeBy(50); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
         fun tap(text: String) { compose.onNodeWithText(text).performScrollTo().performClick(); compose.waitForIdle() }
         compose.onNodeWithText("Your server's address").performScrollTo().performTextInput(server.url); settle()
@@ -503,7 +590,7 @@ class ScreensTest {
     @Test fun addingAndUsingAnAddon() {
         show { AppRoot(signedIn = true) }
         signIn()
-        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle()
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); open("Addons")
         compose.onNode(hasSetTextAction() and hasText("manifest.json", substring = true)).performScrollTo().performTextInput("${torbox.url}/shelf/manifest.json")
         compose.onNodeWithText("Add addon").performScrollTo().performClick()
         until { compose.waitForIdle(); compose.onAllNodesWithText("Open Shelf").fetchSemanticsNodes().isNotEmpty() }; settle(); shot("addon-settings")
@@ -543,7 +630,7 @@ class ScreensTest {
         until { compose.waitForIdle(); ready && container.discovery.found.value.at > 0 }; settle()
         compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasContentDescription("Shuffle everything"))).performScrollToNode(hasText("Discover")); settle(); shot("discover")
         compose.onNodeWithText("Lanterns").assertIsDisplayed(); compose.onNodeWithText("Far Field").assertIsDisplayed()
-        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); shot("addon-manage")
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); open("Addons"); shot("addon-manage")
         container.addons.installed.value.forEach { a -> container.scope.launch { container.addons.turn(a.key, false) } }
         until { container.addons.installed.value.none { it.on } }
         compose.onNode(hasContentDescription("Home") or hasText("Home")).performClick(); settle()

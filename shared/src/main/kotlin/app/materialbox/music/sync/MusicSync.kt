@@ -232,7 +232,7 @@ class MusicSync(http: OkHttpClient, private val file: File, private val scope: C
         val seen = kept.seen.associate { Id(it.kind, it.key) to it.seen }
         // Whatever the account already has comes before what a new device brings along.
         val theirs = waiting.filter { !it.deleted }.mapTo(HashSet()) { it.kind to it.key }
-        val mine = Changes.since(seen, before, now(), ::removes).filter { (it.id.kind to key.name(it.id.kind, it.id.key)) !in theirs }
+        val mine = Changes.since(seen, before, now(), ::hash, ::removes).filter { (it.id.kind to key.name(it.id.kind, it.id.key)) !in theirs }
         val names = (seen.keys + before.keys).associateBy { it.kind to key.name(it.kind, it.key) }
         val sent = mine.mapNotNull { m ->
             val name = key.name(m.id.kind, m.id.key)
@@ -274,8 +274,8 @@ class MusicSync(http: OkHttpClient, private val file: File, private val scope: C
             // Remembered as this device writes it, so another version's extra fields don't look like a change.
             val after = if (taken.isEmpty()) current else entries()
             val next = seen.toMutableMap()
-            sent.forEach { (m, r) -> if (m.value == null) next.remove(m.id) else next[m.id] = Seen(Changes.hash(m.value), r.updatedAt) }
-            taken.forEach { (c, at) -> val v = after[c.id]; if (c.value == null || v == null) next.remove(c.id) else next[c.id] = Seen(Changes.hash(v), at) }
+            sent.forEach { (m, r) -> if (m.value == null) next.remove(m.id) else next[m.id] = Seen(hash(m.id, m.value), r.updatedAt) }
+            taken.forEach { (c, at) -> val v = after[c.id]; if (c.value == null || v == null) next.remove(c.id) else next[c.id] = Seen(hash(c.id, v), at) }
             // What was changed on both sides is sent again, as newer than what just came in.
             (foreign - taken.toSet()).forEach { (c, at) -> next[c.id] = Seen(0, at) }
             keep(kept.copy(since = since, seen = next.map { (id, s) -> SeenEntry(id.kind, id.key, s) }))
@@ -287,6 +287,7 @@ class MusicSync(http: OkHttpClient, private val file: File, private val scope: C
     private suspend fun entries(): Map<Id, JsonElement> = parts.fold(LinkedHashMap()) { all, p -> all.apply { putAll(p.entries()) } }
     private fun part(id: Id) = parts.firstOrNull { id.kind in it.kinds }
     private fun removes(id: Id) = part(id)?.removes(id) == true
+    private fun hash(id: Id, value: JsonElement) = part(id)?.hash(id, value) ?: Changes.hash(value)
 
     /** Everything after [since], without sending anything. */
     private suspend fun pull(since: Long): Pair<List<Remote>, Long> {
@@ -307,7 +308,7 @@ class MusicSync(http: OkHttpClient, private val file: File, private val scope: C
 
     companion object {
         /** Raise when more is synced, so devices fetch what an older version skipped. */
-        private const val VERSION = 1
+        private const val VERSION = 2
         private const val KEY = "key"
         private const val NO_PROFILE = "No such profile"
         private const val SETTLE_MS = 3_000L

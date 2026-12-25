@@ -23,6 +23,8 @@ interface Synced {
     suspend fun apply(changes: List<Change>)
     /** Whether an entry that's gone here should be removed everywhere. */
     fun removes(id: Id) = true
+    /** For noticing that an entry has changed. It's asked for everything on every sync, so a part with a lot of it can remember. */
+    fun hash(id: Id, value: JsonElement): Int = Changes.hash(value)
     /** Entries only a newer version knows are left alone. */
     fun knows(id: Id) = true
 }
@@ -31,8 +33,8 @@ interface Synced {
 object Changes {
     class Outgoing(val id: Id, val value: JsonElement?, val at: Long)
 
-    fun since(seen: Map<Id, Seen>, now: Map<Id, JsonElement>, time: Long, removes: (Id) -> Boolean): List<Outgoing> {
-        val changed = now.mapNotNull { (id, value) -> seen[id].let { if (it?.hash == hash(value)) null else Outgoing(id, value, maxOf(time, (it?.at ?: 0) + 1)) } }
+    fun since(seen: Map<Id, Seen>, now: Map<Id, JsonElement>, time: Long, hash: (Id, JsonElement) -> Int, removes: (Id) -> Boolean): List<Outgoing> {
+        val changed = now.mapNotNull { (id, value) -> seen[id].let { if (it?.hash == hash(id, value)) null else Outgoing(id, value, maxOf(time, (it?.at ?: 0) + 1)) } }
         val gone = (seen.keys - now.keys).filter(removes).map { Outgoing(it, null, maxOf(time, seen.getValue(it).at + 1)) }
         return changed + gone
     }

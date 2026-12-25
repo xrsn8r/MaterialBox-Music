@@ -3,12 +3,16 @@ package app.materialbox.music.sync
 import app.materialbox.music.data.Addon
 import app.materialbox.music.data.Addons
 import app.materialbox.music.data.Entry
+import app.materialbox.music.data.History
+import app.materialbox.music.data.HistoryPage
 import app.materialbox.music.data.Liked
 import app.materialbox.music.data.Playlist
 import app.materialbox.music.data.Playlists
 import app.materialbox.music.data.Settings
 import app.materialbox.music.data.Source
 import app.materialbox.music.data.Star
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -25,13 +29,13 @@ class SyncedLikes(private val liked: Liked) : Synced {
 
 /** A playlist and each of its songs are separate entries, so two devices can change different songs. */
 class SyncedPlaylists(private val playlists: Playlists) : Synced {
-    @Serializable private data class Outline(val name: String, val cover: String? = null, val sources: List<Source> = emptyList(), val pinned: Boolean? = null, val prompt: String? = null, val made: Long = 0, val tracks: List<String> = emptyList())
+    @Serializable private data class Outline(val name: String, val cover: String? = null, val sources: List<Source> = emptyList(), val pinned: Boolean? = null, val prompt: String? = null, val made: Long = 0, val tracks: List<String> = emptyList(), val arranged: Boolean = false)
 
     override val kinds = setOf(LIST, ENTRY)
 
     override suspend fun entries(): Map<Id, JsonElement> = buildMap {
         for (p in playlists.all.value) {
-            put(Id(LIST, p.id), json.encodeToJsonElement(Outline.serializer(), Outline(p.name, p.cover, p.sources, p.pinned, p.prompt, p.made, p.entries.map { it.track })))
+            put(Id(LIST, p.id), json.encodeToJsonElement(Outline.serializer(), Outline(p.name, p.cover, p.sources, p.pinned, p.prompt, p.made, p.entries.map { it.track }, p.arranged)))
             for (e in p.entries) put(Id(ENTRY, "${p.id}\n${e.track}"), json.encodeToJsonElement(Entry.serializer(), e))
         }
     }
@@ -48,7 +52,7 @@ class SyncedPlaylists(private val playlists: Playlists) : Synced {
                 val all = p.entries.associateByTo(LinkedHashMap()) { it.track }
                 for ((track, e) in theirs) if (e == null) all.remove(track) else all[track] = e
                 val entries = if (o == null) all.values.toList() else { val order = o.tracks.withIndex().associate { it.value to it.index }; all.values.sortedBy { order[it.track] ?: Int.MAX_VALUE } }
-                if (o == null) p.copy(entries = entries) else Playlist(p.id, o.name, o.cover, o.sources, entries, o.pinned, o.prompt, o.made)
+                if (o == null) p.copy(entries = entries) else Playlist(p.id, o.name, o.cover, o.sources, entries, o.pinned, o.prompt, o.made, o.arranged)
             }.let { all -> if (new.isEmpty()) all else all.sortedByDescending { it.made } }
         }
     }
@@ -60,6 +64,28 @@ class SyncedAddons(private val addons: Addons) : Synced {
     override val kinds = setOf("addon")
     override suspend fun entries() = addons.installed.value.associate { Id("addon", it.key) to json.encodeToJsonElement(Addon.serializer(), it) }
     override suspend fun apply(changes: List<Change>) = addons.merge(changes.mapNotNull { it.value?.read(Addon.serializer()) }, changes.filter { it.value == null }.mapTo(HashSet()) { it.id.key })
+}
+
+/** What was listened to, in pages of which nearly all never change again. */
+class SyncedHistory(private val history: History) : Synced {
+    private class Written(val page: HistoryPage, val json: JsonElement, val hash: Int)
+    @Volatile private var written = emptyMap<String, Written>()
+
+    override val kinds = setOf(KIND)
+    override suspend fun entries() = withContext(Dispatchers.Default) {
+        val before = written
+        written = history.pages.value.associate { p ->
+            p.id to (before[p.id]?.takeIf { it.page === p } ?: json.encodeToJsonElement(HistoryPage.serializer(), p).let { Written(p, it, Changes.hash(it)) })
+        }
+        written.entries.associate { (id, w) -> Id(KIND, id) to w.json }
+    }
+    override fun hash(id: Id, value: JsonElement) = written[id.key]?.takeIf { it.json === value }?.hash ?: Changes.hash(value)
+    override suspend fun apply(changes: List<Change>) {
+        val pages = withContext(Dispatchers.Default) { changes.mapNotNull { it.value?.read(HistoryPage.serializer()) } }
+        history.merge(pages, changes.filter { it.value == null }.mapTo(HashSet()) { it.id.key })
+    }
+
+    private companion object { const val KIND = "plays" }
 }
 
 /** The look, the player's settings, recently played albums and the OpenRouter key. What's about this phone, such as Wi-Fi only, stays here. */

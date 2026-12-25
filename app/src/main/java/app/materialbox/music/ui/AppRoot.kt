@@ -56,7 +56,7 @@ private val tabs = listOf(
 fun AppRoot(signedIn: Boolean) {
     // Surface sets the default text colour; without it text outside cards would be black.
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        if (signedIn) Player() else SignInScreen()
+        if (signedIn) WithPlaylistTools { Player() } else SignInScreen()
     }
 }
 

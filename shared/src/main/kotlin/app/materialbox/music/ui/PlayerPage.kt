@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -8,6 +9,10 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -43,6 +48,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AllInclusive
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -157,11 +163,13 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
     var view by rememberSaveable { mutableStateOf(PlayerView.COVER) }
     LaunchedEffect(sheet.asked) { sheet.asked?.let { view = it; sheet.asked = null } }
     var finding by remember(song.id) { mutableStateOf(false) }
+    var sleep by remember { mutableStateOf(false) }
     OnBackSwipe(sheet.shown, { sheet.open.snapTo(1f - it * 0.25f) }, onCancel = { sheet.open() }) { sheet.close() }
     OnBack(sheet.shown && view != PlayerView.COVER) { view = PlayerView.COVER }
     LightStatusIcons(sheet)
     CompositionLocalProvider(LocalDarkTheme provides true, LocalPureBlack provides false) {
         ArtworkTheme(rememberArtworkSeed(cover) ?: 0xFF606070.toInt()) {
+            if (sleep) SleepSheet { sleep = false }
             if (finding) FindLyricsSheet(song, now.durationMs.takeIf { it > 0 } ?: song.durationMs) { finding = false }
             CompositionLocalProvider(LocalContentColor provides Color.White) {
                 BoxWithConstraints(
@@ -171,7 +179,7 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                     val wide = maxWidth > maxHeight
                     Backdrop(cover)
                     val frame = Modifier.fillMaxSize().belowStatusBar().navigationBarsPadding()
-                    val title: @Composable (Modifier, Boolean) -> Unit = { m, large -> SongTitle(now, song, album, sheet, actions, large, { finding = true }, m) }
+                    val title: @Composable (Modifier, Boolean) -> Unit = { m, large -> SongTitle(now, song, album, sheet, actions, large, { finding = true }, { sleep = true }, m) }
                     val body: @Composable (Modifier) -> Unit = { m -> Body(view, now, song, { finding = true }, m) }
                     if (wide) Row(frame.wrapContentWidth().widthIn(max = 1280.dp).padding(24.dp), horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
                         // There's no room for both, so lyrics and the queue take the cover's place.
@@ -179,7 +187,7 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                             if (view == PlayerView.COVER) Cover(album, Modifier.sizeIn(maxWidth = 620.dp, maxHeight = 620.dp), MaterialTheme.shapes.large, song) else body(Modifier.fillMaxSize())
                         }
                         Column(Modifier.weight(1f).fillMaxHeight()) {
-                            Grabber(sheet)
+                            Row(verticalAlignment = Alignment.CenterVertically) { Grabber(sheet); SleepLine(Modifier.padding(start = 12.dp)) { sleep = true } }
                             Spacer(Modifier.weight(1f))
                             title(Modifier.padding(bottom = 16.dp), true)
                             Controls(now, song, view, volume = this@BoxWithConstraints.maxHeight >= 480.dp) { view = it }
@@ -188,6 +196,7 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                         }
                     } else Column(frame.padding(bottom = 24.dp)) {
                         Grabber(sheet)
+                        SleepLine(Modifier.align(Alignment.CenterHorizontally)) { sleep = true }
                         Stage(now, song, album, cover, view, { view = PlayerView.COVER }, title, body, Modifier.weight(1f).fillMaxWidth())
                         Controls(now, song, view, Modifier.padding(horizontal = Side)) { view = it }
                     }
@@ -234,6 +243,21 @@ private fun Grabber(sheet: PlayerSheet) = if (!isPhone) Round(Icons.Rounded.Keyb
     }
 }
 
+/** Says when the music stops, while the sleep timer is on. */
+@Composable
+private fun SleepLine(modifier: Modifier, onClick: () -> Unit) {
+    val text = rememberSleep()
+    // Still there while it leaves.
+    var last by remember { mutableStateOf("") }
+    if (text != null) last = text
+    AnimatedVisibility(text != null, modifier, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut(), label = "sleep") {
+        Row(Modifier.clip(CircleShape).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Icon(Icons.Rounded.Bedtime, null, Modifier.size(16.dp), tint = Soft)
+            Text(last, style = MaterialTheme.typography.labelLarge, color = Soft)
+        }
+    }
+}
+
 /** One cover that shrinks into the corner when lyrics or the queue take its place. */
 @Composable
 private fun Stage(
@@ -276,7 +300,7 @@ private val TitleHeight = 88.dp
 private val SmallCover = 64.dp
 
 @Composable
-private fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: PlayerSheet, actions: Actions, large: Boolean, onFindLyrics: () -> Unit, modifier: Modifier) {
+private fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: PlayerSheet, actions: Actions, large: Boolean, onFindLyrics: () -> Unit, onSleep: () -> Unit, modifier: Modifier) {
     val container = LocalAppContainer.current
     val error by container.connect.problem.collectAsStateWithLifecycle()
     val artist = song.artist
@@ -299,7 +323,7 @@ private fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: PlayerS
             }
         }
         Row {
-            More(now, song, toArtist, album?.let { a -> { sheet.close(); actions.album(a) } }, onFindLyrics)
+            More(now, song, toArtist, album?.let { a -> { sheet.close(); actions.album(a) } }, onFindLyrics, onSleep)
             val liked = isLiked(song)
             Round(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Star", Modifier.semantics { stateDescription = if (liked) "On" else "Off" }) { container.liked.toggle(song) }
         }
@@ -313,7 +337,7 @@ private fun Round(icon: ImageVector, label: String, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun More(now: NowPlaying, song: Song, toArtist: (() -> Unit)?, toAlbum: (() -> Unit)?, onFindLyrics: () -> Unit) {
+private fun More(now: NowPlaying, song: Song, toArtist: (() -> Unit)?, toAlbum: (() -> Unit)?, onFindLyrics: () -> Unit, onSleep: () -> Unit) {
     val container = LocalAppContainer.current
     val player = container.player
     val offline = container.offline
@@ -329,7 +353,10 @@ private fun More(now: NowPlaying, song: Song, toArtist: (() -> Unit)?, toAlbum: 
             val prefs by container.settings.prefs.collectAsStateWithLifecycle()
             val endless = prefs?.endless == true
             DropdownMenuItem({ Text("Endless queue") }, { setEndless(container, !endless) }, Modifier.semantics { stateDescription = if (endless) "On" else "Off" }, leadingIcon = { Icon(Icons.Rounded.AllInclusive, null) }, trailingIcon = { if (endless) Icon(Icons.Rounded.Check, null) })
+            val sleeps = rememberSleep()
+            DropdownMenuItem({ Text(sleeps ?: "Sleep timer") }, { open = false; onSleep() }, leadingIcon = { Icon(Icons.Rounded.Bedtime, null) })
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            AddToPlaylistItem(song) { open = false }
             if (toAlbum != null) DropdownMenuItem({ Text("Go to album") }, { open = false; toAlbum() }, leadingIcon = { Icon(Icons.Rounded.Album, null) })
             if (toArtist != null) DropdownMenuItem({ Text("Go to artist") }, { open = false; toArtist() }, leadingIcon = { Icon(Icons.Rounded.Person, null) })
             DropdownMenuItem({ Text("Search lyrics") }, { open = false; onFindLyrics() }, leadingIcon = { Icon(Icons.Rounded.Lyrics, null) })

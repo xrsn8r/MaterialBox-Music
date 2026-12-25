@@ -31,6 +31,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -93,7 +94,7 @@ fun AppRoot(signedIn: Boolean, shortcuts: Shortcuts = remember { Shortcuts() }) 
     val chrome = LocalWindowChrome.current
     val sheet = rememberPlayerSheet()
     Box(Modifier.fillMaxSize()) {
-        if (signedIn) Player(sheet, shortcuts) else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Box(Modifier.widthIn(max = 520.dp)) { SignInScreen() } }
+        if (signedIn) WithPlaylistTools { Player(sheet, shortcuts) } else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Box(Modifier.widthIn(max = 520.dp)) { SignInScreen() } }
         // The top of the window moves it, on every page.
         Row(Modifier.fillMaxWidth().height(TitleStrip)) {
             Box(Modifier.weight(1f).fillMaxHeight().windowDrag(chrome))
@@ -148,9 +149,12 @@ private fun SideBar(app: AppNav, at: Int, roomy: Boolean, modifier: Modifier) = 
     val container = LocalAppContainer.current
     val playlists by container.playlists.all.collectAsStateWithLifecycle()
     val liked by container.liked.songs.collectAsStateWithLifecycle()
-    if (playlists.isEmpty() && liked.isEmpty()) return@Column
-    Spacer(Modifier.height(16.dp))
-    if (roomy) Text("Playlists", Modifier.padding(start = 14.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val tools = LocalPlaylistTools.current
+    Spacer(Modifier.height(12.dp))
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (roomy) Arrangement.Start else Arrangement.Center) {
+        if (roomy) Text("Playlists", Modifier.weight(1f).padding(start = 14.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (tools != null) IconButton({ tools.make(app.actions.playlist) }, Modifier.size(40.dp)) { Icon(Icons.Rounded.Add, "New playlist", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
     LazyColumn(Modifier.weight(1f)) {
         if (liked.isNotEmpty()) item { BarItem(roomy, "Liked Songs", false, app.actions.liked, inset = 8.dp) { LikedCover(36.dp, RoundedCornerShape(10.dp)) } }
         items(playlists, key = { it.id }) { p -> BarItem(roomy, p.name, false, { app.actions.playlist(p.id) }, inset = 8.dp) { PlaylistCover(p, Modifier.size(36.dp), RoundedCornerShape(10.dp)) } }

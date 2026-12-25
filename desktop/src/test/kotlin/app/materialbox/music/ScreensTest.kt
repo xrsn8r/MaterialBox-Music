@@ -14,14 +14,19 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import app.materialbox.music.connect.ConnectDevice
@@ -35,6 +40,8 @@ import app.materialbox.music.ui.LocalBackActions
 import app.materialbox.music.ui.LocalSheetBackdrop
 import app.materialbox.music.ui.MusicTheme
 import app.materialbox.music.ui.SheetBackdrop
+import java.io.File
+import java.nio.file.Files
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
@@ -43,8 +50,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
-import java.nio.file.Files
 
 /** The Windows app's own screens. Pictures go to MB_SHOTS when it's set. */
 @OptIn(ExperimentalTestApi::class)
@@ -124,10 +129,44 @@ class ScreensTest {
         Thread.sleep(600); shot("home-playing")
         onNode(hasText("Library") and hasClickAction()).tap(this); waitForIdle(); Thread.sleep(400); shot("library")
         onNode(hasText("Settings") and hasClickAction()).tap(this); waitForIdle(); shot("settings")
+        onNode(hasText("Downloads and storage") and hasClickAction()).tap(this); waitForIdle(); Thread.sleep(400); shot("settings-open")
         onNodeWithText("Change folder").assertExists()
         assertTrue(runOnUiThread { back.back() }); waitForIdle()
         onNode(hasText("Library") and hasClickAction()).assertExists()
         onNode(hasText("Search") and hasClickAction()).tap(this); waitForIdle(); shot("search")
+    }
+
+    @Test fun theSleepTimerAndTheHistory() = shown { app, _ ->
+        app.pretendPlaying(); runOnUiThread { app.library.state.value.albums.take(4).forEachIndexed { i, a -> repeat(4 - i) { a.songs.take(4).forEach { app.history.played(it, 204_000) } } } }
+        fun there(text: String) = waitUntil(text, 5_000) { onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        waitUntil("the bar", 5_000) { onAllNodesWithText("Rain on the Depot").fetchSemanticsNodes().isNotEmpty() }
+        onAllNodesWithText("Rain on the Depot").onLast().tap(this); Thread.sleep(700); waitForIdle()
+        onNodeWithContentDescription("More").tap(this); there("Sleep timer"); Thread.sleep(300); shot("player-menu"); onNodeWithText("Sleep timer").tap(this); there("End of this song"); Thread.sleep(500); shot("sleep")
+        onNodeWithText("45 minutes").tap(this); there("Stops in 45 min"); Thread.sleep(600); shot("sleep-on")
+        onNodeWithText("Stops in 45 min").tap(this); there("Turn off"); Thread.sleep(500); shot("sleep-change"); onNodeWithText("Turn off").tap(this)
+        waitUntil("off", 5_000) { app.connect.sleep.value == null && onAllNodesWithText("Turn off").fetchSemanticsNodes().isEmpty() }
+        onNodeWithContentDescription("Close player").tap(this); Thread.sleep(700); waitForIdle()
+        onNodeWithContentDescription("Listening history").tap(this); there("30 days"); there("Songs"); Thread.sleep(500); shot("history")
+    }
+
+    @Test fun makingAPlaylist() = shown { app, _ ->
+        fun lists() = app.playlists.all.value
+        fun there(text: String) = waitUntil(text, 5_000) { onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        // Empty, from the side bar.
+        onNodeWithContentDescription("New playlist").tap(this); there("Create"); shot("playlist-name")
+        onNode(hasSetTextAction()).performTextInput("Late trains"); onNodeWithText("Create").tap(this); there("No songs in it yet"); Thread.sleep(400); shot("playlist-empty")
+        assertEquals("Late trains", lists().single().name)
+        // With an album, from its page.
+        onNode(hasText("Home") and hasClickAction()).tap(this); waitForIdle(); Thread.sleep(400)
+        onAllNodesWithText("Paper Boats").onFirst().tap(this); waitForIdle(); Thread.sleep(500)
+        onAllNodesWithContentDescription("Add to playlist").onLast().tap(this); there("0 songs"); Thread.sleep(500); shot("playlist-add")
+        onAllNodesWithText("New playlist").onLast().tap(this); there("Create"); onNode(hasSetTextAction()).performTextInput("Boats"); onNodeWithText("Create").tap(this)
+        waitUntil("made", 5_000) { lists().any { it.name == "Boats" && it.entries.size > 5 } }; Thread.sleep(500)
+        onAllNodesWithText("Boats").onFirst().tap(this); waitForIdle(); Thread.sleep(600); shot("playlist-own")
+        onNodeWithContentDescription("Playlist options").tap(this); there("Rename"); shot("playlist-menu"); onNodeWithText("Rename").tap(this); there("Rename playlist")
+        onNode(hasSetTextAction()).performTextReplacement("Ferries"); onAllNodesWithText("Rename").onLast().tap(this); waitUntil("renamed", 5_000) { lists().any { it.name == "Ferries" } }
+        onNodeWithContentDescription("Playlist options").tap(this); there("Edit songs"); onNodeWithText("Edit songs").tap(this); there("Done"); Thread.sleep(500); shot("playlist-edit")
+        onNodeWithText("Done").tap(this); waitForIdle(); onNodeWithContentDescription("Playlist options").assertExists()
     }
 
     @Test fun anAlbumWithTheMouse() = shown { app, back ->

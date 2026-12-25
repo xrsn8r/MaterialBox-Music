@@ -29,6 +29,8 @@ internal data class SharedState(
     val at: Long = 0,
     /** The last [Ask] it followed, for each device that sent any. */
     val done: Map<String, Long> = emptyMap(),
+    /** When the sleep timer stops the music, as in [app.materialbox.music.player.SleepTimer.at]. */
+    val sleep: Long? = null,
 ) {
     val busy get() = playing || loading
 }
@@ -39,7 +41,7 @@ internal data class Ask(
     val n: Long, val what: What, val songs: List<Song> = emptyList(), val index: Int = 0, val song: String? = null,
     val ms: Long = 0, val on: Boolean = false, val to: Int = 0, val level: Float = 0f,
 ) {
-    enum class What { TAKE, PLAY, PLAY_NEXT, ADD, REMOVE, SKIP, PLAYING, NEXT, PREVIOUS, SEEK, SHUFFLE, REPEAT, VOLUME }
+    enum class What { TAKE, PLAY, PLAY_NEXT, ADD, REMOVE, SKIP, PLAYING, NEXT, PREVIOUS, SEEK, SHUFFLE, REPEAT, VOLUME, SLEEP }
 }
 
 /** Seals all of the above, so the server only ever passes on scrambled text. */

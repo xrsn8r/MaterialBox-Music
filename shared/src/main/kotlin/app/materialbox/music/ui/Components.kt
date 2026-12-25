@@ -190,6 +190,7 @@ fun SongRow(
             DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.large) {
                 val liked = isLiked(song)
                 DropdownMenuItem({ Text(if (liked) "Remove star" else "Add star") }, { menu = false; stars.toggle(song) }, leadingIcon = { Icon(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, null) })
+                AddToPlaylistItem(song) { menu = false }
                 more { menu = false }
                 val openArtist = LocalOpenArtist.current
                 val by = remember(song) { container.library.state.value.artistOf(song) }

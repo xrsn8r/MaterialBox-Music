@@ -9,43 +9,42 @@ import app.materialbox.music.connect.Link
 import app.materialbox.music.connect.Wire
 import app.materialbox.music.data.Song
 import app.materialbox.music.player.NowPlaying
-import app.materialbox.music.player.OwnPlayer
-import app.materialbox.music.player.PlayOrder
 import app.materialbox.music.player.Repeat
+import app.materialbox.music.player.SleepTimer
 import app.materialbox.music.player.Volume
 import app.materialbox.music.sync.SyncKey
 import com.sun.net.httpserver.HttpServer
+import java.io.File
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import okhttp3.OkHttpClient
-import java.net.InetAddress
-import java.net.InetSocketAddress
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
-import java.nio.file.Files
 
 /** Several devices in one place, with the time under control. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -74,27 +73,6 @@ class ConnectTest {
         }
     }
 
-    private class FakePlayer(private val time: () -> Long) : OwnPlayer {
-        override val now = MutableStateFlow(NowPlaying()); override val ready = MutableStateFlow(false)
-        private var at = 0L; private var since = 0L; private var jumps = 0
-        override val positionMs get() = if (now.value.playing) at + time() - since else at
-        private fun set(n: NowPlaying, ms: Long = positionMs) { at = ms; since = time(); now.value = n.copy(wanted = n.playing, durationMs = if (n.queue.isEmpty()) 0 else 200_000, jumps = jumps) }
-        override fun play(songs: List<String>, start: Int, shuffle: Boolean) = set(NowPlaying(songs, start, playing = true, shuffle = shuffle, order = if (shuffle) PlayOrder.startingWith(start, songs.size).order else null), 0)
-        override fun playNext(songs: List<String>) = now.value.let { n -> set(n.copy(queue = n.queue.take(n.index + 1) + songs + n.queue.drop(n.index + 1))) }
-        override fun addToQueue(songs: List<String>) = now.value.let { n -> set(n.copy(queue = n.queue + songs)) }
-        override fun remove(index: Int) = now.value.let { n -> set(n.copy(queue = n.queue.filterIndexed { i, _ -> i != index }, index = if (index < n.index) n.index - 1 else n.index)) }
-        override fun toggle() = set(now.value.copy(playing = !now.value.playing))
-        override fun next() = skip(now.value.index + 1)
-        override fun previous() = skip(now.value.index - 1)
-        private fun skip(to: Int) { if (to in now.value.queue.indices) set(now.value.copy(index = to), 0) }
-        override fun skipTo(index: Int) = set(now.value.copy(index = index, playing = true), 0)
-        override fun seekTo(ms: Long) { jumps++; set(now.value, ms) }
-        override fun shuffle(on: Boolean) = set(now.value.copy(shuffle = on, order = if (on) PlayOrder.startingWith(now.value.index, now.value.queue.size).order else null))
-        override fun repeat(to: Int) = set(now.value.copy(repeat = to))
-        override fun pause() = set(now.value.copy(playing = false))
-        override fun load(from: NowPlaying, positionMs: Long, play: Boolean) = set(from.copy(playing = play), positionMs)
-    }
-
     private inner class Device(private val test: TestScope, private val hub: Hub, val id: String, private val key: SyncKey, val dir: File = Files.createTempDirectory("connect").toFile(), last: Pair<List<String>, Int>? = null) {
         private val time = { test.testScheduler.currentTime }
         val own = FakePlayer(time)
@@ -119,7 +97,7 @@ class ConnectTest {
             override fun say(what: String, about: JsonObjectBuilder.() -> Unit): Boolean { hub.heard(conn ?: return false, what, buildJsonObject(about)); return true }
             override fun nudge() = Unit
         }
-        val connect = Connect(File(dir, "connect.json"), test.backgroundScope, if (id == "PC") Connect.DESKTOP else Connect.PHONE, own, volume, problem, { Song(it, "Song $it", "Ivy Lane", "a", "Glass Hours", null, null, "FLAC", 1) }, { met += it.map { s -> s.id } }, {},
+        val connect = Connect(File(dir, "connect.json"), test.backgroundScope, if (id == "PC") Connect.DESKTOP else Connect.PHONE, own, SleepTimer(own, test.backgroundScope) { 1_000_000 + time() }, volume, problem, { Song(it, "Song $it", "Ivy Lane", "a", "Glass Hours", null, null, "FLAC", 1) }, { met += it.map { s -> s.id } }, {},
             wire = { wire }, clock = { 1_000_000 + time() }, nanos = { time() * 1_000_000 }, working = StandardTestDispatcher(test.testScheduler))
         init { last?.let { (songs, at) -> own.load(NowPlaying(songs), at.toLong(), false) }; own.ready.value = true; connect.visible(true); connect.start(account); test.runCurrent() }
 
@@ -149,6 +127,22 @@ class ConnectTest {
         val tablet = device("Tablet"); pass()
         assertEquals("PC", tablet.elsewhere); assertEquals(20_500.0, tablet.connect.player.positionMs.toDouble(), 300.0)
         assertEquals(setOf("PC", "Phone", "Tablet"), phone.connect.state.value.devices.map { it.id }.toSet())
+    }
+
+    @Test fun theSleepTimerFollowsTheMusic() = connecting { _, device ->
+        val pc = device("PC"); val phone = device("Phone")
+        pc.connect.player.play(listOf("a", "b", "c")); pass()
+        val at = 1_000_000 + testScheduler.currentTime + 60_000
+        phone.connect.setSleep(at); assertEquals("It answers right away", at, phone.connect.sleep.value); pass()
+        assertEquals(at, pc.connect.sleep.value); assertEquals(at, phone.connect.sleep.value)
+        // Moved to the phone, it stops there.
+        phone.connect.moveTo("Phone"); pass(3_000)
+        assertNull(phone.elsewhere); assertEquals(at, phone.connect.sleep.value); assertEquals(at, pc.connect.sleep.value)
+        pass(30_000); assertTrue(phone.own.now.value.playing)
+        pass(30_000); assertFalse(phone.own.now.value.playing); assertNull(phone.connect.sleep.value); assertNull(pc.connect.sleep.value)
+        // And it can be turned off from anywhere.
+        phone.connect.player.toggle(); pass(); pc.connect.setSleep(SleepTimer.END_OF_SONG); pass(); assertEquals(SleepTimer.END_OF_SONG, phone.connect.sleep.value)
+        pc.connect.setSleep(null); pass(); assertNull(phone.connect.sleep.value)
     }
 
     @Test fun everyDeviceChangesTheSameQueue() = connecting { hub, device ->

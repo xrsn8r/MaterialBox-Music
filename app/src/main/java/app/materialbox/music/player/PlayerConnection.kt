@@ -118,6 +118,8 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
     override fun remove(index: Int) = with { it.removeMediaItem(index) }
 
     override fun pause() = with { it.pause() }
+    // Ears hear less of a difference while it's loud.
+    override fun fade(to: Float) { controller?.let { val v = to.coerceIn(0f, 1f); it.volume = v * v } }
     override fun toggle() = with { c ->
         if (c.isPlaying || (c.playWhenReady && c.playbackState == Player.STATE_BUFFERING)) c.pause()
         else {

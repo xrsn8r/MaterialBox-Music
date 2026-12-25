@@ -1,6 +1,5 @@
 package app.materialbox.music.ui
 
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -29,11 +29,13 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -196,6 +198,8 @@ internal fun PlaylistScreen(id: String, padding: PaddingValues, actions: Actions
     }
     val playable = remember(rows) { rows.mapNotNull { (_, s) -> s?.takeIf { it.second }?.first } }
     var choosing by rememberSaveable { mutableStateOf<String?>(null) }
+    var editing by rememberSaveable { mutableStateOf(false) }
+    if (editing) return EditSongs(p, padding) { editing = false }
 
     val first = remember(p.entries) { p.entries.firstNotNullOfOrNull { it.song } }
     val cover = p.cover ?: rememberCover(state.album(first?.albumId), first)
@@ -206,12 +210,13 @@ internal fun PlaylistScreen(id: String, padding: PaddingValues, actions: Actions
                 Box {
                     CoverHaze(cover, 480.dp)
                     Column(Modifier.belowStatusBar().padding(16.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { BackButton(onBack); PlaylistMenu(p, onBack) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { BackButton(onBack); PlaylistMenu(p, { editing = true }, onBack) }
                         PageHead(0.56f, { PlaylistCover(p, it.aspectRatio(1f), MaterialTheme.shapes.extraLarge) }) { align ->
                             Text(p.name, style = MaterialTheme.typography.headlineMedium, textAlign = align, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            Text(songCount(p.entries.size), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            if (p.entries.isNotEmpty()) Text(songCount(p.entries.size), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             p.prompt?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = align, maxLines = 3, overflow = TextOverflow.Ellipsis) }
                             if (p.prompt != null && p.entries.isEmpty()) Message("None of its songs turned up", "Try describing it differently, or let it choose from your addons too.")
+                            if (p.prompt == null && p.entries.isEmpty()) Message("No songs in it yet", "Open the menu next to any song and choose \"Add to playlist\".")
                             Spacer(Modifier.height(20.dp))
                             if (playable.isNotEmpty()) Row(Modifier.widthIn(max = 440.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { PlayButtons(playable, actions, Modifier.weight(1f)); DownloadButton(playable, Modifier.size(56.dp)) }
                         }
@@ -282,16 +287,19 @@ private fun Waiting(e: Entry, onChoose: () -> Unit) = Row(
 }
 
 @Composable
-private fun PlaylistMenu(p: Playlist, onGone: () -> Unit) = Box {
+private fun PlaylistMenu(p: Playlist, onEdit: () -> Unit, onGone: () -> Unit) = Box {
     val container = LocalAppContainer.current
     var open by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     FilledTonalIconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "Playlist options") }
     DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) {
         PinItem(p) { open = false }
+        if (p.entries.isNotEmpty()) DropdownMenuItem({ Text("Edit songs") }, { open = false; onEdit() }, leadingIcon = { Icon(Icons.Rounded.SwapVert, null) })
+        DropdownMenuItem({ Text("Rename") }, { open = false; renaming = true }, leadingIcon = { Icon(Icons.Rounded.Edit, null) })
         if (p.sources.isNotEmpty()) DropdownMenuItem({ Text("Update from Spotify") }, {
             open = false; busy = true
             container.scope.launch { attempt { container.playlists.update(p.id) }.onFailure { problem = it.message ?: "Couldn't read this playlist." }; busy = false }
@@ -305,6 +313,7 @@ private fun PlaylistMenu(p: Playlist, onGone: () -> Unit) = Box {
         confirmButton = { TextButton({ deleting = false; onGone(); container.playlists.delete(p.id) }) { Text("Delete") } }, dismissButton = { TextButton({ deleting = false }) { Text("Keep") } },
     )
     if (adding) AddLink(p) { adding = false }
+    if (renaming) NameDialog("Rename playlist", p.name, "Rename", { renaming = false }) { container.playlists.rename(p.id, it) }
     problem?.let { AlertDialog({ problem = null }, title = { Text("Couldn't update") }, text = { Text(it) }, confirmButton = { TextButton({ problem = null }) { Text("OK") } }) }
 }
 
