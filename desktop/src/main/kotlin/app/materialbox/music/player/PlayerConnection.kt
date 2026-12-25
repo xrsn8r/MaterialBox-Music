@@ -2,6 +2,7 @@ package app.materialbox.music.player
 
 import app.materialbox.music.data.Song
 import app.materialbox.music.data.writeWhole
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
@@ -231,10 +232,19 @@ class PlayerConnection(
     private var opened = 0
     /** Where in the song it was opened. */
     private var openedAt = 0L
+    /** mpv's number for the song last opened from here, once it has answered. Lower ones are about songs that no longer matter. */
+    private var current = CompletableDeferred<Int?>(null)
+    /** The number of the song mpv last began. */
+    private var begun: Int? = null
+    /** What mpv says, dealt with one at a time and in order. */
+    private val news = Channel<suspend () -> Unit>(Channel.UNLIMITED)
 
-    init { scope.launch(Dispatchers.IO) { for (w in work) w() } }
+    init {
+        scope.launch(Dispatchers.IO) { for (w in work) w() }
+        scope.launch { for (n in news) n() }
+    }
 
-    private fun engine(block: (Mpv) -> Unit) {
+    private fun engine(after: () -> Unit = {}, block: (Mpv) -> Unit) {
         val at = opened
         work.trySend {
             try {
@@ -245,10 +255,10 @@ class PlayerConnection(
             } catch (e: IOException) {
                 mpv = null
                 scope.launch { if (opened == at) broke(e.message ?: "") }
-            }
+            } finally { after() }
         }
     }
-    private fun engineIfRunning(block: (Mpv) -> Unit) { if (mpv != null) engine(block) }
+    private fun engineIfRunning(block: (Mpv) -> Unit) { if (mpv != null) engine(block = block) }
 
     private fun start(): Mpv {
         val path = findMpv() ?: throw IOException(MISSING)
@@ -268,9 +278,10 @@ class PlayerConnection(
         val item = queue.getOrNull(index) ?: return
         openedAt = from; phase = Phase.LOADING; wanted = play; stalled = false; at(from); durationMs = song(item.id)?.durationMs ?: 0; opened++
         onProblem(null, null)
-        engine { m ->
+        val number = CompletableDeferred<Int?>(); current = number
+        engine(after = { number.complete(null) }) { m ->
             m.set("pause", !play)
-            m.command("loadfile", entry(item, "replace", from)).let { remember(it, item) }
+            number.complete(remember(m.command("loadfile", entry(item, "replace", from)), item))
         }
         show(); save()
     }
@@ -282,7 +293,7 @@ class PlayerConnection(
             if (s != null) put("force-media-title", s.title)
         })
     }
-    private fun remember(answer: JsonElement?, item: Item) { ((answer as? JsonObject)?.get("playlist_entry_id")?.jsonPrimitive?.intOrNull)?.let { entries[it] = item } }
+    private fun remember(answer: JsonElement?, item: Item): Int? = ((answer as? JsonObject)?.get("playlist_entry_id")?.jsonPrimitive?.intOrNull)?.also { entries[it] = item }
 
     private var around: Pair<Item?, Item?>? = null
     /** Tells mpv which songs are next to the current one. */
@@ -301,24 +312,32 @@ class PlayerConnection(
     private fun heard(e: JsonObject) {
         val entry = e["playlist_entry_id"]?.jsonPrimitive?.intOrNull
         val value = e["data"]?.jsonPrimitiveOrNull()
+        fun then(what: suspend () -> Unit) { news.trySend(what) }
         when (e["event"]?.jsonPrimitive?.contentOrNull) {
-            // mpv can be faster than its answer to the command, which says which song the number is.
-            "start-file" -> scope.launch { started(entry?.let { itemOf(it) }) }
-            "file-loaded" -> scope.launch { loaded() }
-            "end-file" -> { val why = e["reason"]?.jsonPrimitive?.contentOrNull; val error = e["file_error"]?.jsonPrimitive?.contentOrNull; scope.launch { ended(entry?.let { itemOf(it) }, why, error) } }
+            "start-file" -> then { begun = entry; if (matters(entry)) started(itemOf(entry!!)) }
+            "file-loaded" -> then { if (matters(begun)) loaded() }
+            "end-file" -> { val why = e["reason"]?.jsonPrimitive?.contentOrNull; val error = e["file_error"]?.jsonPrimitive?.contentOrNull; then { if (matters(entry)) ended(itemOf(entry!!), why, error) } }
             "property-change" -> when (e["name"]?.jsonPrimitive?.contentOrNull) {
-                "time-pos" -> value?.doubleOrNull?.let { s -> scope.launch { if (phase == Phase.READY && System.nanoTime() > deafUntil) at((s * 1000).toLong()) } }
-                "duration" -> value?.doubleOrNull?.let { s -> scope.launch { if (phase == Phase.READY || phase == Phase.LOADING) { durationMs = (s * 1000).toLong(); show() } } }
+                "time-pos" -> value?.doubleOrNull?.let { s -> then { if (phase == Phase.READY && System.nanoTime() > deafUntil) at((s * 1000).toLong()) } }
+                "duration" -> value?.doubleOrNull?.let { s -> then { if ((phase == Phase.READY || phase == Phase.LOADING) && matters(begun)) { durationMs = (s * 1000).toLong(); show() } } }
                 // Changed with the media keys, or in Windows' own controls.
-                "pause" -> value?.booleanOrNull?.let { p -> scope.launch { if (phase == Phase.READY && wanted == p) { at(positionMs); wanted = !p; show(); save() } } }
-                "paused-for-cache" -> value?.booleanOrNull?.let { s -> scope.launch { if (stalled != s) { at(positionMs); stalled = s; show() } } }
+                "pause" -> value?.booleanOrNull?.let { p -> then { if (phase == Phase.READY && wanted == p) { at(positionMs); wanted = !p; show(); save() } } }
+                "paused-for-cache" -> value?.booleanOrNull?.let { s -> then { if (stalled != s) { at(positionMs); stalled = s; show() } } }
             }
+        }
+    }
+    /** Whether mpv's news is about the song opened last or one after it, rather than what played before that. */
+    private suspend fun matters(entry: Int?): Boolean {
+        while (true) {
+            val asked = current; val first = asked.await()
+            if (asked === current) return entry != null && first != null && entry >= first
         }
     }
     private fun JsonElement.jsonPrimitiveOrNull() = runCatching { jsonPrimitive }.getOrNull()
 
+    /** mpv can begin a song before its answer says which one the number is. */
     private suspend fun itemOf(entry: Int): Item? {
-        repeat(40) { entries[entry]?.let { return it }; delay(5) }
+        repeat(400) { entries[entry]?.let { return it }; delay(5) }
         return null
     }
 
@@ -345,10 +364,23 @@ class PlayerConnection(
         when (why) {
             // Opened so close to its end that there was nothing left to hear.
             "error" -> if (openedAt > 0 && "no audio" in error.orEmpty()) over() else broke(error.orEmpty())
-            // mpv goes on by itself with a song it was told about. If that came at the very last moment, it has already stopped.
-            "eof" -> if (phase == Phase.READY) { if (around?.second == null) over() else { val at = opened; scope.launch { delay(NEXT_MS); if (opened == at && phase == Phase.READY) over() } } }
+            "eof" -> if (phase == Phase.READY) { if (around?.second == null) over() else overIfIdle() }
             // The Stop key. Playing again picks up from here.
             "stop" -> if (phase == Phase.READY && around != null) { at(positionMs); phase = Phase.IDLE; wanted = false; show(); save() }
+        }
+    }
+
+    /** mpv goes on by itself with the next song it was told about. When it was told at the very last moment, it has already stopped. */
+    private fun overIfIdle() {
+        val at = opened
+        scope.launch {
+            repeat(100) {
+                if (opened != at || phase != Phase.READY) return@launch
+                val idle = CompletableDeferred<Boolean>()
+                engine(after = { idle.complete(false) }) { m -> idle.complete(m.get("idle-active")?.jsonPrimitiveOrNull()?.booleanOrNull == true) }
+                if (idle.await()) { if (opened == at && phase == Phase.READY) over(); return@launch }
+                delay(50)
+            }
         }
     }
 
@@ -389,7 +421,5 @@ class PlayerConnection(
 
     companion object {
         const val MISSING = "The player is missing. Install MB Music again."
-        /** How long mpv may take to begin the next song by itself. */
-        private const val NEXT_MS = 500L
     }
 }

@@ -157,6 +157,25 @@ class PlayerTest {
         main { player.toggle() }; until("from the start") { now.index == 0 && now.playing }
     }
 
+    /** However the player's news and what's pressed get mixed up, in the end the app shows what mpv does. */
+    @Test fun quickHandsDoNotConfuseIt() = runBlocking {
+        val random = kotlin.random.Random(7)
+        repeat(25) { round ->
+            repeat(random.nextInt(1, 4)) {
+                when (random.nextInt(4)) {
+                    0 -> main { player.play(ids, start = random.nextInt(3)) }
+                    1 -> main { player.next() }
+                    2 -> main { player.previous() }
+                    else -> main { player.load(NowPlaying(ids, 0), random.nextLong(3_600, 4_050), play = true) }
+                }
+                delay(random.nextLong(0, 260))
+            }
+            main { player.load(NowPlaying(ids, 0), random.nextLong(3_600, 4_050), play = true) }
+            until("the next one, round $round") { now.index == 1 && now.playing && player.positionMs in 100..3_500 }
+            assertNull(app.playbackError.value)
+        }
+    }
+
     @Test fun itComesBackWhereItWas() = runBlocking {
         main { player.play(ids, start = 1) }
         until("playing") { now.playing && player.positionMs > 700 }
