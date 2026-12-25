@@ -39,6 +39,7 @@ import app.materialbox.music.player.lastingUri
 import app.materialbox.music.player.readTags
 import app.materialbox.music.player.songUri
 import app.materialbox.music.update.Updates
+import app.materialbox.music.widget.WidgetUpdater
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
@@ -79,8 +80,9 @@ class AppContainer(private val app: Application, services: Services = Services()
     override val volume = MediaVolume(app).takeIf { !it.fixed }
     override val kind get() = Connect.PHONE
     override val updates = Updates(app, http, scope)
+    val widget = WidgetUpdater(app, this)
 
-    init { start(connectPlayer) }
+    init { start(connectPlayer); if (connectPlayer) widget.start() }
 
     fun mediaItem(id: String): MediaItem? {
         if (!known(id)) return null

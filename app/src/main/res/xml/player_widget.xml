@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- It's only updated when something changes, never on a timer. -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="300dp" android:minHeight="110dp" android:targetCellWidth="4" android:targetCellHeight="2"
+    android:minResizeWidth="110dp" android:minResizeHeight="40dp" android:resizeMode="horizontal|vertical"
+    android:description="@string/widget_about" android:initialLayout="@layout/widget_large" android:previewLayout="@layout/widget_large"
+    android:updatePeriodMillis="0" android:widgetCategory="home_screen" />

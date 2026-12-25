@@ -213,6 +213,7 @@ private fun PlaybackSettings() {
         Column(Modifier.weight(1f)) { Text("Equalizer", style = MaterialTheme.typography.bodyLarge); Note("${equalizer.label()} on this $thisDevice") }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    WindowSetting()
     Part("Queue and history")
     Setting("Endless queue", "Adds related songs when the queue is almost over. Deezer is asked which artists go together", prefs?.endless == true) { container.settings.setEndless(it) }
     if (prefs?.endless == true) Setting("Use songs from addons too", "Off, you only hear your own music. If an addon saves what you play to TorBox, the songs it adds end up there as well", prefs?.endlessAddons == true) { container.settings.setEndlessAddons(it) }
@@ -266,6 +267,7 @@ private fun LookSettings() {
         ThemeMode.entries.forEach { m -> FilterChip(prefs?.theme == m, { container.scope.launch { container.settings.setTheme(m) } }, { Text(m.label) }, shape = CircleShape) }
     }
     Setting("Pure black", "In dark mode", prefs?.pureBlack == true) { container.settings.setPureBlack(it) }
+    WidgetSetting()
 }
 
 @Composable
@@ -295,7 +297,7 @@ private fun StorageSettings() {
 }
 
 @Composable
-private fun Setting(title: String, note: String, on: Boolean, change: suspend (Boolean) -> Unit) {
+internal fun Setting(title: String, note: String, on: Boolean, change: suspend (Boolean) -> Unit) {
     val scope = LocalAppContainer.current.scope
     Row(
         Modifier.fillMaxWidth().toggleable(on, role = Role.Switch) { scope.launch { change(it) } }.padding(vertical = 8.dp),
@@ -328,4 +330,4 @@ fun UpdateDetails(state: UpdateState, updates: Updates) {
 }
 
 @Composable
-private fun Note(text: String, modifier: Modifier = Modifier) = Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun Note(text: String, modifier: Modifier = Modifier) = Text(text, modifier, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

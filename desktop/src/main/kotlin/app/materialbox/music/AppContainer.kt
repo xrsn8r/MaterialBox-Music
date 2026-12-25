@@ -40,7 +40,9 @@ import java.net.NetworkInterface
 
 /** What's only about this PC. */
 @Serializable
-data class DeskPrefs(val volume: Int = 80, /** Where downloads go; null for the Music folder. */ val folder: String? = null, val width: Int = 1240, val height: Int = 800, val maximized: Boolean = false)
+data class DeskPrefs(val volume: Int = 80, /** Where downloads go; null for the Music folder. */ val folder: String? = null, val width: Int = 1240, val height: Int = 800, val maximized: Boolean = false,
+    /** Closing the window while music plays leaves it playing. */ val keepPlaying: Boolean = true, /** That was explained once. */ val toldAboutIcon: Boolean = false,
+    /** Where the mini player was last. */ val miniX: Int? = null, val miniY: Int? = null)
 
 /** Everything the Windows app is made of, created once. */
 class AppContainer(private val dir: File = home(), services: Services = Services(), connectPlayer: Boolean = true, playerOptions: List<String> = emptyList()) : CoreContainer(dir.apply { mkdirs() }, deviceName(), services) {

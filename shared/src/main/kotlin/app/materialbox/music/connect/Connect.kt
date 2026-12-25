@@ -78,7 +78,8 @@ class Connect internal constructor(
     private val NowPlaying.busy get() = playing || loading
 
     private val visible = MutableStateFlow(kind != PHONE)
-    private val link = wire { !visible.value && kind == PHONE }
+    private val glancing = MutableStateFlow(false)
+    private val link = wire { !visible.value && !glancing.value && kind == PHONE }
     private val _state = MutableStateFlow(ConnectState())
     val state: StateFlow<ConnectState> = _state
     private val _songs = MutableStateFlow<Map<String, Song>>(emptyMap())
@@ -124,11 +125,11 @@ class Connect internal constructor(
             withTimeoutOrNull(5_000) { own.ready.first { it } }
             base = own.now.value.core(); busyBefore = own.now.value.busy; started = true
             // A phone in a pocket only stays connected while it plays, or for a while after.
-            val stay = combine(visible, own.now.map { it.busy }.distinctUntilChanged()) { seen, busy -> seen to busy }.transformLatest { (seen, busy) ->
+            val stay = combine(visible, glancing, own.now.map { it.busy }.distinctUntilChanged()) { seen, glance, busy -> (seen || glance) to busy }.transformLatest { (seen, busy) ->
                 if (!seen && !busy) delay(if (hosting) STAY_MS else LEAVE_MS)
                 emit(seen || busy)
             }.distinctUntilChanged()
-            combine(accounts, stay) { a, on -> a.takeIf { on } }.distinctUntilChanged().collectLatest { a ->
+            combine(accounts, stay) { a, on -> signedIn = a != null; a.takeIf { on } }.distinctUntilChanged().collectLatest { a ->
                 if (a == null) return@collectLatest
                 if (kept.profile != a.profile) { keep(Kept(a.profile, 0)) }
                 seals = Seals(a.key); stopped = false
@@ -141,6 +142,16 @@ class Connect internal constructor(
 
     /** Whether the app is on screen. */
     fun visible(on: Boolean) { visible.value = on; if (on) link.nudge() }
+
+    private var signedIn: Boolean? = null
+    private var glance: Job? = null
+    /** For a button outside the app: finds out what the other devices do before it's obeyed, unless that takes too long. */
+    suspend fun reach() {
+        if (met || signedIn == false) return
+        glancing.value = true; glance?.cancel()
+        glance = scope.launch { delay(GLANCE_MS); glancing.value = false }
+        withTimeoutOrNull(REACH_MS) { while (!met && signedIn != false) delay(25) }
+    }
 
     /** On the way out, so that emptying this player doesn't empty the shared queue. */
     fun stop() { stopped = true; leave(adopt = false) }
@@ -526,6 +537,8 @@ class Connect internal constructor(
         private const val GUESS_MS = 2_500L
         private const val ANSWER_MS = 6_000L
         private const val NOTE_MS = 6_000L
+        private const val GLANCE_MS = 10_000L
+        private const val REACH_MS = 1_500L
         private const val LEAVE_MS = 3_000L
         /** Android keeps a paused player for ten minutes. */
         private const val STAY_MS = 9 * 60_000L

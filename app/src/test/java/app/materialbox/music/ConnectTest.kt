@@ -284,4 +284,18 @@ class ConnectTest {
         pc.connect.player.toggle(); pass(); assertTrue("Still there to be asked", phone.own.now.value.playing); phone.own.toggle()
         pass(11 * 60_000L); assertFalse("Phone" in hub.conns); assertNull(pc.elsewhere); assertEquals(listOf("a"), pc.now.queue)
     }
+
+    @Test fun aWidgetTapReachesTheOneThatPlays() = connecting { hub, device ->
+        val phone = device("Phone"); val pc = device("PC")
+        phone.connect.visible(false); pass(5_000); assertFalse("Phone" in hub.conns)
+        pc.connect.player.play(listOf("a", "b")); pass()
+        val tap = launch { phone.connect.reach(); phone.connect.player.toggle() }
+        pass(1_000); assertTrue(tap.isCompleted)
+        assertFalse("The PC was asked to pause", pc.own.now.value.playing); assertFalse(phone.own.now.value.playing)
+        pass(15_000); assertFalse("And off again", "Phone" in hub.conns)
+        // Without a network it doesn't take long to give up.
+        phone.up.value = false
+        val alone = launch { phone.connect.reach() }
+        pass(1_600); assertTrue(alone.isCompleted)
+    }
 }

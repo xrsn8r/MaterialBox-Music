@@ -1,5 +1,15 @@
 package app.materialbox.music.ui
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import java.io.File
@@ -207,3 +217,16 @@ internal fun rememberShare(): suspend (ImageBitmap, String) -> Unit {
         if (send == null || runCatching { context.startActivity(Intent.createChooser(send, null)) }.isFailure) toast("The picture couldn't be shared")
     }
 }
+
+/** Puts the widget on the home screen, on launchers that can be asked to. */
+@Composable
+internal fun WidgetSetting() {
+    val widget = LocalAppContainer.current.widget
+    if (!widget.canAdd) return
+    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(Modifier.weight(1f)) { Text("Home screen widget", style = MaterialTheme.typography.bodyLarge); Note("What's playing, with its controls") }
+        FilledTonalButton(widget::add) { Text("Add") }
+    }
+}
+
+@Composable internal fun WindowSetting() = Unit

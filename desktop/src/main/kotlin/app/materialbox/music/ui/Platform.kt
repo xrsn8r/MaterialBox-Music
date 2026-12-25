@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.EncodedImageFormat
 import androidx.compose.ui.graphics.asSkiaBitmap
@@ -276,3 +277,13 @@ internal fun rememberShare(): suspend (ImageBitmap, String) -> Unit {
 }
 
 internal fun ImageBitmap.png(): ByteArray = Image.makeFromBitmap(asSkiaBitmap()).encodeToData(EncodedImageFormat.PNG)!!.bytes
+
+@Composable internal fun WidgetSetting() = Unit
+
+/** Whether closing the window stops the music. */
+@Composable
+internal fun WindowSetting() {
+    val container = LocalAppContainer.current
+    val desk by container.desk.collectAsStateWithLifecycle()
+    Setting("Keep playing when closed", "If you close the window while music plays, it goes on with an icon by the clock", desk.keepPlaying) { container.saveDesk(container.desk.value.copy(keepPlaying = it)) }
+}

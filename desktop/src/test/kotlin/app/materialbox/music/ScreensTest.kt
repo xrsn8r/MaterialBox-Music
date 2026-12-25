@@ -54,8 +54,14 @@ import app.materialbox.music.ui.BackActions
 import app.materialbox.music.ui.LocalAppContainer
 import app.materialbox.music.ui.LocalBackActions
 import app.materialbox.music.ui.LocalSheetBackdrop
+import app.materialbox.music.ui.MINI_HEIGHT
+import app.materialbox.music.ui.MINI_WIDTH
+import app.materialbox.music.ui.MiniPlayer
 import app.materialbox.music.ui.MusicTheme
 import app.materialbox.music.ui.SheetBackdrop
+import app.materialbox.music.ui.miniPlace
+import java.awt.Point
+import java.awt.Rectangle
 import java.io.File
 import java.nio.file.Files
 import kotlin.time.Duration.Companion.minutes
@@ -357,5 +363,34 @@ class ScreensTest {
         app.own.setVolume(30)
         onNodeWithContentDescription("Mute").tap(this); assertEquals(0, app.own.volume.value)
         onNodeWithContentDescription("Unmute").tap(this); assertEquals(30, app.own.volume.value)
+    }
+
+    @Test fun theMiniPlayer() {
+        val app = AppContainer(dir, Services(box.url, box.url, box.url, box.url, box.url, brainz = box.url), connectPlayer = false)
+        runBlocking { app.settings.setFindCovers(false) }
+        app.scope.launch { app.signIn("tok") }
+        var opened = 0; var closed = 0
+        try {
+            runDesktopComposeUiTest(MINI_WIDTH, MINI_HEIGHT, testTimeout = 3.minutes) {
+                setContent { CompositionLocalProvider(LocalAppContainer provides app) { MusicTheme(ThemeMode.DARK, false) { MiniPlayer(null, { opened++ }, { closed++ }) } } }
+                waitUntil("library", 10_000) { app.library.state.value.albums.size == names.size }
+                onNodeWithText("Nothing playing").assertExists(); shot("mini-empty")
+                app.pretendPlaying()
+                waitUntil("the song", 5_000) { onAllNodesWithText("Rain on the Depot").fetchSemanticsNodes().isNotEmpty() }
+                Thread.sleep(700); shot("mini")
+                onRoot().performMouseInput { moveTo(center) }; waitForIdle(); shot("mini-over")
+                onNodeWithContentDescription("Close").tap(this); assertEquals(1, closed)
+                onAllNodes(hasContentDescription("Open MB Music")).onFirst().tap(this); assertEquals(1, opened)
+            }
+        } finally { app.close() }
+    }
+
+    @Test fun theMiniPlayerIsNeverOutOfSight() {
+        val main = Rectangle(0, 0, 1920, 1040); val screens = listOf(Rectangle(0, 0, 1920, 1080), Rectangle(1920, 0, 1280, 1024))
+        val corner = Point(1920 - MINI_WIDTH - 16, 1040 - MINI_HEIGHT - 16)
+        assertEquals(corner, miniPlace(null, null, screens, main))
+        assertEquals(Point(2000, 40), miniPlace(2000, 40, screens, main))
+        assertEquals("That screen is gone", corner, miniPlace(2000, 40, screens.take(1), main))
+        assertEquals(corner, miniPlace(1900, 1070, screens, main))
     }
 }

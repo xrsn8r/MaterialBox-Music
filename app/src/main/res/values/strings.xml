@@ -1,4 +1,6 @@
 <resources>
     <string name="app_name">MB Music</string>
     <string name="downloads">Downloads</string>
+    <string name="widget_empty">Tap to choose some music</string>
+    <string name="widget_about">What\'s playing, with its controls</string>
 </resources>

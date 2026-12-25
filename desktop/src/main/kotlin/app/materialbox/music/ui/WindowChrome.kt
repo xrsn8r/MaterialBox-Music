@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.FilterNone
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +48,7 @@ import java.awt.Toolkit
  * The window has no system frame (the app reaches to the top of the window); this supplies what the
  * frame did: dragging, double-click to maximise, the three buttons and resizable edges.
  */
-class WindowChrome(val window: Frame, val state: WindowState, val onClose: () -> Unit) {
+class WindowChrome(val window: Frame, val state: WindowState, val onClose: () -> Unit, val onMini: () -> Unit = {}) {
     val maximized get() = state.placement == WindowPlacement.Maximized
 
     fun toggleMaximized() {
@@ -114,6 +115,7 @@ fun Modifier.windowDrag(chrome: WindowChrome?): Modifier = if (chrome == null) t
 @Composable
 fun WindowButtons(chrome: WindowChrome, modifier: Modifier = Modifier, /** White, on the dark player page. */ light: Boolean = false) {
     Row(modifier.height(40.dp)) {
+        CaptionButton(Icons.Rounded.PictureInPictureAlt, "Mini player", light = light, onClick = chrome.onMini)
         CaptionButton(Icons.Rounded.Remove, "Minimise", light = light, onClick = chrome::minimize)
         CaptionButton(if (chrome.maximized) Icons.Rounded.FilterNone else Icons.Rounded.CropSquare, if (chrome.maximized) "Restore" else "Maximise", light = light, onClick = chrome::toggleMaximized)
         CaptionButton(Icons.Rounded.Close, "Close", close = true, light = light, onClick = chrome.onClose)

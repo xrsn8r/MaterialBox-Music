@@ -1,11 +1,13 @@
 package app.materialbox.music
 
+import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
 import android.media.AudioFormat
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Looper
+import android.view.View
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,12 +29,15 @@ import app.materialbox.music.data.ThemeMode
 import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.PlaybackService
 import app.materialbox.music.player.Repeat
+import app.materialbox.music.player.SavedQueue
 import app.materialbox.music.player.SleepTimer
 import app.materialbox.music.ui.LocalAppContainer
 import app.materialbox.music.ui.MiniPlayer
 import app.materialbox.music.ui.MusicTheme
 import app.materialbox.music.ui.rememberPlayerSheet
+import app.materialbox.music.widget.PlayerWidget
 import dev.chrisbanes.haze.rememberHazeState
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Duration
@@ -41,6 +46,7 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -167,6 +173,31 @@ class PlaybackTest {
     }
 
     private val songs = listOf("torrent:1:0", "torrent:1:1")
+
+    /** What the widget on the home screen says, and its play button's name. The simulated launcher shows the smallest size. */
+    private fun widget(id: Int): Pair<String, String> = shadowOf(AppWidgetManager.getInstance(app)).getViewFor(id).let { v ->
+        v.findViewById<View>(android.R.id.background).contentDescription?.toString().orEmpty() to v.findViewById<View>(R.id.toggle).let { if (it.visibility == View.VISIBLE) it.contentDescription?.toString().orEmpty() else "" }
+    }
+
+    private fun tap(what: String) = PlayerWidget().onReceive(app, Intent(app, PlayerWidget::class.java).setAction(what))
+
+    @Test fun theWidgetGoesOnWhereYouStopped() {
+        File(app.filesDir, "queue.json").writeText(Json.encodeToString(SavedQueue.serializer(), SavedQueue(songs, 0, 1_000, repeat = Repeat.ONE)))
+        val manager = AppWidgetManager.getInstance(app)
+        shadowOf(manager).setAlwaysRecreateViewsDuringUpdate(true)
+        container.widget.start()
+        val id = shadowOf(manager).createWidget(PlayerWidget::class.java, R.layout.widget_large)
+        // Nothing has connected to the player yet, as when Android starts the app only for this tap.
+        assertFalse(container.own.ready.value)
+        tap(PlayerWidget.PLAY); until("plays") { container.own.now.value.playing }
+        assertTrue(container.own.positionMs >= 1_000)
+        until("shown") { widget(id) == "Harbour, Ivy Lane" to "Pause" }
+        tap(PlayerWidget.PLAY); until("nothing") { true }; assertTrue(container.own.now.value.wanted)
+        tap(PlayerWidget.NEXT); until("next") { container.own.now.value.index == 1 }
+        tap(PlayerWidget.PAUSE); until("paused") { !container.own.now.value.wanted }
+        until("shown") { widget(id).second == "Play" }
+        container.own.stop(); until("empty") { widget(id) == "MB Music" to "" }
+    }
 
     @Test fun playsAnAlbumAndLearnsFromIt() {
         container.player.play(songs)
