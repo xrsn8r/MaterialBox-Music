@@ -75,7 +75,7 @@ class AppContainer(private val app: Application, services: Services = Services()
 
     /** Where songs play from: downloaded, played before, TorBox, or the addon they came from. */
     val audio: DataSource.Factory by lazy { offline.over(online(streaming())) }
-    override val own = PlayerConnection(app, scope, File(app.filesDir, "queue.json"))
+    override val own = PlayerConnection(app, scope, File(app.filesDir, "queue.json"), ::known)
     override val volume = MediaVolume(app).takeIf { !it.fixed }
     override val kind get() = Connect.PHONE
     override val updates = Updates(app, http, scope)
@@ -83,8 +83,8 @@ class AppContainer(private val app: Application, services: Services = Services()
     init { start(connectPlayer) }
 
     fun mediaItem(id: String): MediaItem? {
+        if (!known(id)) return null
         val song = song(id)
-        if (FileRef.parse(id) == null && song?.fromAddon != true) return null
         val cover = song?.let { library.coverFile(MusicLibrary.coverKey(it)) }?.takeIf { it.exists() }
         return MediaItem.Builder().setMediaId(id).setUri(lastingUri(id)).setMediaMetadata(
             MediaMetadata.Builder().setTitle(song?.title).setArtist(song?.artist).setAlbumTitle(song?.album)

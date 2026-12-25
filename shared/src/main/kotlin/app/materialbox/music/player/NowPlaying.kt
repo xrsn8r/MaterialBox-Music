@@ -38,6 +38,15 @@ data class NowPlaying(
 ) {
     val songId: String? get() = queue.getOrNull(index)
 
+    /** Without the songs that nothing is known about any more. If the one it's at is gone, the next one takes its place. */
+    fun only(known: (String) -> Boolean): NowPlaying {
+        val left = queue.indices.filter { known(queue[it]) }
+        if (left.size == queue.size) return this
+        val places = left.withIndex().associate { (now, before) -> before to now }
+        val next = (order ?: queue.indices.toList()).dropWhile { it != index }.firstNotNullOfOrNull(places::get) ?: 0
+        return copy(queue = left.map(queue::get), index = next, order = order?.mapNotNull(places::get), added = added.filterTo(HashSet(), known))
+    }
+
     companion object { const val ENOUGH = 10 }
 }
 

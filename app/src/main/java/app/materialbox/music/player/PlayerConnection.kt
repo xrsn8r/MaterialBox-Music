@@ -19,7 +19,7 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 /** What the screens use to control the player, and to know what it's doing. All calls are on the main thread. */
-class PlayerConnection(private val context: Context, private val scope: CoroutineScope, private val file: File) : OwnPlayer {
+class PlayerConnection(private val context: Context, private val scope: CoroutineScope, private val file: File, private val known: (String) -> Boolean) : OwnPlayer {
     private val _now = MutableStateFlow(NowPlaying())
     override val now: StateFlow<NowPlaying> = _now
     private val _ready = MutableStateFlow(false)
@@ -71,7 +71,9 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
         controller?.let(block) ?: run { waiting += block; connect() }
     }
 
-    override fun load(from: NowPlaying, positionMs: Long, play: Boolean) = with { c ->
+    override fun load(from: NowPlaying, positionMs: Long, play: Boolean) = from.only(known).let { put(it, if (it.songId == from.songId) positionMs else 0, play) }
+
+    private fun put(from: NowPlaying, positionMs: Long, play: Boolean) = with { c ->
         startOver(from.added)
         // Stopped, it doesn't load anything before it's played.
         if (!play) c.stop()

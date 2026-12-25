@@ -10,6 +10,7 @@ import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
 import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.PlaybackService
 import app.materialbox.music.player.Repeat
+import app.materialbox.music.player.SleepTimer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Duration
@@ -54,6 +55,9 @@ class PlaybackTest {
     @Volatile private var closedUpTo = 0
     @Volatile private var limit = false
     @Volatile private var holdMix = false
+    /** How many answers in a hundred are slow or fail, to see what the player makes of it. */
+    @Volatile private var badly = 0
+    private val trouble = java.util.Random()
     /** Uncompressed songs, which the player can really play here, one to an album. */
     @Volatile private var tones: List<ByteArray>? = null
     private lateinit var box: FakeTorBox
@@ -66,6 +70,7 @@ class PlaybackTest {
             when {
                 path.endsWith("/mylist") && tones != null -> ok(tones!!.indices.joinToString(",", "[", "]") { """{"id":${it + 5},"name":"Ivy Lane - Tone $it","download_type":"torrent","created_at":"2026","cached":true,"files":[{"id":0,"name":"Ivy Lane - Tone $it/01 - Tone.wav","size":${tones!![it].size}}]}""" })
                 path.endsWith("/requestdl") && tones != null -> ok("\"${box.url}/tone/${q["torrent_id"]!!.toInt() - 5}\"")
+                path.startsWith("/tone/") && trouble.nextInt(100) < badly -> { if (trouble.nextBoolean()) { Thread.sleep(trouble.nextLong(0, 400)); 200 to tones!![path.last().digitToInt()] } else 500 to "no" }
                 path.startsWith("/tone/") -> 200 to tones!![path.last().digitToInt()]
                 path.endsWith("/mylist") -> ok("""[{"id":1,"name":"Ivy Lane - Night Bus","download_type":"torrent","created_at":"2026","cached":true,"files":[
                     {"id":0,"name":"Ivy Lane - Night Bus/01 - a.flac","size":${flac.size}},{"id":1,"name":"Ivy Lane - Night Bus/02 - b.flac","size":${flac.size}}]}]""")
@@ -298,5 +303,72 @@ class PlaybackTest {
         container.player.toggle()
         until("playing after a retry") { container.player.now.value.playing }
         assertEquals(null, container.playbackError.value)
+    }
+
+    private val exo get() = (PlaybackService::class.java.getDeclaredField("session").apply { isAccessible = true }.get(serviceController.get()) as androidx.media3.session.MediaSession).player
+    /** Commands the player hasn't answered. While there are any, it shows what it expects instead of what it does. */
+    private fun unanswered() = exo.javaClass.getDeclaredField("pendingOperationAcks").apply { isAccessible = true }.getInt(exo)
+
+    /** The queue from last time can have songs that nothing is known about any more. */
+    @Test fun aForgottenSongDoesNotConfuseThePlayer() {
+        val forgotten = "addon:gone:1"
+        container.player.play(listOf(songs[0], forgotten, songs[1]), start = 2)
+        until("playing") { container.own.now.value.playing }
+        assertEquals(songs[1], container.own.now.value.songId); assertEquals(0, unanswered())
+        // From last time, shuffled, and at a song that's gone: the one after it is next.
+        container.own.load(NowPlaying(listOf(songs[0], songs[1], forgotten), 2, shuffle = true, order = listOf(2, 1, 0), added = setOf(forgotten)), 1_000, play = true)
+        until("the next one") { container.own.now.value.let { it.playing && it.queue == songs && it.order == listOf(1, 0) } }
+        assertEquals(songs[1], container.own.now.value.songId); assertTrue(container.own.now.value.added.isEmpty()); assertEquals(0, unanswered())
+        // Nothing left at all.
+        container.own.load(NowPlaying(listOf(forgotten), 0), 1_000, play = true); until("empty") { container.own.now.value.queue.isEmpty() }
+        container.player.play(songs); until("still works") { container.own.now.value.playing }
+    }
+
+    @Test fun songsInTheQueueAreNotForgotten() {
+        val some = container.library.state.value.songs.getValue(songs[0]); fun other(n: Int) = some.copy(id = "addon:x:$n", albumId = "addon:x")
+        container.addons.remember(listOf(other(0))); container.own.load(NowPlaying(listOf("addon:x:0")), 0, play = false)
+        until("queued") { container.own.now.value.songId == "addon:x:0" }
+        container.addons.remember((1..1_100).map(::other)); container.addons.remember(listOf(other(2_000)))
+        assertTrue(container.addons.songs.value.size < 1_100); assertEquals(other(0), container.song("addon:x:0"))
+    }
+
+    /** Pressing anything in any order, with slow and broken links in between. */
+    @Test fun staysInStepWhateverIsPressed() {
+        tones = List(6) { tone(-14.0) }; container.scope.launch { container.library.refresh() }
+        val ids = List(6) { "torrent:${it + 5}:0" }; until("tones") { container.library.state.value.songs.keys == ids.toSet() }
+        val r = kotlin.random.Random(17); val did = ArrayList<String>()
+        fun n() = container.own.now.value
+        repeat(25) { round ->
+            badly = if (round % 2 == 0) 0 else 40
+            repeat(10) {
+                val some = (ids + "addon:gone:1").shuffled(r).take(r.nextInt(1, 6))
+                when (val what = r.nextInt(17)) {
+                    0, 1 -> { did += "play $some"; container.player.play(some, r.nextInt(some.size), r.nextBoolean()) }
+                    2 -> { did += "next"; container.player.next() }
+                    3 -> { did += "previous"; container.player.previous() }
+                    4 -> { did += "playNext $some"; container.player.playNext(some) }
+                    5 -> { did += "add $some"; container.player.addToQueue(some) }
+                    6 -> if (n().queue.isNotEmpty()) r.nextInt(n().queue.size).let { did += "remove $it"; container.player.remove(it) }
+                    7, 8 -> { did += "toggle"; container.player.toggle() }
+                    9 -> { did += "seek"; container.player.seekTo(r.nextLong(0, 2_100)) }
+                    10 -> r.nextBoolean().let { did += "shuffle $it"; container.player.shuffle(it) }
+                    11 -> r.nextInt(3).let { did += "repeat $it"; container.player.repeat(it) }
+                    12 -> if (n().queue.isNotEmpty()) r.nextInt(n().queue.size).let { did += "skipTo $it"; container.player.skipTo(it) }
+                    13 -> r.nextBoolean().let { go -> val o = some.indices.shuffled(r).takeIf { r.nextBoolean() }; did += "load $some $o $go"; container.own.load(NowPlaying(some, r.nextInt(some.size), shuffle = o != null, order = o), r.nextLong(0, 2_100), go) }
+                    14 -> { did += "extend"; container.own.extend(some[0], n().number) }
+                    15 -> { did += "sleep"; container.connect.setSleep(if (r.nextBoolean()) SleepTimer.END_OF_SONG else null) }
+                    else -> { did += "fade"; container.own.fade(r.nextFloat()) }
+                }
+                repeat(r.nextInt(0, 12)) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(2) }
+            }
+            container.connect.setSleep(null)
+            badly = 0; did += "--"; container.player.play(ids, 0)
+            val end = System.currentTimeMillis() + 15_000
+            while (!(n().playing && container.own.positionMs > 200 && unanswered() == 0)) {
+                if (System.currentTimeMillis() > end) throw AssertionError("round $round: ${n()} at ${container.own.positionMs}, unanswered ${unanswered()}, exo state ${exo.playbackState}, error ${exo.playerError} after ${did.takeLast(24)}")
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(2)
+            }
+            did.clear()
+        }
     }
 }

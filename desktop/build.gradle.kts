@@ -80,6 +80,8 @@ tasks.test {
     useJUnit()
     // Where to put pictures of the screens, when they're wanted.
     listOf("MB_SHOTS", "DISPLAY").forEach { k -> System.getenv(k)?.let { environment(k, it) } }
+    // Drawing whole pages takes a while without a graphics card.
+    systemProperty("kotlinx.coroutines.test.default_timeout", "3m")
     testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 

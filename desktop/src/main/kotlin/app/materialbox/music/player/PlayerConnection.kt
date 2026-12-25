@@ -1,5 +1,6 @@
 package app.materialbox.music.player
 
+import app.materialbox.music.data.FileRef
 import app.materialbox.music.data.Song
 import app.materialbox.music.data.writeWhole
 import java.io.File
@@ -86,7 +87,7 @@ class PlayerConnection(
     /** Puts back the songs from last time, paused. */
     fun connect() {
         val saved = if (queue.isEmpty()) runCatching { Json.decodeFromString(SavedQueue.serializer(), file.readText()) }.getOrNull() else null
-        if (saved != null && saved.songs.isNotEmpty()) load(saved.nowPlaying(), saved.positionMs, play = false)
+        if (saved != null && saved.songs.isNotEmpty()) saved.nowPlaying().let { was -> was.only { id -> FileRef.parse(id) != null || song(id) != null }.let { load(it, if (it.songId == was.songId) saved.positionMs else 0, play = false) } }
         _ready.value = true
     }
 

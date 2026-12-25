@@ -75,6 +75,14 @@ class PlaybackService : MediaSessionService() {
                 // Controllers send only a song's id; where it plays from stays inside the app.
                 override fun onAddMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo, items: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> =
                     Futures.immediateFuture(items.mapNotNullTo(ArrayList()) { container.mediaItem(it.mediaId) })
+
+                // A song nothing is known about is left out, which moves the ones after it. Told to start past the end of the list,
+                // the player would show "loading" for good, whatever it really plays.
+                override fun onSetMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo, items: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+                    val found = items.map { container.mediaItem(it.mediaId) }; val list = found.filterNotNull()
+                    val at = if (startIndex < 0) startIndex else found.take(startIndex).count { it != null }.coerceAtMost(maxOf(list.lastIndex, 0))
+                    return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(list, at, if (startIndex < 0 || found.getOrNull(startIndex) != null) startPositionMs else C.TIME_UNSET))
+                }
             })
             .build()
     }

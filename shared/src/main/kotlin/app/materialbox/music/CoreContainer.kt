@@ -115,7 +115,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
 
     val torbox: TorBox = TorBox(http, services.torbox) { settings.prefs.value?.token }
     protected val links = Links(torbox)
-    val addons: Addons = Addons(http, File(files, "addons"), scope, keep = { offline.songs.value.keys })
+    val addons: Addons = Addons(http, File(files, "addons"), scope, keep = { offline.songs.value.keys + own.now.value.queue })
     val liked = Liked(File(files, "liked.json"), scope)
     private val covers = CoverSearch(http, services.covers)
     private val looksUp get() = settings.prefs.value?.findCovers == true
@@ -179,6 +179,8 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
 
     /** A song by its id, from the library or an addon. */
     fun song(id: String): Song? = library.state.value.songs[id] ?: addons.songs.value[id] ?: connect.songs.value[id]
+    /** A song in TorBox can be played by its id alone. */
+    protected fun known(id: String) = FileRef.parse(id) != null || song(id)?.fromAddon == true
 
     val connect: Connect by lazy { Connect(File(files, "connect.json"), scope, kind, own, SleepTimer(own, scope), volume, playbackError, ::song, ::meet, refused = { sync.request(0) }, wire = { quiet -> Link(http, ::online, quiet) }) }
     val player: MusicPlayer get() = connect.player
