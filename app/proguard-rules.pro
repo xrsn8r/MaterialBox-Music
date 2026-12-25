@@ -10,3 +10,7 @@
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
+
+# Credential Manager (passkeys) finds its Play services part, used on Android 12 and 13, by name.
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** { *; }

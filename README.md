@@ -15,6 +15,7 @@ An Android music player for the music in your own [TorBox](https://torbox.app) a
 - **Endless queue:** when the queue is almost over, related songs from your own music and your addons join it. Turn it off in the player's menu or at the end of the queue.
 - **Liked Songs:** tap the star on the player, and the song goes into a playlist in your library.
 - **Keep it for good:** a switch puts your music into TorBox's Airlock by itself, so it isn't deleted after 30 days without use.
+- **The same on every device:** sign in to your own [MaterialBox server](https://github.com/xrsn8r/MaterialBox/tree/main/server) (1.14.0 or later) to sync liked songs, playlists, addons and settings. It's all encrypted on the phone, so the server can't read it.
 - **Offline:** download albums or songs to your phone, on Wi-Fi only unless you say otherwise.
 - **Plays in the background**, with controls on the lock screen, headphones and watches.
 - **Keeps what you've played** for a while (up to 2 GB), so hearing it again uses no data.

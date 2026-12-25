@@ -1,5 +1,6 @@
 package app.materialbox.music.data
 
+import kotlinx.serialization.Serializable
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,31 +12,54 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
 
+/** A song and when it got its star. */
+@Serializable
+data class Star(val song: Song, val at: Long)
+
 /** The songs with a star, last starred first. Each is kept whole, so it can still be shown when it's gone from TorBox. */
-class Liked(private val file: File, private val scope: CoroutineScope) {
+class Liked(private val file: File, private val scope: CoroutineScope, private val now: () -> Long = System::currentTimeMillis) {
     private val json = Json { ignoreUnknownKeys = true }
-    private val type = ListSerializer(Song.serializer())
+    private val type = ListSerializer(Star.serializer())
     private val oneAtATime = Dispatchers.IO.limitedParallelism(1)
+    private val _stars = MutableStateFlow<List<Star>>(emptyList())
+    val stars: StateFlow<List<Star>> = _stars
     private val _songs = MutableStateFlow<List<Song>>(emptyList())
     val songs: StateFlow<List<Song>> = _songs
+    private fun change(how: (List<Star>) -> List<Star>) { _stars.update(how); _songs.value = _stars.value.map { it.song } }
+    /** The saved list couldn't be read, so an empty one here means nothing. */
+    var unreadable = false; private set
     @Volatile private var loaded = false
 
     suspend fun load() {
-        val kept = withContext(oneAtATime) { runCatching { json.decodeFromString(type, file.readText()) }.getOrDefault(emptyList()) }
+        val kept = withContext(oneAtATime) {
+            if (!file.exists()) return@withContext emptyList()
+            val text = runCatching { file.readText() }.getOrDefault("")
+            runCatching { json.decodeFromString(type, text) }.getOrNull()
+                // Up to 0.11.0 only the songs were kept, in the same order.
+                ?: runCatching { json.decodeFromString(ListSerializer(Song.serializer()), text).mapIndexed { i, s -> Star(s, now() - 1_000L * i) } }.getOrNull()
+                ?: emptyList<Star>().also { unreadable = true }
+        }
         // Anything starred in the moment before this was read stays.
-        _songs.update { early -> early + kept.filterNot { it.isIn(early) } }
+        change { early -> early + kept.filterNot { k -> early.any { it.song.sameAs(k.song) } } }
         loaded = true
-        if (_songs.value.size != kept.size) save()
+        if (_stars.value.size != kept.size) save()
+    }
+
+    /** Takes over what was starred ([new]) and what lost its star ([gone], by id) on another device. */
+    fun merge(new: List<Star>, gone: Set<String>) {
+        val ids = new.mapTo(HashSet()) { it.song.id }
+        change { all -> (new + all.filter { it.song.id !in gone && it.song.id !in ids }).sortedByDescending { it.at } }
+        save()
     }
 
     fun toggle(song: Song) {
-        _songs.update { all -> if (song.isIn(all)) all.filterNot { it.sameAs(song) } else listOf(song) + all }
+        change { all -> all.filterNot { it.song.sameAs(song) }.let { rest -> if (rest.size < all.size) rest else listOf(Star(song, now())) + all } }
         save()
     }
 
     /** Nothing is written before the saved list was read, or it would be lost. */
     private fun save() {
-        if (loaded) scope.launch(oneAtATime) { runCatching { file.writeWhole(json.encodeToString(type, _songs.value).toByteArray()) } }
+        if (loaded) scope.launch(oneAtATime) { runCatching { file.writeWhole(json.encodeToString(type, _stars.value).toByteArray()) } }
     }
 
     companion object {

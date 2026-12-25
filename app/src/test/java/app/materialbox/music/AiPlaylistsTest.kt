@@ -77,6 +77,20 @@ class AiPlaylistsTest {
         assertFalse("A big library is only told by its albums", "Track" in PlaylistIdeas.request("x", huge, emptyList(), emptyList()))
     }
 
+    /** A playlist made just as the last search finishes still gets its songs. */
+    @Test fun noPlaylistIsForgotten() = runBlocking {
+        val mine = song("Harbour", "Ivy Lane")
+        val lists = Playlists(File(Files.createTempDirectory("lists").toFile(), "playlists.json"), scope, Spotify(OkHttpClient(), box.url), { mapOf(mine.id to mine) }, 0) { emptyList() }
+        lists.load()
+        val idea = PlaylistIdeas.parse("""{"name":"Late trains","songs":[{"title":"Harbour","artist":"Ivy Lane"}]}""")
+        repeat(3_000) { n ->
+            val id = lists.create(idea, "x", true)
+            val end = System.currentTimeMillis() + 5_000
+            while (lists.all.value.first { it.id == id }.looking > 0) { if (System.currentTimeMillis() > end) throw AssertionError("Forgotten after $n"); Thread.onSpinWait() }
+            lists.delete(id)
+        }
+    }
+
     @Test fun whatIsFoundStaysAndTheRestIsLeftOut() = runBlocking {
         val file = File(Files.createTempDirectory("lists").toFile(), "playlists.json")
         val mine = song("Harbour", "Ivy Lane"); val theirs = song("Kites", "Kestrel", "addon:k:1"); val also = song("Kites", "Kestrel", "addon:k:2", "Kites")

@@ -79,6 +79,7 @@ fun SettingsScreen(padding: PaddingValues) {
             })
         }
         Card("Addons") { AddonSettings() }
+        Card("Sync") { SyncSettings() }
         Card("AI playlists") { AiSetup() }
         Card("Endless queue") {
             Setting("Keep the music going", "Adds related songs when the queue is almost over. Deezer is asked which artists go together", prefs?.endless == true) { container.settings.setEndless(it) }

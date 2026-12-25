@@ -1,5 +1,12 @@
 package app.materialbox.music
 
+import kotlinx.coroutines.flow.merge
+import app.materialbox.music.sync.SyncedSettings
+import app.materialbox.music.sync.SyncedPlaylists
+import app.materialbox.music.sync.SyncedLikes
+import app.materialbox.music.sync.SyncedAddons
+import app.materialbox.music.sync.MusicSync
+import android.os.Build
 import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -129,6 +136,8 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
     }
     val ai = OpenRouter(http, aiUrl)
 
+    val sync = MusicSync(http, File(app.filesDir, "sync.json"), scope, "${Build.MODEL} · MB Music".take(40), listOf(SyncedLikes(liked), SyncedPlaylists(playlists), SyncedAddons(addons), SyncedSettings(settings)))
+
     /** Has the chosen model make a playlist. Its songs are then looked for like imported ones. */
     suspend fun makePlaylist(ask: String, mineOnly: Boolean): String {
         val prefs = settings.prefs.value
@@ -178,6 +187,7 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
             offline.load()
             playlists.load()
             airlock.load()
+            sync.start(merge(liked.stars, playlists.all, addons.installed, settings.changes), startOver = liked.unreadable || playlists.unreadable || addons.unreadable)
             if (connectPlayer) player.connect()
             if (settings.prefs.first { it != null }?.token != null) library.refresh()
         }

@@ -2,7 +2,6 @@ package app.materialbox.music.data
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -41,7 +40,7 @@ private const val OWN_IDEA = "idea:mine"
 data class Source(val id: String, val shown: Int, val total: Int)
 
 @Serializable
-data class Playlist(val id: String, val name: String, val cover: String? = null, val sources: List<Source> = emptyList(), val entries: List<Entry> = emptyList(), val pinned: Boolean? = null, /** What was asked for, when a model made it. */ val prompt: String? = null) {
+data class Playlist(val id: String, val name: String, val cover: String? = null, val sources: List<Source> = emptyList(), val entries: List<Entry> = emptyList(), val pinned: Boolean? = null, /** What was asked for, when a model made it. */ val prompt: String? = null, /** When it was added; 0 before 0.12.0. */ val made: Long = 0) {
     val looking get() = entries.count { it.song == null && !it.looked }
     val unsure get() = entries.filter { it.unsure }
     /** Songs Spotify has, but doesn't list. */
@@ -66,10 +65,14 @@ class Playlists(
     private val _problem = MutableStateFlow<String?>(null)
     val problem: StateFlow<String?> = _problem
     @Volatile private var loaded = false
-    private var job: Job? = null
+    /** The saved list couldn't be read, so an empty one here means nothing. */
+    var unreadable = false; private set
+    private var looking = false
+    /** Asked for while it was looking, perhaps just as it finished. */
+    private var wanted = false
 
     suspend fun load() {
-        val kept = withContext(oneAtATime) { runCatching { json.decodeFromString(type, file.readText()) }.getOrDefault(emptyList()) }
+        val kept = withContext(oneAtATime) { if (!file.exists()) emptyList() else runCatching { json.decodeFromString(type, file.readText()) }.getOrElse { unreadable = true; emptyList() } }
         _all.update { early ->
             // Playlists from before pinning existed take the places that are free.
             var room = MAX_PINNED - (early + kept).count { it.pinned == true }
@@ -98,7 +101,7 @@ class Playlists(
         val sources = old?.sources.orEmpty().let { s -> if (s.any { it.id == list.id }) s.map { if (it.id == list.id) source else it } else s + source }
         val here = new.mapTo(HashSet()) { it.track }
         val entries = sources.flatMap { s -> if (s.id == list.id) new else known.values.filter { it.from == s.id && it.track !in here } }
-        val now = Playlist(id, if (into == null) list.name else old?.name ?: list.name, old?.cover?.takeIf { into != null } ?: list.cover, sources, entries, old?.pinned ?: hasRoom)
+        val now = Playlist(id, if (into == null) list.name else old?.name ?: list.name, old?.cover?.takeIf { into != null } ?: list.cover, sources, entries, old?.pinned ?: hasRoom, old?.prompt, old?.made ?: System.currentTimeMillis())
         _all.update { all -> if (all.any { it.id == id }) all.map { if (it.id == id) now else it } else listOf(now) + all }
         save(); look()
         return id
@@ -108,7 +111,7 @@ class Playlists(
     fun create(idea: PlaylistIdea, prompt: String, mineOnly: Boolean): String {
         val id = UUID.randomUUID().toString()
         val entries = idea.songs.mapIndexed { i, (title, artist) -> Entry("idea:$i", if (mineOnly) OWN_IDEA else IDEA, title, listOf(artist), 0) }
-        _all.update { listOf(Playlist(id, idea.name, entries = entries, pinned = hasRoom, prompt = prompt)) + it }
+        _all.update { listOf(Playlist(id, idea.name, entries = entries, pinned = hasRoom, prompt = prompt, made = System.currentTimeMillis())) + it }
         save(); look()
         return id
     }
@@ -124,6 +127,15 @@ class Playlists(
     fun pin(id: String, on: Boolean) {
         if (on && !hasRoom) return
         _all.update { all -> all.map { if (it.id == id) it.copy(pinned = on) else it } }; save()
+    }
+
+    /** Takes over changes from another device. Songs it's still looking for are left to it, until this app starts again. */
+    fun merge(how: (List<Playlist>) -> List<Playlist>) {
+        _all.update { all ->
+            var room = MAX_PINNED
+            how(all).map { if (it.pinned == true && room-- <= 0) it.copy(pinned = false) else it }
+        }
+        save()
     }
 
     fun delete(id: String) { _all.update { all -> all.filter { it.id != id } }; save() }
@@ -149,12 +161,18 @@ class Playlists(
 
     /** Goes through every song that wasn't looked for yet, two at a time. Carries on after a restart. */
     fun look() {
-        if (!loaded || job?.isActive == true) return
+        if (!loaded) return
+        synchronized(this) { wanted = true; if (looking) return; looking = true }
         _problem.value = null
-        job = scope.launch {
+        scope.launch {
             var trouble = 0
             while (true) {
-                val next = _all.value.flatMap { p -> p.entries.filter { it.song == null && !it.looked }.map { p.id to it } }.take(AT_ONCE).ifEmpty { return@launch }
+                synchronized(this@Playlists) { wanted = false }
+                val next = _all.value.flatMap { p -> p.entries.filter { it.song == null && !it.looked }.map { p.id to it } }.take(AT_ONCE)
+                if (next.isEmpty()) {
+                    val done = synchronized(this@Playlists) { (!wanted).also { if (it) looking = false } }
+                    if (done) return@launch else continue
+                }
                 val answers = next.map { (id, e) -> async { Triple(id, e, attempt { find(e) }) } }.awaitAll()
                 for ((id, e, answer) in answers) answer.onSuccess { v ->
                     if (e.idea) { settle(id, e, v.sure); return@onSuccess }
@@ -164,7 +182,7 @@ class Playlists(
                 save()
                 val failure = answers.firstNotNullOfOrNull { it.third.exceptionOrNull() }
                 trouble = if (failure == null) 0 else trouble + 1
-                if (trouble == GIVE_UP) { _problem.value = failure?.message ?: "Couldn't look for the songs."; return@launch }
+                if (trouble == GIVE_UP) { synchronized(this@Playlists) { looking = false }; _problem.value = failure?.message ?: "Couldn't look for the songs."; return@launch }
                 // Your own music needs no patience, only the addons do.
                 if (failure != null || next.any { it.second.from != OWN_IDEA }) delay(pause * (1 + 5 * trouble))
             }

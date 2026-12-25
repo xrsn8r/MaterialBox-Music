@@ -59,6 +59,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); container.player.connect(); container.updates.appOpened() }
-    override fun onStop() { super.onStop(); container.player.saveNow() }
+    override fun onStart() { super.onStart(); container.player.connect(); container.updates.appOpened(); container.sync.request(500) }
+    override fun onStop() { super.onStop(); container.player.saveNow(); container.sync.flush() }
 }

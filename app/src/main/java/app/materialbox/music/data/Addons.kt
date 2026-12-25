@@ -77,8 +77,19 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         _songs.value = read(songsFile, ListSerializer(Song.serializer())).associateBy { it.id }
     }
 
+    /** The list of addons couldn't be read, so an empty one here means nothing. */
+    var unreadable = false; private set
+
     private fun <T> read(file: File, of: kotlinx.serialization.KSerializer<List<T>>): List<T> =
-        if (file.exists()) runCatching { json.decodeFromString(of, file.readText()) }.getOrDefault(emptyList()) else emptyList()
+        if (file.exists()) runCatching { json.decodeFromString(of, file.readText()) }.getOrElse { if (file == listFile) unreadable = true; emptyList() } else emptyList()
+
+    /** Takes over what was added or changed ([new]) and removed ([gone], by key) on another device. */
+    suspend fun merge(new: List<Addon>, gone: Set<String>) {
+        val theirs = new.associateBy { it.key }
+        _installed.update { all -> all.filter { it.key !in gone }.map { theirs[it.key] ?: it }.let { mine -> mine + new.filter { n -> mine.none { it.key == n.key } } } }
+        (gone + new.filter { !it.on }.map { it.key }).forEach(::forget)
+        saveAddons()
+    }
 
     /** Checks the link and adds what's behind it. The same link again updates that addon. */
     suspend fun install(link: String): Addon {

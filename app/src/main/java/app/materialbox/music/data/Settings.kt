@@ -1,5 +1,10 @@
 package app.materialbox.music.data
 
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonArray
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -26,7 +31,7 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     private val wifi = booleanPreferencesKey("wifi_only")
     private val covers = booleanPreferencesKey("find_covers")
     private val airlock = booleanPreferencesKey("airlock")
-    private val aiKey = stringPreferencesKey("openrouter_key")
+    private val aiKey = stringPreferencesKey(AI_KEY)
     private val aiModel = stringPreferencesKey("openrouter_model")
     private val json = Json { ignoreUnknownKeys = true }
     private val recent = stringPreferencesKey("recent_albums")
@@ -43,6 +48,40 @@ class Settings(private val context: Context, scope: CoroutineScope) {
             p[aiModel]?.let { runCatching { json.decodeFromString(AiModel.serializer(), it) }.getOrNull() }, p[lyricsOff].orEmpty(), p[signatures] ?: true, p[endless] ?: true, p[endlessAddons] ?: true,
         )
     }.stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Changes whenever something in [shared] might have. */
+    val changes = context.store.data
+
+    /** The settings that are the same on every device, as they're stored. One that was never touched is left out. */
+    suspend fun sharedValues(): Map<String, JsonElement> = context.store.data.first().asMap().mapNotNull { (k, v) ->
+        if (k.name !in shared) return@mapNotNull null
+        k.name to when (v) {
+            is String -> JsonPrimitive(v)
+            is Boolean -> JsonPrimitive(v)
+            is Set<*> -> JsonArray(v.map { it.toString() }.sorted().map(::JsonPrimitive))
+            else -> return@mapNotNull null
+        }
+    }.toMap()
+
+    /** Null removes a setting. A value of the wrong type is ignored. */
+    suspend fun takeOver(values: Map<String, JsonElement?>) {
+        context.store.edit { p ->
+            for ((name, v) in values) when {
+                name in texts && v == null -> p.remove(stringPreferencesKey(name))
+                name in texts -> (v as? JsonPrimitive)?.takeIf { it.isString }?.let { p[stringPreferencesKey(name)] = it.content }
+                name in switches -> (v as? JsonPrimitive)?.booleanOrNull?.let { p[booleanPreferencesKey(name)] = it }
+                name in lists -> (v as? JsonArray)?.let { a -> p[stringSetPreferencesKey(name)] = a.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.toSet() }
+            }
+        }
+    }
+
+    companion object {
+        const val AI_KEY = "openrouter_key"
+        private val texts = setOf("theme", "recent_albums", AI_KEY, "openrouter_model")
+        private val switches = setOf("pure_black", "find_covers", "endless_queue", "endless_addons", "artist_signatures")
+        private val lists = setOf("lyrics_off")
+        val shared = texts + switches + lists
+    }
 
     suspend fun setToken(value: String?) { context.store.edit { if (value == null) { it.remove(token); it.remove(recent); it.remove(airlock) } else it[token] = value } }
     suspend fun setTheme(value: ThemeMode) { context.store.edit { it[theme] = value.name } }

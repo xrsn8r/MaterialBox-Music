@@ -1,0 +1,187 @@
+package app.materialbox.music
+
+import app.materialbox.music.data.Addon
+import app.materialbox.music.data.Addons
+import app.materialbox.music.data.Entry
+import app.materialbox.music.data.Liked
+import app.materialbox.music.data.Playlist
+import app.materialbox.music.data.Playlists
+import app.materialbox.music.data.Song
+import app.materialbox.music.data.Spotify
+import app.materialbox.music.sync.Handover
+import app.materialbox.music.sync.MusicSync
+import app.materialbox.music.sync.SyncException
+import app.materialbox.music.sync.SyncKey
+import app.materialbox.music.sync.SyncedAddons
+import app.materialbox.music.sync.SyncedLikes
+import app.materialbox.music.sync.SyncedPlaylists
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+class SyncTest {
+    /** With MB_SYNC_SERVER set to the start script of a built MaterialBox server, each test runs against a fresh one instead. */
+    private val real: Process? = System.getenv("MB_SYNC_SERVER")?.let { script ->
+        ProcessBuilder(script).redirectErrorStream(true).redirectOutput(File.createTempFile("server", ".log"))
+            .apply { environment() += mapOf("MB_PASSWORD" to FakeSync.PASSWORD, "MB_PORT" to "$PORT", "MB_DATA" to Files.createTempDirectory("server").toString()) }.start()
+    }
+    private val fake = FakeSync()
+    private val url = if (real != null) "http://127.0.0.1:$PORT" else fake.url
+    private val http = OkHttpClient()
+    @Before fun ready() { if (real != null) for (i in 1..200) { if (runCatching { http.newCall(okhttp3.Request.Builder().url("$url/api/health").build()).execute().use { it.isSuccessful } }.getOrDefault(false)) break; Thread.sleep(100) } }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @After fun close() { scope.cancel(); fake.close(); real?.destroy(); real?.waitFor() }
+
+    private fun song(id: String, title: String) = Song(id, title, "Ivy Lane", "a", "Glass Hours", null, null, "FLAC", 1)
+    private fun entry(track: String, song: Song? = null) = Entry(track, "s", track, listOf("Saltwind"), 1_000, song, looked = true)
+    private val addon = Addon("0123456789ab", "Records", "https://records.example/PRIVATE-KEY/manifest.json")
+
+    private inner class Phone(val dir: File = Files.createTempDirectory("sync").toFile()) {
+        val liked = Liked(File(dir, "liked.json"), scope)
+        val playlists = Playlists(File(dir, "playlists.json"), scope, Spotify(http, "http://127.0.0.1:1"), { emptyMap() }) { emptyList() }
+        val addons = Addons(http, File(dir, "addons"), scope)
+        val sync = MusicSync(http, File(dir, "sync.json"), scope, "Phone · MB Music", listOf(SyncedLikes(liked), SyncedPlaylists(playlists), SyncedAddons(addons)))
+        suspend fun start() = apply { liked.load(); playlists.load(); addons.load(); sync.start(emptyFlow<Unit>(), liked.unreadable || playlists.unreadable || addons.unreadable) }
+        fun likes() = liked.songs.value.map { it.title }
+    }
+
+    /** Signs in with a code, which a second sign-in approves. */
+    private suspend fun Phone.signIn(by: Phone? = null) {
+        val code = sync.startCode(url)
+        val done = scope.async { sync.awaitCode(code) }
+        if (by != null) assertTrue(by.sync.approve(code.code, by.sync.waiting(code.code))) else approveFromTheWeb(code.code)
+        done.await()
+        assertTrue(sync.state.value.signedIn)
+    }
+
+    /** The web page can approve a device too, but knows nothing about keys. */
+    private fun approveFromTheWeb(code: String) {
+        fun post(path: String, body: String, token: String = "") = http.newCall(okhttp3.Request.Builder().url(url + path).header("Authorization", "Bearer $token").method("POST", body.toRequestBody("application/json".toMediaType())).build()).execute().use { it.body.string() }
+        val token = Regex("\"token\":\"([^\"]+)").find(post("/api/login", """{"password":"${FakeSync.PASSWORD}"}"""))!!.groupValues[1]
+        post("/api/pair/approve", """{"code":"$code"}""", token)
+    }
+
+    @Test fun keysLockAndAreTypedLoosely() {
+        val key = SyncKey.new(); val sealed = key.seal("Harbour", "liked")
+        assertEquals("Harbour", key.open(sealed, "liked"))
+        assertNull("Moved to another place", key.open(sealed, "addon"))
+        assertNull("Another key", SyncKey.new().open(sealed, "liked"))
+        assertEquals(key, SyncKey.parse(" " + key.toString().lowercase().replace("-", " ")))
+        assertNull(SyncKey.parse("ABCD")); assertNull(SyncKey.parse("0".repeat(24)))
+        val waiting = Handover(); val box = Handover.seal(key, waiting.publicKey)!!
+        assertEquals(key, waiting.open(box)); assertNull(Handover().open(box)); assertNull(Handover.seal(key, "nonsense"))
+    }
+
+    /** From the first sign-in to changes going both ways; the server never sees anything readable. */
+    @Test fun twoDevicesStayTheSame() = runBlocking {
+        val a = Phone().start()
+        a.liked.toggle(song("t:1", "Harbour")); a.liked.toggle(song("t:2", "Rain"))
+        a.addons.merge(listOf(addon), emptySet())
+        a.playlists.merge { listOf(Playlist("p", "Late trains", entries = (1..45).map { entry("t$it", song("t:$it", "Song $it")) }, pinned = true, made = 5)) }
+        a.signIn(); a.sync.sync()
+        assertNull(a.sync.state.value.error); assertNotNull(a.sync.state.value.key)
+
+        val b = Phone().start(); b.liked.toggle(song("t:3", "Lanterns"))
+        b.signIn(by = a); b.sync.sync()
+        assertEquals("The key came along", a.sync.state.value.key, b.sync.state.value.key)
+        assertEquals(setOf("Lanterns", "Rain", "Harbour"), b.likes().toSet()); assertEquals("In the order they were starred", listOf("Rain", "Harbour"), b.likes() - "Lanterns")
+        assertEquals(a.playlists.all.value, b.playlists.all.value); assertEquals(listOf(addon), b.addons.installed.value)
+
+        a.sync.sync(); assertEquals(b.likes(), a.likes())
+        // Each changes something else in the same playlist, and both changes stay.
+        a.playlists.choose("p", "t1", song("t:99", "Chosen")); b.playlists.remove("p", "t2"); b.liked.toggle(song("t:1", "Harbour")); b.addons.turn(addon.key, false)
+        b.sync.sync(); a.sync.sync(); b.sync.sync()
+        assertEquals(a.playlists.all.value, b.playlists.all.value)
+        assertEquals(44, a.playlists.all.value.single().entries.size); assertEquals("Chosen", b.playlists.all.value.single().entries.first().song?.title)
+        assertEquals(listOf("Lanterns", "Rain"), a.likes()); assertFalse(a.addons.installed.value.single().on)
+
+        b.playlists.delete("p"); b.addons.remove(addon.key); b.sync.sync(); a.sync.sync()
+        assertTrue(a.playlists.all.value.isEmpty()); assertTrue(a.addons.installed.value.isEmpty())
+        for (word in listOf("Harbour", "Late trains", "PRIVATE-KEY", "records.example", "t:1", a.sync.state.value.key!!, a.sync.state.value.key!!.replace("-", ""))) assertFalse(word, word in fake.seenText)
+    }
+
+    /** Nothing changed, so nothing is sent; and a restart doesn't make everything look new or gone. */
+    @Test fun aRestartChangesNothing() = runBlocking {
+        val a = Phone().start(); a.liked.toggle(song("t:1", "Harbour")); a.signIn(); a.sync.sync()
+        // Its files are written on the side.
+        val end = System.currentTimeMillis() + 5_000; while (!File(a.dir, "liked.json").exists() && System.currentTimeMillis() < end) Thread.sleep(10)
+        fake.seenText.setLength(0)
+        val again = Phone(a.dir).start(); again.sync.sync()
+        assertEquals(listOf("Harbour"), again.likes()); assertNull(again.sync.state.value.error)
+        if (real == null) assertFalse("Nothing to send", "\"kind\"" in fake.seenText)
+        // A damaged file isn't mistaken for "everything was removed".
+        File(a.dir, "liked.json").writeText("[{oops")
+        val hurt = Phone(a.dir).start(); assertTrue(hurt.likes().isEmpty()); hurt.sync.sync()
+        assertEquals("Fetched again", listOf("Harbour"), hurt.likes())
+    }
+
+    @Test fun withoutTheKeyItAsksForItOrStartsOver() = runBlocking {
+        val a = Phone().start(); a.liked.toggle(song("t:1", "Harbour")); a.signIn(); a.sync.sync()
+        val b = Phone().start(); b.liked.toggle(song("t:2", "Rain")); b.signIn(); b.sync.sync()
+        assertTrue(b.sync.state.value.locked); assertNull(b.sync.state.value.key); assertEquals(listOf("Rain"), b.likes())
+        for (wrong in listOf("ABCD", SyncKey.new().toString())) assertTrue(runCatching { b.sync.unlock(wrong) }.exceptionOrNull() is SyncException)
+        assertTrue(b.sync.state.value.locked)
+        b.sync.unlock(a.sync.state.value.key!!)
+        assertFalse(b.sync.state.value.locked); assertEquals(setOf("Rain", "Harbour"), b.likes().toSet())
+
+        // Another one starts over with what it has. The others notice, and don't mix keys.
+        val c = Phone().start(); c.liked.toggle(song("t:3", "Lanterns")); c.signIn(); c.sync.sync(); c.sync.startOver()
+        assertFalse(c.sync.state.value.locked); assertEquals(listOf("Lanterns"), c.likes())
+        a.sync.sync(); assertTrue(a.sync.state.value.locked); assertEquals("Nothing is lost here", setOf("Harbour"), a.likes().toSet())
+        a.sync.unlock(c.sync.state.value.key!!); c.sync.sync()
+        assertEquals(setOf("Harbour", "Lanterns"), a.likes().toSet()); assertEquals(a.likes().toSet(), c.likes().toSet())
+    }
+
+    /** Signing out in the middle of a sync, then in again: it still syncs by itself. */
+    @Test fun signingOutDuringASync() = runBlocking {
+        assumeTrue(real == null)
+        fun soon(what: String, done: () -> Boolean) { val end = System.currentTimeMillis() + 10_000; while (!done()) { assertTrue(what, System.currentTimeMillis() < end); Thread.sleep(10) } }
+        val a = Phone().start(); a.liked.toggle(song("t:1", "Harbour"))
+        fake.slowMs = 1_500; a.signIn(); soon("Syncs by itself") { fake.syncs > 0 }
+        a.sync.signOut(); assertFalse(a.sync.state.value.signedIn); assertFalse(a.sync.state.value.syncing)
+        fake.slowMs = 0; val before = fake.syncs
+        a.signIn(); soon("Still syncs by itself") { fake.syncs > before && (a.sync.state.value.last > 0 || a.sync.state.value.locked) }
+    }
+
+    @Test fun saysWhatsWrong() = runBlocking {
+        assumeTrue(real == null)
+        val a = Phone().start(); a.liked.toggle(song("t:1", "Harbour"))
+        suspend fun problem(block: suspend () -> Unit) = runCatching { block() }.exceptionOrNull()?.message.orEmpty()
+        assertTrue("https" in problem { a.sync.startCode("http://sync.example.com") })
+        assertEquals("That passkey didn't work", problem { a.sync.signInWithPasskey(url) { "{}" } })
+        a.sync.signInWithPasskey(url) { options -> assertTrue("challenge" in options); """{"ok":1}""" }
+        fake.tooOld = true; assertTrue("too old" in problem { a.sync.sync() }); assertTrue("too old" in a.sync.state.value.error!!); fake.tooOld = false
+        a.sync.sync(); assertNull(a.sync.state.value.error)
+        // A server that was reset gets everything again.
+        fake.reset(); a.sync.sync(); assertEquals(listOf("Harbour"), a.likes())
+        val b = Phone().start(); b.signIn(by = a); b.sync.sync(); assertEquals(listOf("Harbour"), b.likes())
+        fake.signOutEveryone(); assertTrue("signed out" in problem { a.sync.sync() })
+        assertFalse(a.sync.state.value.signedIn); assertEquals("The music stays", listOf("Harbour"), a.likes())
+        // More than one profile: it asks which, and a locked one needs its PIN.
+        fake.profiles = """[{"id":"me","name":"Me"},{"id":"kid","name":"Kid","locked":true}]"""
+        a.sync.signInWithPasskey(url) { """{"ok":1}""" }
+        assertNull(a.sync.state.value.profile); val kid = a.sync.profiles().last()
+        assertEquals("Wrong PIN", problem { a.sync.choose(kid, "0000") }); assertNull(a.sync.state.value.profile)
+        a.sync.choose(kid, "1234"); assertEquals("Kid", a.sync.state.value.profile?.name)
+    }
+
+    private companion object { const val PORT = 18_765 }
+}

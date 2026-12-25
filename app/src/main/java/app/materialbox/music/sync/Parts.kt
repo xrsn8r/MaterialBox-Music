@@ -1,0 +1,73 @@
+package app.materialbox.music.sync
+
+import app.materialbox.music.data.Addon
+import app.materialbox.music.data.Addons
+import app.materialbox.music.data.Entry
+import app.materialbox.music.data.Liked
+import app.materialbox.music.data.Playlist
+import app.materialbox.music.data.Playlists
+import app.materialbox.music.data.Settings
+import app.materialbox.music.data.Source
+import app.materialbox.music.data.Star
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+
+private val json = Json { ignoreUnknownKeys = true }
+private fun <T> JsonElement.read(of: KSerializer<T>): T? = runCatching { json.decodeFromJsonElement(of, this) }.getOrNull()
+
+class SyncedLikes(private val liked: Liked) : Synced {
+    override val kinds = setOf("liked")
+    override suspend fun entries() = liked.stars.value.associate { Id("liked", it.song.id) to json.encodeToJsonElement(Star.serializer(), it) }
+    override suspend fun apply(changes: List<Change>) = liked.merge(changes.mapNotNull { it.value?.read(Star.serializer()) }, changes.filter { it.value == null }.mapTo(HashSet()) { it.id.key })
+}
+
+/** A playlist and each of its songs are separate entries, so two devices can change different songs. */
+class SyncedPlaylists(private val playlists: Playlists) : Synced {
+    @Serializable private data class Outline(val name: String, val cover: String? = null, val sources: List<Source> = emptyList(), val pinned: Boolean? = null, val prompt: String? = null, val made: Long = 0, val tracks: List<String> = emptyList())
+
+    override val kinds = setOf(LIST, ENTRY)
+
+    override suspend fun entries(): Map<Id, JsonElement> = buildMap {
+        for (p in playlists.all.value) {
+            put(Id(LIST, p.id), json.encodeToJsonElement(Outline.serializer(), Outline(p.name, p.cover, p.sources, p.pinned, p.prompt, p.made, p.entries.map { it.track })))
+            for (e in p.entries) put(Id(ENTRY, "${p.id}\n${e.track}"), json.encodeToJsonElement(Entry.serializer(), e))
+        }
+    }
+
+    override suspend fun apply(changes: List<Change>) {
+        val lists = changes.filter { it.id.kind == LIST }.associate { it.id.key to it.value?.read(Outline.serializer()) }
+        val songs = changes.filter { it.id.kind == ENTRY }.groupBy({ it.id.key.substringBefore('\n') }) { it.id.key.substringAfter('\n') to it.value?.read(Entry.serializer()) }
+        playlists.merge { before ->
+            val known = before.associateBy { it.id }
+            val new = lists.filter { (id, o) -> o != null && id !in known }.map { (id, o) -> Playlist(id, o!!.name) }
+            (new + before).filter { it.id !in lists || lists[it.id] != null }.map { p ->
+                val o = lists[p.id]; val theirs = songs[p.id].orEmpty()
+                if (o == null && theirs.isEmpty()) return@map p
+                val all = p.entries.associateByTo(LinkedHashMap()) { it.track }
+                for ((track, e) in theirs) if (e == null) all.remove(track) else all[track] = e
+                val entries = if (o == null) all.values.toList() else { val order = o.tracks.withIndex().associate { it.value to it.index }; all.values.sortedBy { order[it.track] ?: Int.MAX_VALUE } }
+                if (o == null) p.copy(entries = entries) else Playlist(p.id, o.name, o.cover, o.sources, entries, o.pinned, o.prompt, o.made)
+            }.let { all -> if (new.isEmpty()) all else all.sortedByDescending { it.made } }
+        }
+    }
+
+    private companion object { const val LIST = "playlist"; const val ENTRY = "entry" }
+}
+
+class SyncedAddons(private val addons: Addons) : Synced {
+    override val kinds = setOf("addon")
+    override suspend fun entries() = addons.installed.value.associate { Id("addon", it.key) to json.encodeToJsonElement(Addon.serializer(), it) }
+    override suspend fun apply(changes: List<Change>) = addons.merge(changes.mapNotNull { it.value?.read(Addon.serializer()) }, changes.filter { it.value == null }.mapTo(HashSet()) { it.id.key })
+}
+
+/** The look, the player's settings, recently played albums and the OpenRouter key. What's about this phone, such as Wi-Fi only, stays here. */
+class SyncedSettings(private val settings: Settings) : Synced {
+    override val kinds = setOf("setting")
+    override fun knows(id: Id) = id.key in Settings.shared
+    /** Signing out of TorBox clears some settings here. That mustn't reach the other devices, but a removed key must. */
+    override fun removes(id: Id) = id.key == Settings.AI_KEY
+    override suspend fun entries() = settings.sharedValues().mapKeys { Id("setting", it.key) }
+    override suspend fun apply(changes: List<Change>) = settings.takeOver(changes.associate { it.id.key to it.value })
+}

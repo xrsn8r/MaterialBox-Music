@@ -1,5 +1,8 @@
 package app.materialbox.music
 
+import kotlinx.coroutines.flow.first
+import androidx.compose.ui.test.onLast
+import app.materialbox.music.ui.LocalAskPasskey
 import android.app.Application
 import android.graphics.Bitmap
 import android.os.Looper
@@ -450,6 +453,49 @@ class ScreensTest {
         compose.onNodeWithText("Downloaded").performClick(); compose.waitForIdle(); shows("3 songs"); shot("downloaded")
         compose.onNodeWithText("Paper Boats").performClick(); compose.waitForIdle(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("album-downloading")
         compose.onNodeWithContentDescription("Downloading album", useUnmergedTree = true).performClick(); shows("Stop downloading?")
+    }
+
+    /** The TorBox sign-in and what's about this phone stay here; the rest reads back the same. */
+    @Test fun onlySharedSettingsAreSynced() = kotlinx.coroutines.runBlocking {
+        val s = container.settings
+        s.setToken("torbox-secret"); s.setAiKey("ai-key"); s.playedAlbum("Night Bus")
+        val all = s.sharedValues()
+        assertTrue(all.toString(), "torbox-secret" !in all.toString() && "wifi_only" !in all && "ai-key" in all.toString())
+        assertTrue("Everything that's sent can be taken over", all.keys.all { it in app.materialbox.music.data.Settings.shared })
+        s.setAiKey("another"); s.takeOver(all + ("torbox_token" to kotlinx.serialization.json.JsonPrimitive("theirs")) + ("theme" to kotlinx.serialization.json.JsonPrimitive(3)))
+        assertEquals(all, s.sharedValues()); until { s.prefs.value?.token == "torbox-secret" }
+        s.takeOver(mapOf("openrouter_key" to null)); assertTrue("openrouter_key" !in s.sharedValues())
+    }
+
+    /** Signs in with a passkey, picks a profile, adds a device, then meets music it has no key for. */
+    @Test fun syncingFromTheSettings() = FakeSync().use { server ->
+        server.profiles = """[{"id":"me","name":"Alex"},{"id":"kid","name":"Robin","locked":true}]"""
+        show { CompositionLocalProvider(LocalAskPasskey provides { _: String -> """{"ok":1}""" }) { AppRoot(signedIn = true) } }
+        signIn()
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle()
+        fun there(text: String) = until { compose.waitForIdle(); compose.mainClock.advanceTimeBy(50); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+        fun tap(text: String) { compose.onNodeWithText(text).performScrollTo().performClick(); compose.waitForIdle() }
+        compose.onNodeWithText("Your server's address").performScrollTo().performTextInput(server.url); settle()
+        compose.onNodeWithText("Use a code").performScrollTo(); settle(); shot("sync-signin")
+        tap("Use a code"); there("ABCD-EFG"); compose.onNodeWithText("Open the page").performScrollTo(); settle(); shot("sync-code"); tap("Cancel")
+        tap("Use a passkey"); there("Whose music is this?"); there("Robin"); compose.onNodeWithText("Robin").performScrollTo(); settle(); shot("sync-profiles")
+        tap("Robin"); compose.onNodeWithText("PIN").performScrollTo().performTextInput("0000"); tap("Unlock"); there("Wrong PIN"); tap("Back")
+        tap("Alex"); there("Synced just now"); compose.onNodeWithText("Sync now").performScrollTo(); settle(); shot("sync-on")
+        val key = container.sync.state.value.key!!
+
+        // Another device asks to be let in, and gets the key with it.
+        val waiting = kotlinx.coroutines.runBlocking { container.sync.startCode(server.url) }
+        tap("Add a device"); compose.onNodeWithText("Code").performScrollTo().performTextInput(waiting.code); tap("Next")
+        there("Only add devices you own."); settle(); shot("sync-add"); tap("Add")
+        until { compose.waitForIdle(); compose.onAllNodesWithText("Only add devices you own.", substring = true).fetchSemanticsNodes().isEmpty() }
+        tap("Sync key"); there(key); settle(); shot("sync-key"); compose.onNodeWithText("Done").performClick(); compose.waitForIdle()
+
+        // Signed in again without the key, it asks for it.
+        compose.onAllNodesWithText("Sign out").onLast().performScrollTo().performClick(); there("Stop syncing on this phone?"); compose.onAllNodesWithText("Sign out").onLast().performClick()
+        there("Use a passkey"); tap("Use a passkey"); there("Alex"); tap("Alex"); there("Your synced music is locked")
+        compose.onNodeWithText("Sync key").performScrollTo().performTextInput("ABCD"); tap("Unlock"); there("A sync key has 24"); settle(); shot("sync-locked")
+        compose.onNodeWithText("Sync key").performTextReplacement(key.lowercase()); tap("Unlock"); there("Synced just now")
+        assertEquals(key, container.sync.state.value.key)
     }
 
     @Test fun addingAndUsingAnAddon() {
