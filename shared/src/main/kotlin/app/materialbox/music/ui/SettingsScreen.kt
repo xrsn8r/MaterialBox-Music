@@ -6,6 +6,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.foundation.layout.Arrangement
@@ -74,7 +75,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SettingsScreen(padding: PaddingValues) {
+fun SettingsScreen(padding: PaddingValues, scroll: ScrollState = rememberScrollState()) {
     val container = LocalAppContainer.current
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
     val library by container.library.state.collectAsStateWithLifecycle()
@@ -83,7 +84,7 @@ fun SettingsScreen(padding: PaddingValues) {
     val sync by container.sync.state.collectAsStateWithLifecycle()
     val saved by container.offline.songs.collectAsStateWithLifecycle()
     val update by container.updates.state.collectAsStateWithLifecycle()
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).wrapContentWidth().widthIn(max = 720.dp).belowStatusBar().padding(horizontal = 16.dp).padding(padding)) {
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).wrapContentWidth().widthIn(max = 720.dp).belowStatusBar().padding(horizontal = 16.dp).padding(padding)) {
         ScreenTitle("Settings")
         Section("Your music", listOf(
             Group("TorBox", Icons.Rounded.CloudQueue, if (library.refreshing) "Looking for new music…" else library.error ?: airlock.problem ?: libraryLine(library)) { TorBoxSettings() },
@@ -132,7 +133,7 @@ private fun Section(title: String, groups: List<Group>) {
 private fun Folder(group: Group, shape: Shape) {
     var open by rememberSaveable { mutableStateOf(false) }
     val turn by animateFloatAsState(if (open) 180f else 0f, label = "arrow")
-    Surface(Modifier.fillMaxWidth(), shape = shape, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+    Surface(Modifier.fillMaxWidth(), shape = shape, color = seeThrough()) {
         Column {
             Row(
                 Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Close" else "Open") { open = !open }.heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 12.dp),

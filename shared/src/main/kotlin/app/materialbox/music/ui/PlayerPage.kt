@@ -87,6 +87,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -95,6 +96,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
@@ -119,6 +121,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -136,6 +139,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.music.AppContainer
 import app.materialbox.music.data.Album
 import app.materialbox.music.data.Endless
+import app.materialbox.music.data.LibraryState
 import app.materialbox.music.data.MusicParser
 import app.materialbox.music.data.Song
 import app.materialbox.music.data.sameTitle
@@ -183,11 +187,14 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                     Backdrop(cover)
                     val frame = Modifier.fillMaxSize().belowStatusBar().navigationBarsPadding()
                     val title: @Composable (Modifier, Boolean) -> Unit = { m, large -> SongTitle(now, song, album, sheet, actions, large, { finding = true }, { sleep = true }, { equalizer = true }, m) }
+                    val swipe = rememberSongSwipe(song)
                     val body: @Composable (Modifier) -> Unit = { m -> Body(view, now, song, { finding = true }, m) }
                     if (wide) Row(frame.wrapContentWidth().widthIn(max = 1280.dp).padding(24.dp), horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
                         // There's no room for both, so lyrics and the queue take the cover's place.
-                        Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                            if (view == PlayerView.COVER) Cover(album, Modifier.sizeIn(maxWidth = 620.dp, maxHeight = 620.dp), MaterialTheme.shapes.large, song) else body(Modifier.fillMaxSize())
+                        Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged { swipe.width = it.width.toFloat() }.clipToBounds().changesSongs(swipe, now, view == PlayerView.COVER), contentAlignment = Alignment.Center) {
+                            if (view == PlayerView.COVER) swipe.places.forEach { p ->
+                                key(p.key) { Cover(state.album(p.song.albumId), Modifier.graphicsLayer { translationX = swipe.offset(p); alpha = swipe.near(p) }.sizeIn(maxWidth = 620.dp, maxHeight = 620.dp), MaterialTheme.shapes.large, p.song) }
+                            } else body(Modifier.fillMaxSize())
                         }
                         Column(Modifier.weight(1f).fillMaxHeight()) {
                             Row(verticalAlignment = Alignment.CenterVertically) { Grabber(sheet); SleepLine(Modifier.padding(start = 12.dp)) { sleep = true } }
@@ -200,7 +207,7 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                     } else Column(frame.padding(bottom = 24.dp)) {
                         Grabber(sheet)
                         SleepLine(Modifier.align(Alignment.CenterHorizontally)) { sleep = true }
-                        Stage(now, song, album, cover, view, { view = PlayerView.COVER }, title, body, Modifier.weight(1f).fillMaxWidth())
+                        Stage(now, swipe, state, view, { view = PlayerView.COVER }, title, body, Modifier.weight(1f).fillMaxWidth())
                         Controls(now, song, view, Modifier.padding(horizontal = Side)) { view = it }
                     }
                 }
@@ -265,9 +272,9 @@ private fun SleepLine(modifier: Modifier, onClick: () -> Unit) {
 /** One cover that shrinks into the corner when lyrics or the queue take its place. */
 @Composable
 private fun Stage(
-    now: NowPlaying, song: Song, album: Album?, picture: String?, view: PlayerView, onCover: () -> Unit,
+    now: NowPlaying, swipe: SongSwipe, library: LibraryState, view: PlayerView, onCover: () -> Unit,
     title: @Composable (Modifier, Boolean) -> Unit, body: @Composable (Modifier) -> Unit, modifier: Modifier,
-) = BoxWithConstraints(modifier) {
+) = BoxWithConstraints(modifier.onSizeChanged { swipe.width = it.width.toFloat() }.changesSongs(swipe, now, view == PlayerView.COVER)) {
     val aside by animateFloatAsState(if (view == PlayerView.COVER) 0f else 1f, spring(stiffness = Spring.StiffnessMediumLow), label = "aside")
     // It leans back while nothing plays.
     val rest by animateFloatAsState(if (now.playing || now.loading) 1f else 0.82f, spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessLow), label = "rest")
@@ -280,23 +287,26 @@ private fun Stage(
     if (apart) body(Modifier.padding(top = SmallCover + 12.dp).fillMaxSize().graphicsLayer { alpha = (aside * 2 - 1).coerceIn(0f, 1f) })
     if (apart) title(Modifier.padding(start = side + SmallCover + 14.dp, end = side).height(SmallCover).graphicsLayer { alpha = (aside * 2 - 1).coerceIn(0f, 1f) }, false)
     else title(Modifier.align(Alignment.BottomCenter).padding(horizontal = side).height(TitleHeight).graphicsLayer { alpha = (1 - aside * 2).coerceIn(0f, 1f) }, true)
-    // The next cover fades in over the last one, inside the same frame.
-    val shown = remember(picture, album?.id) { album to song }
-    Dissolve(
-        shown, FADE_MS,
-        Modifier.size(big).graphicsLayer {
-            transformOrigin = TransformOrigin(0f, 0f)
-            val lean = lerp(rest, 1f, aside.coerceIn(0f, 1f))
-            val scale = lerp(1f, SmallCover / big, aside) * lean
-            scaleX = scale; scaleY = scale
-            val inset = big.toPx() * (1 - lean) / 2 * (1 - aside)
-            translationX = lerp(left.toPx(), side.toPx(), aside) + inset
-            translationY = lerp(top.toPx(), 0f, aside) + inset
-            // The corners are scaled down with it, so they start out larger.
-            shape = RoundedCornerShape(lerp(28f, 12f, aside).coerceAtLeast(0f).dp / scale)
-            clip = true
-        }.then(if (apart) Modifier.clickable(onClickLabel = "Show the cover", onClick = onCover) else Modifier),
-    ) { (of, one), alpha -> Cover(of, Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha() }, RectangleShape, one) }
+    swipe.places.forEach { place -> key(place.key) {
+        val album = library.album(place.song.albumId); val picture = rememberCover(album, place.song)
+        // The next cover fades in over the last one, inside the same frame. One that was swiped in is there already.
+        val shown = remember(picture, album?.id) { album to place.song }
+        Dissolve(
+            shown, FADE_MS,
+            Modifier.size(big).graphicsLayer {
+                transformOrigin = TransformOrigin(0f, 0f)
+                val lean = lerp(rest, 1f, aside.coerceIn(0f, 1f))
+                val scale = lerp(1f, SmallCover / big, aside) * lean
+                scaleX = scale; scaleY = scale
+                val inset = big.toPx() * (1 - lean) / 2 * (1 - aside)
+                translationX = lerp(left.toPx(), side.toPx(), aside) + inset + swipe.offset(place)
+                translationY = lerp(top.toPx(), 0f, aside) + inset
+                // The corners are scaled down with it, so they start out larger.
+                shape = RoundedCornerShape(lerp(28f, 12f, aside).coerceAtLeast(0f).dp / scale)
+                clip = true
+            }.then(if (apart) Modifier.clickable(onClickLabel = "Show the cover", onClick = onCover) else Modifier),
+        ) { (of, one), alpha -> Cover(of, Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha() }, RectangleShape, one) }
+    } }
 }
 
 private val Side = 22.dp

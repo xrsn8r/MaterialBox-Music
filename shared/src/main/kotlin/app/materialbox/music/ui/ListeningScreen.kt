@@ -124,11 +124,7 @@ internal fun ListeningScreen(padding: PaddingValues, actions: Actions, onAddonAl
             RowTitle("Artists")
             SideRow(Modifier.padding(bottom = 8.dp)) {
                 items(l.artists.take(20), key = { it.what }) { a ->
-                    Column(Modifier.width(112.dp).clip(MaterialTheme.shapes.large).clickable { actions.artist(a.what) }.padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Cover(state.album(a.last.albumId), Modifier.size(104.dp), CircleShape, a.last)
-                        Text(a.what, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(plays(a.plays), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                    ArtistCard(a.what, state.album(a.last.albumId), a.last, plays(a.plays)) { actions.artist(a.what) }
                 }
             }
         }

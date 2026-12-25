@@ -1,6 +1,8 @@
 package app.materialbox.music
 
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTextClearance
 import app.materialbox.music.data.Smart
 import app.materialbox.music.data.Play
 import app.materialbox.music.data.HistoryPage
@@ -74,9 +76,11 @@ import app.materialbox.music.ui.NowPlayingPage
 import app.materialbox.music.ui.SheetBackdrop
 import app.materialbox.music.ui.SignInPage
 import app.materialbox.music.ui.SongRow
+import app.materialbox.music.ui.decades
 import app.materialbox.music.ui.rememberPlayerSheet
 import java.io.ByteArrayOutputStream
 import java.io.File
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.junit.After
@@ -171,7 +175,7 @@ class ScreensTest {
         }.toByteArray()
         plainCover = ByteArrayOutputStream().also { Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF336699.toInt()) }.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
     }
-    @After fun stop() = torbox.close()
+    @After fun stop() { container.scope.cancel(); torbox.close() }
 
     private fun shot(name: String) {
         val dir = System.getenv("MB_SHOTS") ?: return
@@ -712,6 +716,52 @@ class ScreensTest {
         compose.waitForIdle()
         shows("Paper Boats")
         settle(); shot("search")
+    }
+
+    @Test fun searchStartsWithWhatYouKnow() {
+        container.scope.launch { container.settings.forgetSearch(null) }; until { container.settings.prefs.value != null && container.settings.searched.value.isEmpty() }
+        show { AppRoot(signedIn = true) }
+        signIn(); compose.runOnUiThread { container.library.state.value.albums.first { it.title == "Paper Boats" }.songs.take(3).forEach { container.history.played(it, 204_000) } }
+        compose.onNodeWithContentDescription("Search").performClick(); settle()
+        shows("Your artists"); shows("Browse by decade"); assertTrue(compose.onAllNodesWithText("Recent searches").fetchSemanticsNodes().isEmpty())
+        until { compose.waitForIdle(); compose.onNodeWithText("The Meadowlarks").fetchSemanticsNode().positionInRoot.x < 100 }
+        // Only looking doesn't count, opening something does.
+        compose.onNode(hasSetTextAction()).performTextInput("harb"); shows("Songs"); assertTrue(compose.onAllNodesWithText("Your artists").fetchSemanticsNodes().isEmpty())
+        compose.onNode(hasSetTextAction()).performTextClearance(); compose.onNode(hasSetTextAction()).performTextInput("boats mead"); shows("Paper Boats"); compose.onNodeWithText("Paper Boats").performClick(); settle()
+        until { container.settings.searched.value == listOf("boats mead") }
+        container.scope.launch { container.settings.search("window seat"); container.settings.search("BOATS mead ") }; until { container.settings.searched.value == listOf("BOATS mead", "window seat") }
+        compose.onAllNodesWithContentDescription("Back").onLast().performClick(); settle(); compose.mainClock.advanceTimeBy(1_000); settle()
+        compose.onNodeWithContentDescription("Clear").performClick(); settle(); shows("Recent searches"); shot("search-start")
+        compose.onNodeWithText("window seat").performClick(); shows("Songs"); compose.onNodeWithContentDescription("Clear").performClick(); settle()
+        compose.onNodeWithContentDescription("Forget “window seat”").performClick(); until { container.settings.searched.value == listOf("BOATS mead") }
+        compose.onNodeWithText("Clear").performClick(); until { container.settings.searched.value.isEmpty() }; settle()
+        val decade = container.library.state.value.decades().first()
+        compose.onNodeWithText(decade.name).performScrollTo().performClick(); settle(); compose.mainClock.advanceTimeBy(1_000); settle(); shot("decade")
+        compose.onNodeWithText("Shuffle").assertIsDisplayed(); compose.onNodeWithText(decade.albums.first().title).assertExists()
+    }
+
+    @Test fun theBackgroundInLight() = everywhere("light", ThemeMode.LIGHT, black = false)
+    @Test fun theBackgroundInBlack() = everywhere("black", ThemeMode.DARK, black = true)
+    private fun everywhere(name: String, mode: ThemeMode, black: Boolean) {
+        compose.setContent { CompositionLocalProvider(LocalAppContainer provides container, LocalSheetBackdrop provides SheetBackdrop()) { MusicTheme(mode, black) { AppRoot(signedIn = true) } } }
+        signIn(); compose.mainClock.advanceTimeBy(2_000)
+        for (tab in listOf("Library", "Settings", "Search")) { compose.onAllNodes(hasContentDescription(tab) or hasText(tab)).onLast().performClick(); settle(); compose.mainClock.advanceTimeBy(2_000); settle(); shot("$tab-$name".lowercase()) }
+    }
+
+    /** Swiping with the real player is in PlaybackTest. */
+    @Test fun theNextSongFollowsTheFinger() {
+        show { AppRoot(signedIn = true) }
+        signIn()
+        val songs = container.library.state.value.let { s -> s.albums.filter { it.year in setOf(2003, 2019, 2024) }.map { it.songs[1].id } }
+        container.own.pretend(NowPlaying(songs, 1, durationMs = 224_000)); settle()
+        val bar = compose.onNodeWithContentDescription("Play")
+        fun pull(by: Float) { compose.onRoot().performTouchInput { down(Offset(width * 0.5f, bar.fetchSemanticsNode().positionInRoot.y + 60)); repeat(10) { moveBy(Offset(by / 10, 0f)) } }; settle() }
+        fun letGo() { compose.onRoot().performTouchInput { advanceEventTime(400); up() }; compose.mainClock.advanceTimeBy(1_500); settle() }
+        pull(-260f); shot("mini-swipe"); letGo()
+        compose.onAllNodesWithText("Rain on the Depot").onFirst().assertExists()
+        bar.fetchSemanticsNode(); compose.onNode(hasText("Rain on the Depot") and hasClickAction()).performClick(); compose.mainClock.advanceTimeBy(1_500); settle()
+        fun drag(by: Float) { compose.onRoot().performTouchInput { down(Offset(width * 0.5f, height * 0.35f)); repeat(10) { moveBy(Offset(by / 10, 0f)) } }; settle() }
+        drag(-420f); shot("player-swipe-next"); letGo(); drag(420f); shot("player-swipe-back"); letGo(); shot("player-swipe-none")
     }
 
     @Test fun albumsOpenFromTheirCoverAndCloseIntoIt() {

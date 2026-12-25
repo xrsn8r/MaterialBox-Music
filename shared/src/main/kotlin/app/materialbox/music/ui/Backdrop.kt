@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.requiredHeight
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -33,9 +32,9 @@ private const val FADE_MS = 1_400
 private const val MIXED = 3
 private val Travel = 72.dp
 
-/** The covers Home takes its colours from: what's playing, then what was played or added last. */
+/** The covers the background takes its colours from: what's playing, then what was played or added last. */
 @Composable
-private fun rememberHomeCovers(): List<String> {
+private fun rememberBackdropCovers(): List<String> {
     val container = LocalAppContainer.current
     val state by container.library.state.collectAsStateWithLifecycle()
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
@@ -77,20 +76,23 @@ internal fun Haze(picture: ImageBitmap, modifier: Modifier = Modifier, strength:
     }
 }
 
+/** The app's main pages, and how strongly their background glows. */
+internal enum class Tab(val glow: Float) { HOME(1f), SEARCH(0.7f), LIBRARY(0.7f), SETTINGS(0.55f) }
+
 /**
- * Home's background: the colours of your music over the whole page, strongest at the top. It's only drawn again
- * when the page is scrolled, which moves it a little, so it costs no battery.
+ * The background of the main pages: the colours of your music over the whole page, strongest at the top. It's only
+ * drawn again when the page is scrolled, which moves it a little, so it costs no battery.
  */
 @Composable
-internal fun HomeBackdrop(list: LazyListState, modifier: Modifier = Modifier) = BoxWithConstraints(modifier.fillMaxSize(), Alignment.TopCenter) {
+internal fun Backdrop(tab: Tab, /** How far the page is scrolled, in pixels. */ scrolled: () -> Float, modifier: Modifier = Modifier) = BoxWithConstraints(modifier.fillMaxSize(), Alignment.TopCenter) {
     val wide = maxWidth > maxHeight
-    val covers = rememberHomeCovers()
+    val covers = rememberBackdropCovers()
     val picture = rememberMix(covers, if (wide) 3 else 2, if (wide) 2 else 3, apart = true)
     val page = MaterialTheme.colorScheme.background; val black = LocalPureBlack.current
     // Taller than the page by as much as it moves.
     Haze(picture, Modifier.fillMaxWidth().requiredHeight(maxHeight + Travel).align(Alignment.TopCenter).graphicsLayer {
-        val gone = if (list.firstVisibleItemIndex > 0) 1f else (list.firstVisibleItemScrollOffset / size.height).coerceIn(0f, 1f)
-        translationY = -gone * Travel.toPx(); alpha = 1f - gone * 0.4f
+        val gone = (scrolled() / size.height).coerceIn(0f, 1f)
+        translationY = -gone * Travel.toPx(); alpha = (1f - gone * 0.4f) * tab.glow
     }.drawWithContent {
         drawContent()
         // Pure black stays black further down, where most of the page is.

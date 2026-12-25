@@ -41,6 +41,10 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
     private val history = booleanPreferencesKey("listening_history")
     private val evenVolume = booleanPreferencesKey("even_volume")
     private val equalizer = stringPreferencesKey("equalizer")
+    private val searches = stringPreferencesKey("recent_searches")
+
+    /** What was searched for on this device, the last one first. */
+    val searched: StateFlow<List<String>> = store.data.map { p -> p[searches]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty() }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** Null until it was read from storage. */
     val prefs: StateFlow<Prefs?> = store.data.map { p ->
@@ -80,13 +84,14 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
 
     companion object {
         const val AI_KEY = "openrouter_key"
+        const val SEARCHES = 6
         private val texts = setOf("theme", "recent_albums", AI_KEY, "openrouter_model")
         private val switches = setOf("pure_black", "find_covers", "endless_queue", "endless_addons", "artist_signatures", "listening_history", "even_volume")
         private val lists = setOf("lyrics_off")
         val shared = texts + switches + lists
     }
 
-    suspend fun setToken(value: String?) { store.edit { if (value == null) { it.remove(token); it.remove(recent); it.remove(airlock) } else it[token] = value } }
+    suspend fun setToken(value: String?) { store.edit { if (value == null) { it.remove(token); it.remove(recent); it.remove(airlock); it.remove(searches) } else it[token] = value } }
     suspend fun setTheme(value: ThemeMode) { store.edit { it[theme] = value.name } }
     suspend fun setPureBlack(value: Boolean) { store.edit { it[black] = value } }
 
@@ -106,6 +111,11 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
 
     suspend fun setAiKey(value: String?) { store.edit { if (value == null) it.remove(aiKey) else it[aiKey] = value } }
     suspend fun setAiModel(value: AiModel) { store.edit { it[aiModel] = json.encodeToString(AiModel.serializer(), value) } }
+
+    suspend fun search(what: String) { val q = what.trim().replace('\n', ' '); if (q.length > 1) keepSearches { old -> (listOf(q) + old.filterNot { it.equals(q, ignoreCase = true) }).take(SEARCHES) } }
+    /** Null forgets all of them. */
+    suspend fun forgetSearch(q: String?) = keepSearches { if (q == null) emptyList() else it - q }
+    private suspend fun keepSearches(change: (List<String>) -> List<String>) { store.edit { p -> change(p[searches]?.split('\n').orEmpty()).let { if (it.isEmpty()) p.remove(searches) else p[searches] = it.joinToString("\n") } } }
 
     suspend fun playedAlbum(id: String) {
         store.edit { p ->

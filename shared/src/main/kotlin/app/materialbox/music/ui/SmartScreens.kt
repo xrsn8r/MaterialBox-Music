@@ -140,6 +140,17 @@ internal fun SmartRow(smart: Smart, songs: List<SmartSong>, state: LibraryState,
     }
 }
 
+/** The colours of [covers] at the top of a page, fading into it. */
+@Composable
+internal fun HeadHaze(covers: List<String>, height: Dp) {
+    val page = MaterialTheme.colorScheme.background
+    Box(Modifier.fillMaxWidth().height(height)) {
+        Haze(rememberMix(covers, 2, 2), Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to page.copy(alpha = 0f), 0.5f to page.copy(alpha = 0.5f), 1f to page)))
+        if (!isPhone) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to page, 0.3f to page.copy(alpha = 0f))))
+    }
+}
+
 @Composable
 internal fun SmartScreen(smart: Smart, padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
     val container = LocalAppContainer.current
@@ -154,11 +165,7 @@ internal fun SmartScreen(smart: Smart, padding: PaddingValues, actions: Actions,
         LazyColumn(Modifier.fillMaxSize().background(page), contentPadding = padding) {
             item("head") {
                 Box {
-                    Box(Modifier.fillMaxWidth().height(if (isPhone) 480.dp else 372.dp)) {
-                        Haze(rememberMix(covers, 2, 2), Modifier.fillMaxSize())
-                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to page.copy(alpha = 0f), 0.5f to page.copy(alpha = 0.5f), 1f to page)))
-                        if (!isPhone) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to page, 0.3f to page.copy(alpha = 0f))))
-                    }
+                    HeadHaze(covers, if (isPhone) 480.dp else 372.dp)
                     Column(Modifier.belowStatusBar().padding(16.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { BackButton(onBack); if (songs.isNotEmpty()) AddToPlaylistButton(songs) }
                         PageHead(0.56f, { SmartCover(smart, all, state, it.aspectRatio(1f), MaterialTheme.shapes.extraLarge, 104.dp, titled = false) }) { align ->

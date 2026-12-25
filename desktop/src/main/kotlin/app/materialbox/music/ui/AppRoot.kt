@@ -1,9 +1,11 @@
 package app.materialbox.music.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -123,7 +125,9 @@ private fun Player(sheet: PlayerSheet, shortcuts: Shortcuts) {
         val height = constraints.maxHeight.toFloat()
         val roomy = maxWidth >= 1000.dp
         val bar = if (song != null) BarHeight + 24.dp else 12.dp
-        AnimatedVisibility(entry?.destination?.hasRoute(HomeRoute::class) == true, Modifier.hazeSource(haze), enter = fadeIn(tween(400)), exit = fadeOut(tween(400))) { HomeBackdrop(app.home) }
+        AnimatedContent(entry?.destination.tab(), Modifier.fillMaxSize().hazeSource(haze), { fadeIn(tween(400)) togetherWith fadeOut(tween(400)) }, label = "background") { tab ->
+            if (tab != null) Backdrop(tab, { app.scrolls.of(tab) }) else Box(Modifier.fillMaxSize())
+        }
         Row(Modifier.fillMaxSize()) {
             SideBar(app, places.indexOfFirst { entry?.destination?.hasRoute(it.route::class) == true }, roomy, Modifier.padding(bottom = bar))
             Box(Modifier.weight(1f).fillMaxHeight()) {

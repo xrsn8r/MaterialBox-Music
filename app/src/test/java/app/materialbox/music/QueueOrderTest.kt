@@ -2,7 +2,9 @@ package app.materialbox.music
 
 import androidx.media3.common.C
 import androidx.media3.exoplayer.source.ShuffleOrder
+import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.QueueOrder
+import app.materialbox.music.player.Repeat
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -15,6 +17,15 @@ class QueueOrderTest {
         return there
     }
     private val order = QueueOrder(listOf(2, 0, 3, 1))
+
+    @Test fun whatIsBesideASong() {
+        fun beside(n: NowPlaying) = n.beside(-1) to n.beside(1)
+        val q = listOf("a", "b", "c", "d")
+        assertEquals(0 to 2, beside(NowPlaying(q, 1))); assertEquals(null to 1, beside(NowPlaying(q, 0))); assertEquals(2 to null, beside(NowPlaying(q, 3)))
+        assertEquals("Around the end", 3 to 1, beside(NowPlaying(q, 0, repeat = Repeat.ALL))); assertEquals("One song over and over still has others beside it", 0 to 2, beside(NowPlaying(q, 1, repeat = Repeat.ONE)))
+        assertEquals(2 to 3, beside(NowPlaying(q, 0, order = listOf(2, 0, 3, 1)))); assertEquals(3 to null, beside(NowPlaying(q, 1, order = listOf(2, 0, 3, 1))))
+        assertEquals(null to null, beside(NowPlaying(listOf("a"), 0, repeat = Repeat.ALL))); assertEquals(null to null, beside(NowPlaying()))
+    }
 
     @Test fun aSongPutNextPlaysNext() {
         assertEquals("After song 0, which is second", listOf(3, 0, 1, 4, 2), order.cloneAndInsert(1, 1).all())

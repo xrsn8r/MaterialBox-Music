@@ -96,9 +96,10 @@ private fun Player() {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = constraints.maxHeight.toFloat()
         AppPages(app, padding, Modifier.hazeSource(haze).nestedScroll(shrink))
-        // Nothing is behind the status bar while Home is at its top, so its colours go all the way up.
-        val clear by remember { derivedStateOf { app.home.firstVisibleItemIndex == 0 && app.home.firstVisibleItemScrollOffset == 0 } }
-        val scrim by animateFloatAsState(if (tab == 0 && clear) 0f else 1f, label = "scrim")
+        // Nothing is behind the status bar while a page is at its top, so the background goes all the way up.
+        val main = destination.tab()
+        val clear by remember(main) { derivedStateOf { main != null && app.scrolls.of(main) == 0f } }
+        val scrim by animateFloatAsState(if (clear) 0f else 1f, label = "scrim")
         StatusBarScrim(Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = scrim })
 
         // Scrolled down, the tabs shrink to one button and the mini-player moves in beside it.

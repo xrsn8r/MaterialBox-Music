@@ -5,18 +5,40 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Looper
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.media3.session.MediaSessionService
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
+import app.materialbox.music.data.ThemeMode
 import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.PlaybackService
 import app.materialbox.music.player.Repeat
 import app.materialbox.music.player.SleepTimer
+import app.materialbox.music.ui.LocalAppContainer
+import app.materialbox.music.ui.MiniPlayer
+import app.materialbox.music.ui.MusicTheme
+import app.materialbox.music.ui.rememberPlayerSheet
+import dev.chrisbanes.haze.rememberHazeState
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.time.Duration
 import kotlin.math.PI
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -43,6 +65,7 @@ class PlaybackTest {
         override val container by lazy { AppContainer(this, Services(url, url, url, "$url/unison", "$url/sign"), connectPlayer = false) }
     }
 
+    @get:Rule val compose = createComposeRule()
     @get:Rule val codecs: ShadowMediaCodecConfig = ShadowMediaCodecConfig.withAllDefaultSupportedCodecs()
 
     private val flac = javaClass.getResource("/tagged.flac")!!.readBytes()
@@ -130,7 +153,8 @@ class PlaybackTest {
         container.player.play(songs.take(1)); until("another queue") { container.player.now.value.let { it.queue.size == 1 && it.added.isEmpty() } }
     }
 
-    @After fun stop() { serviceController.destroy(); box.close() }
+    // The settings are shared by all tests, so an app that goes on listening to them would get in the way of the next one.
+    @After fun stop() { serviceController.destroy(); container.scope.cancel(); box.close() }
 
     private fun until(what: String, done: () -> Boolean) {
         val end = System.currentTimeMillis() + 15_000
@@ -322,6 +346,30 @@ class PlaybackTest {
         // Nothing left at all.
         container.own.load(NowPlaying(listOf(forgotten), 0), 1_000, play = true); until("empty") { container.own.now.value.queue.isEmpty() }
         container.player.play(songs); until("still works") { container.own.now.value.playing }
+    }
+
+    @Test fun swipingChangesTheSong() {
+        tones = List(3) { tone(-14.0) }; container.scope.launch { container.library.refresh() }; until("albums") { container.library.state.value.albums.size == 3 }
+        val ids = container.library.state.value.albums.sortedBy { it.title }.map { it.songs.single().id }
+        container.player.play(ids, 1); until("playing") { container.player.now.value.playing }; container.player.toggle(); until("paused") { !container.player.now.value.wanted }
+        compose.setContent {
+            CompositionLocalProvider(LocalAppContainer provides container) { MusicTheme(ThemeMode.DARK) {
+                val now by container.player.now.collectAsState(); val sheet = rememberPlayerSheet(); val song = now.songId?.let(container::song) ?: return@MusicTheme
+                Box(Modifier.fillMaxSize()) { MiniPlayer(now, song, sheet, 2000f, rememberHazeState(), Modifier.testTag("bar").fillMaxWidth()) }
+            } }
+        }
+        val bar = compose.onNodeWithTag("bar"); fun at() = container.player.now.value.index
+        fun swipe(what: () -> Unit, to: Int) { what(); until("song $to") { compose.waitForIdle(); at() == to }; compose.mainClock.advanceTimeBy(2_000); compose.waitForIdle(); compose.onNodeWithText(container.song(ids[to])!!.title).assertExists() }
+        // Far enough into the song that the button would only start it again.
+        container.player.seekTo(3_500); until("there") { container.player.positionMs >= 3_500 }
+        swipe({ bar.performTouchInput { swipeRight() } }, 0); assertFalse("It stays paused", container.player.now.value.wanted)
+        // There's nothing before the first song.
+        bar.performTouchInput { swipeRight() }; compose.mainClock.advanceTimeBy(2_000); compose.waitForIdle(); assertEquals(0, at())
+        swipe({ bar.performTouchInput { swipeLeft() } }, 1); swipe({ bar.performTouchInput { swipeLeft() } }, 2)
+        // Not far enough, and slowly.
+        bar.performTouchInput { down(center); repeat(5) { moveBy(Offset(width * 0.04f, 0f)) }; advanceEventTime(500); up() }; compose.mainClock.advanceTimeBy(2_000); compose.waitForIdle(); assertEquals(2, at())
+        container.player.repeat(Repeat.ALL); until("repeat") { container.player.now.value.repeat == Repeat.ALL }; compose.waitForIdle()
+        swipe({ bar.performTouchInput { swipeLeft() } }, 0)
     }
 
     @Test fun songsInTheQueueAreNotForgotten() {

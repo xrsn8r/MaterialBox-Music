@@ -38,6 +38,14 @@ data class NowPlaying(
 ) {
     val songId: String? get() = queue.getOrNull(index)
 
+    /** The place in the queue that "next" (1) or the song before (-1) leads to. Null when there's none. */
+    fun beside(by: Int): Int? {
+        if (queue.isEmpty()) return null
+        val at = (order?.indexOf(index) ?: index) + by
+        val to = if (repeat == Repeat.ALL) at.mod(queue.size) else at
+        return (if (order != null) order.getOrNull(to) else to.takeIf { it in queue.indices })?.takeIf { it != index }
+    }
+
     /** Without the songs that nothing is known about any more. If the one it's at is gone, the next one takes its place. */
     fun only(known: (String) -> Boolean): NowPlaying {
         val left = queue.indices.filter { known(queue[it]) }

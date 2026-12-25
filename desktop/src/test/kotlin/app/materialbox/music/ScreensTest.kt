@@ -146,7 +146,17 @@ class ScreensTest {
         onNodeWithText("Change folder").assertExists()
         assertTrue(runOnUiThread { back.back() }); waitForIdle()
         onNode(hasText("Library") and hasClickAction()).assertExists()
-        onNode(hasText("Search") and hasClickAction()).tap(this); waitForIdle(); shot("search")
+        onNode(hasText("Search") and hasClickAction()).tap(this); waitForIdle()
+        waitUntil("artists", 5_000) { onAllNodesWithText("Your artists").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(500); shot("search")
+        onNode(hasText("2010s")).tap(this); waitUntil("the decade", 5_000) { onAllNodesWithText("Shuffle").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(500); shot("decade")
+    }
+
+    @Test fun pullingTheCoverAside() = shown(840, 1000) { app, _ ->
+        val songs = app.library.state.value.albums.map { it.songs[1].id }; app.own.pretend(NowPlaying(songs, 1, durationMs = 224_000), 41_000)
+        waitUntil("the bar", 5_000) { onAllNodesWithText("Rain on the Depot").fetchSemanticsNodes().isNotEmpty() }
+        onAllNodesWithText("Rain on the Depot").onLast().tap(this); Thread.sleep(700); waitForIdle()
+        onAllNodes(isRoot()).onFirst().performMouseInput { moveTo(Offset(420f, 400f)); press(); repeat(8) { moveBy(Offset(-32f, 0f)) } }; waitForIdle(); Thread.sleep(300); shot("player-swipe")
+        onAllNodes(isRoot()).onFirst().performMouseInput { repeat(8) { moveBy(Offset(32f, 0f)) }; release() }; waitForIdle()
     }
 
     @Test fun theEqualizer() = shown { app, _ ->

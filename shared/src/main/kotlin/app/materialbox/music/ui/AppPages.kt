@@ -3,6 +3,11 @@ package app.materialbox.music.ui
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.navigation.NavBackStackEntry
 import androidx.compose.animation.fadeIn
@@ -22,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
@@ -50,11 +56,12 @@ import app.materialbox.music.AppContainer
 @Serializable internal data class RecapRoute(val year: Int)
 @Serializable internal data class AlbumRoute(val id: String)
 @Serializable internal data class ArtistRoute(val name: String)
+@Serializable internal data class DecadeRoute(val from: Int)
 @Serializable internal data class AddonAlbumRoute(val addon: String, val kind: String, val id: String, val title: String, val artist: String? = null, val year: Int = 0, val cover: String? = null)
 
 /** The app's pages and the ways between them. What's around them, such as the tabs, differs per platform. */
 @Stable
-class AppNav internal constructor(internal val nav: NavHostController, private val container: AppContainer, /** How far Home is scrolled. */ internal val home: LazyListState) {
+class AppNav internal constructor(internal val nav: NavHostController, private val container: AppContainer, internal val scrolls: Scrolls) {
     internal val spots = CoverSpots()
     internal var adding by mutableStateOf(false)
     internal var asking by mutableStateOf(false)
@@ -93,13 +100,41 @@ class AppNav internal constructor(internal val nav: NavHostController, private v
         history = { nav.navigate(HistoryRoute) { launchSingleTop = true } },
         smart = { nav.navigate(SmartRoute(it.name)) { launchSingleTop = true } },
         recap = { nav.navigate(RecapRoute(it)) { launchSingleTop = true } },
+        decade = { nav.navigate(DecadeRoute(it)) { launchSingleTop = true } },
     )
 }
 
 @Composable
 fun rememberAppNav(): AppNav {
-    val nav = rememberNavController(); val container = LocalAppContainer.current; val home = rememberLazyListState()
-    return remember(nav, home) { AppNav(nav, container, home) }
+    val nav = rememberNavController(); val container = LocalAppContainer.current
+    val scrolls = Scrolls(rememberLazyListState(), rememberLazyListState(), rememberLazyGridState(), rememberScrollState())
+    return remember(nav) { AppNav(nav, container, scrolls) }
+}
+
+/** Where each of the main pages is scrolled to. */
+@Stable
+internal class Scrolls(val home: LazyListState, val search: LazyListState, val library: LazyGridState, val settings: ScrollState) {
+    /** In pixels, or without end once the top of the page is gone. */
+    fun of(tab: Tab): Float = when (tab) {
+        Tab.HOME -> of(home); Tab.SEARCH -> of(search); Tab.SETTINGS -> settings.value.toFloat()
+        Tab.LIBRARY -> if (library.firstVisibleItemIndex > 0) Float.POSITIVE_INFINITY else library.firstVisibleItemScrollOffset.toFloat()
+    }
+    private fun of(list: LazyListState) = if (list.firstVisibleItemIndex > 0) Float.POSITIVE_INFINITY else list.firstVisibleItemScrollOffset.toFloat()
+}
+
+/** Null for pages opened from one of them. */
+internal fun NavDestination?.tab(): Tab? = when {
+    this == null -> null
+    hasRoute(HomeRoute::class) -> Tab.HOME; hasRoute(SearchRoute::class) -> Tab.SEARCH
+    hasRoute(LibraryRoute::class) -> Tab.LIBRARY; hasRoute(SettingsRoute::class) -> Tab.SETTINGS
+    else -> null
+}
+
+/** A main page with its background. On a PC that's behind the side bar too, so it's drawn there. */
+@Composable
+private fun Main(app: AppNav, tab: Tab, content: @Composable () -> Unit) = Box(Modifier.fillMaxSize()) {
+    if (isPhone) Backdrop(tab, { app.scrolls.of(tab) })
+    content()
 }
 
 @Composable
@@ -120,10 +155,11 @@ fun AppPages(app: AppNav, padding: PaddingValues, modifier: Modifier = Modifier)
         // The same for a back swipe, which moves them along with the finger.
         predictivePopEnterTransition = { comeBack() }, predictivePopExitTransition = { leave() },
     ) {
-        composable<HomeRoute> { HomeScreen(padding, actions, app.home, open) }
-        composable<LibraryRoute> { LibraryScreen(padding, actions) }
-        composable<SettingsRoute> { SettingsScreen(padding) }
-        composable<SearchRoute> { SearchScreen(padding, actions, open) }
+        composable<HomeRoute> { Main(app, Tab.HOME) { HomeScreen(padding, actions, app.scrolls.home, open) } }
+        composable<LibraryRoute> { Main(app, Tab.LIBRARY) { LibraryScreen(padding, actions, app.scrolls.library) } }
+        composable<SettingsRoute> { Main(app, Tab.SETTINGS) { SettingsScreen(padding, app.scrolls.settings) } }
+        composable<SearchRoute> { Main(app, Tab.SEARCH) { SearchScreen(padding, actions, app.scrolls.search, open) } }
+        composable<DecadeRoute> { DecadeScreen(it.toRoute<DecadeRoute>().from, padding, actions) { nav.popBackStack() } }
         composable<AlbumRoute> { e -> FromCover(spots[e.id]) { AlbumScreen(e.toRoute<AlbumRoute>().id, padding, actions) { nav.popBackStack() } } }
         composable<LikedRoute> { LikedScreen(padding, actions) { nav.popBackStack() } }
         composable<HistoryRoute> { ListeningScreen(padding, actions, open) { nav.popBackStack() } }
@@ -145,4 +181,4 @@ fun AppSheets(app: AppNav) {
     if (app.adding || incoming != null) key(incoming) { AddMusicSheet(incoming, app.actions.playlist) { app.adding = false; container.incoming.value = null } }
 }
 
-private fun androidx.navigation.NavDestination.isPage() = hasRoute(LikedRoute::class) || hasRoute(HistoryRoute::class) || hasRoute(SmartRoute::class) || hasRoute(RecapRoute::class) || hasRoute(PlaylistRoute::class) || hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)
+private fun NavDestination.isPage() = hasRoute(DecadeRoute::class) || hasRoute(LikedRoute::class) || hasRoute(HistoryRoute::class) || hasRoute(SmartRoute::class) || hasRoute(RecapRoute::class) || hasRoute(PlaylistRoute::class) || hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)
