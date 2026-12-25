@@ -217,7 +217,9 @@ jobs:
           PREV=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>/dev/null || true)
           NOTES_ARGS=(--generate-notes)
           if [ -n "$PREV" ] && git rev-parse -q --verify "refs/tags/$PREV" > /dev/null; then
-            git log --no-merges --invert-grep --grep='^CI:' --format='### %s%n%n%b' "$PREV..$GITHUB_SHA" \
+            # The first line is the heading, whether or not there's an empty line after it.
+            git log --no-merges --invert-grep --grep='^CI:' --format='@@commit@@%n%B' "$PREV..$GITHUB_SHA" \
+              | awk '$0 == "@@commit@@" { title = 1; next } title { print "### " $0 "\n"; title = 0; next } { print }' \
               | grep -v -E '^(Co-Authored-By|Claude-Session|Signed-off-by):' > notes.md || true
             if [ -s notes.md ]; then
               printf '\n**Full Changelog**: https://github.com/%s/compare/%s...v%s\n' "$GITHUB_REPOSITORY" "$PREV" "$VERSION" >> notes.md
