@@ -11,38 +11,31 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import app.materialbox.music.data.ThemeMode
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.Font
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import app.materialbox.music.R
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.platform.LocalContext
 import app.materialbox.music.AppContainer
 
 val LocalAppContainer = staticCompositionLocalOf<AppContainer> { error("AppContainer not provided") }
 
 /**
- * Material 3 Expressive: wallpaper-based dynamic color (always available, minSdk 31)
+ * Material 3 Expressive in the colours of the system (the wallpaper on a phone, the accent colour in Windows),
  * with the expressive spring-based motion scheme.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun MusicTheme(mode: ThemeMode = ThemeMode.SYSTEM, pureBlack: Boolean = false, content: @Composable () -> Unit) {
-    val context = LocalContext.current
     val dark = when (mode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
     val black = dark && pureBlack
-    val colors = if (dark) dynamicDarkColorScheme(context).let { if (black) it.pureBlack() else it.standardDark() } else dynamicLightColorScheme(context)
+    val colors = systemColors(dark).let { if (black) it.pureBlack() else if (dark) it.standardDark() else it }
     CompositionLocalProvider(LocalDarkTheme provides dark, LocalPureBlack provides black, LocalPowerSave provides rememberPowerSave()) {
         MaterialExpressiveTheme(
             colorScheme = colors,
@@ -117,12 +110,6 @@ private val AppShapes = Shapes(
     medium = RoundedCornerShape(12.dp),
     large = RoundedCornerShape(20.dp),
     extraLarge = RoundedCornerShape(28.dp),
-)
-
-/** DM Sans, bold weights only: used for headers; body text keeps the system font. */
-val HeaderFont = FontFamily(
-    Font(R.font.dm_sans_semibold, FontWeight.SemiBold),
-    Font(R.font.dm_sans_bold, FontWeight.Bold),
 )
 
 /**

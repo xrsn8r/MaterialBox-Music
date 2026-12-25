@@ -1,0 +1,130 @@
+package app.materialbox.music.ui
+
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.navigation.NavBackStackEntry
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
+import app.materialbox.music.data.AddonAlbum
+import app.materialbox.music.data.MusicParser
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import androidx.compose.runtime.Stable
+import androidx.navigation.NavHostController
+import app.materialbox.music.AppContainer
+
+// Not private: the serializer looks routes up by reflection, and fails on private ones.
+@Serializable internal data object HomeRoute
+@Serializable internal data object LibraryRoute
+@Serializable internal data object SettingsRoute
+@Serializable internal data object SearchRoute
+@Serializable internal data object LikedRoute
+@Serializable internal data class PlaylistRoute(val id: String)
+@Serializable internal data class AlbumRoute(val id: String)
+@Serializable internal data class ArtistRoute(val name: String)
+@Serializable internal data class AddonAlbumRoute(val addon: String, val kind: String, val id: String, val title: String, val artist: String? = null, val year: Int = 0, val cover: String? = null)
+
+/** The app's pages and the ways between them. What's around them, such as the tabs, differs per platform. */
+@Stable
+class AppNav internal constructor(internal val nav: NavHostController, private val container: AppContainer) {
+    internal val spots = CoverSpots()
+    internal var adding by mutableStateOf(false)
+    internal var asking by mutableStateOf(false)
+
+    fun go(route: Any) = nav.navigate(route) {
+        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true; restoreState = true
+    }
+
+    private fun openAlbum(route: Any) = spots.opening { nav.navigate(route) { launchSingleTop = true }; nav.currentBackStackEntry?.id }
+    fun open(a: AddonAlbum) = openAlbum(AddonAlbumRoute(a.addon, a.kind, a.id, a.title, a.artist, a.year ?: 0, a.coverUrl))
+
+    val actions = Actions(
+        album = { openAlbum(AlbumRoute(it.id)) },
+        artist = { name ->
+            // "Only one on top" would replace the artist you came from.
+            val here = nav.currentBackStackEntry?.takeIf { it.destination.hasRoute(ArtistRoute::class) }?.toRoute<ArtistRoute>()?.name
+            if (here != name) nav.navigate(ArtistRoute(name))
+        },
+        play = { songs, start, shuffled ->
+            val chosen = songs.getOrNull(start)
+            val list = container.playable(songs)
+            container.addons.remember(list)
+            container.player.play(list.map { it.id }, list.indexOf(chosen).coerceAtLeast(0), shuffled)
+            songs.map { it.albumId }.distinct().singleOrNull()?.takeIf { it != MusicParser.LOOSE && !songs.first().fromAddon }?.let { id -> container.scope.launch { container.settings.playedAlbum(id) } }
+        },
+        add = { adding = true },
+        liked = { nav.navigate(LikedRoute) { launchSingleTop = true } },
+        playlist = { nav.navigate(PlaylistRoute(it)) { launchSingleTop = true } },
+        ask = { asking = true },
+    )
+}
+
+@Composable
+fun rememberAppNav(): AppNav {
+    val nav = rememberNavController(); val container = LocalAppContainer.current
+    return remember(nav) { AppNav(nav, container) }
+}
+
+@Composable
+fun AppPages(app: AppNav, padding: PaddingValues, modifier: Modifier = Modifier) {
+    val nav = app.nav; val spots = app.spots; val actions = app.actions; val open = app::open
+    fun fromCover(e: NavBackStackEntry) = spots[e.id] != null
+    // The page being left. A page that came from a cover folds into it, and what's underneath stays put.
+    val leave: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
+        if (fromCover(initialState)) ExitTransition.KeepUntilTransitionsFinished
+        else if (initialState.destination.isPage()) slideOutHorizontally { it / 6 } + fadeOut() else fadeOut()
+    }
+    val comeBack: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = { if (fromCover(initialState)) EnterTransition.None else fadeIn() }
+    CompositionLocalProvider(LocalCoverSpots provides spots, LocalOpenArtist provides actions.artist) { NavHost(
+        nav, HomeRoute, modifier.fillMaxSize().sheetBackdrop(),
+        enterTransition = { if (fromCover(targetState)) EnterTransition.None else if (targetState.destination.isPage()) slideInHorizontally { it / 6 } + fadeIn() else fadeIn() },
+        exitTransition = { if (fromCover(targetState)) ExitTransition.KeepUntilTransitionsFinished else fadeOut() },
+        popEnterTransition = comeBack, popExitTransition = leave,
+        // The same for a back swipe, which moves them along with the finger.
+        predictivePopEnterTransition = { comeBack() }, predictivePopExitTransition = { leave() },
+    ) {
+        composable<HomeRoute> { HomeScreen(padding, actions, open) }
+        composable<LibraryRoute> { LibraryScreen(padding, actions) }
+        composable<SettingsRoute> { SettingsScreen(padding) }
+        composable<SearchRoute> { SearchScreen(padding, actions, open) }
+        composable<AlbumRoute> { e -> FromCover(spots[e.id]) { AlbumScreen(e.toRoute<AlbumRoute>().id, padding, actions) { nav.popBackStack() } } }
+        composable<LikedRoute> { LikedScreen(padding, actions) { nav.popBackStack() } }
+        composable<PlaylistRoute> { PlaylistScreen(it.toRoute<PlaylistRoute>().id, padding, actions) { nav.popBackStack() } }
+        composable<AddonAlbumRoute> { e -> val r = e.toRoute<AddonAlbumRoute>(); FromCover(spots[e.id]) { AddonAlbumScreen(AddonAlbum(r.addon, r.kind, r.id, r.title, r.artist, r.year.takeIf { y -> y > 0 }, r.cover), padding, actions) { nav.popBackStack() } } }
+        composable<ArtistRoute> { ArtistScreen(it.toRoute<ArtistRoute>().name, padding, actions, open) { nav.popBackStack() } }
+    } }
+}
+
+/** Sheets that can be opened from anywhere. */
+@Composable
+fun AppSheets(app: AppNav) {
+    val container = LocalAppContainer.current
+    val incoming by container.incoming.collectAsStateWithLifecycle()
+    WatchArrivals()
+    if (app.asking) AskSheet(app.actions.playlist) { app.asking = false }
+    if (app.adding || incoming != null) key(incoming) { AddMusicSheet(incoming, app.actions.playlist) { app.adding = false; container.incoming.value = null } }
+}
+
+private fun androidx.navigation.NavDestination.isPage() = hasRoute(LikedRoute::class) || hasRoute(PlaylistRoute::class) || hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)

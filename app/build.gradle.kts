@@ -75,6 +75,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Everything that isn't about Android itself is shared with the Windows app (../desktop).
+    sourceSets["main"].kotlin.directories.add("../shared/src/main/kotlin")
+
     testOptions {
         unitTests.isIncludeAndroidResources = true
         // Robolectric's graphics and media3's stand-in decoders crash when they share a process.

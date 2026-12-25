@@ -1,6 +1,5 @@
 package app.materialbox.music.ui
 
-import android.content.ActivityNotFoundException
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,7 +9,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -72,7 +70,7 @@ fun SignInScreen() {
 fun SignInPage(code: SignInCode?, problem: String?, waiting: Boolean, onStart: () -> Unit) {
     val links = LocalUriHandler.current
     Column(
-        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+        Modifier.fillMaxSize().belowStatusBar().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(24.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
         Text("MaterialBox Music", style = MaterialTheme.typography.headlineLarge, textAlign = TextAlign.Center)
@@ -91,7 +89,7 @@ fun SignInPage(code: SignInCode?, problem: String?, waiting: Boolean, onStart: (
             }
         }
         if (code != null) {
-            Button({ try { links.openUri(code.page) } catch (_: IllegalArgumentException) {} catch (_: ActivityNotFoundException) {} }, Modifier.widthIn(max = 320.dp).fillMaxWidth().height(56.dp)) { Text("Open TorBox") }
+            Button({ runCatching { links.openUri(code.page) } }, Modifier.widthIn(max = 320.dp).fillMaxWidth().height(56.dp)) { Text("Open TorBox") }
             TextButton(onStart) { Text("Get a new code") }
         } else Button(onStart, Modifier.widthIn(max = 320.dp).fillMaxWidth().height(56.dp), enabled = !waiting) { Text(if (problem != null) "Try again" else "Sign in with TorBox") }
     }

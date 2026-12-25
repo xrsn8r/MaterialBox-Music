@@ -15,35 +15,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
-
-data class NowPlaying(
-    val queue: List<String> = emptyList(),
-    val index: Int = 0,
-    val playing: Boolean = false,
-    /** Playing was asked for, but the song is still loading. */
-    val loading: Boolean = false,
-    val shuffle: Boolean = false,
-    val repeat: Int = Player.REPEAT_MODE_OFF,
-    val durationMs: Long = 0,
-    /** How many songs are still to come, counted up to [ENOUGH]. */
-    val left: Int = 0,
-    /** Music is meant to be playing, even if it's loading or just ran out. */
-    val wanted: Boolean = false,
-    /** Songs in the queue that the endless queue put there. */
-    val added: Set<String> = emptySet(),
-    /** Changes when other songs are played, not when some are added. */
-    val number: Int = 0,
-) {
-    val songId: String? get() = queue.getOrNull(index)
-
-    internal companion object { const val ENOUGH = 10 }
-}
-
-@Serializable
-private data class SavedQueue(val songs: List<String>, val index: Int, val positionMs: Long, val added: Set<String> = emptySet())
 
 /** What the screens use to control the player, and to know what it's doing. All calls are on the main thread. */
 class PlayerConnection(private val context: Context, private val scope: CoroutineScope, private val file: File) {
@@ -137,13 +110,7 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
     fun skipTo(index: Int) = with { it.seekToDefaultPosition(index); wake(it); it.play() }
     fun seekTo(ms: Long) = with { it.seekTo(ms) }
     fun toggleShuffle() = with { it.shuffleModeEnabled = !it.shuffleModeEnabled }
-    fun cycleRepeat() = with {
-        it.repeatMode = when (it.repeatMode) {
-            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-            else -> Player.REPEAT_MODE_OFF
-        }
-    }
+    fun cycleRepeat() = with { it.repeatMode = Repeat.next(it.repeatMode) }
     fun repeatOff() = with { it.repeatMode = Player.REPEAT_MODE_OFF }
     fun stop() = with { startOver(); it.stop(); it.clearMediaItems() }
 

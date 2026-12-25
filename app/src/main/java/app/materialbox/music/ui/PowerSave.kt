@@ -11,11 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalContext
-
-/** True while Battery Saver is on: blur, the ambient glow, trailers and idle animations stop. */
-val LocalPowerSave = staticCompositionLocalOf { false }
 
 @Composable
 fun rememberPowerSave(): Boolean {

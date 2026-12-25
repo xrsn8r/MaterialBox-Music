@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -31,11 +30,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.materialbox.music.BuildConfig
 import app.materialbox.music.data.ThemeMode
 import app.materialbox.music.update.UpdateState
 import app.materialbox.music.update.Updates
@@ -46,7 +43,6 @@ import kotlinx.coroutines.withContext
 @Composable
 fun SettingsScreen(padding: PaddingValues) {
     val container = LocalAppContainer.current
-    val context = LocalContext.current
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
     val state by container.library.state.collectAsStateWithLifecycle()
     var signOut by remember { mutableStateOf(false) }
@@ -55,9 +51,8 @@ fun SettingsScreen(padding: PaddingValues) {
     val saved by container.offline.songs.collectAsStateWithLifecycle()
     val downloaded by produceState(0L, saved.values.count { it.done }) { value = withContext(Dispatchers.IO) { container.offline.bytes } }
     var removeAll by remember { mutableStateOf(false) }
-    fun size(bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(horizontal = 16.dp).padding(padding),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).belowStatusBar().padding(horizontal = 16.dp).padding(padding),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         ScreenTitle("Settings")
@@ -106,12 +101,12 @@ fun SettingsScreen(padding: PaddingValues) {
         }
         Card("Downloads") {
             val done = saved.values.count { it.done }
-            Note(if (done == 0) "Nothing downloaded yet." else "${songCount(done)} on this phone, using ${size(downloaded)}.")
-            Setting("Only on Wi-Fi", "Downloads wait until you're on Wi-Fi", prefs?.wifiOnly == true) { container.settings.setWifiOnly(it) }
+            Note(if (done == 0) "Nothing downloaded yet." else "${songCount(done)} on this $thisDevice, using ${fileSize(downloaded)}.")
+            if (isPhone) Setting("Only on Wi-Fi", "Downloads wait until you're on Wi-Fi", prefs?.wifiOnly == true) { container.settings.setWifiOnly(it) }
             if (saved.isNotEmpty()) FilledTonalButton({ removeAll = true }) { Text("Remove all") }
         }
         Card("Storage") {
-            Note("Songs you've played are kept for a while, so playing them again uses no data. Using ${size(cached)} of up to 2 GB.")
+            Note("Songs you've played are kept for a while, so playing them again uses no data. Using ${fileSize(cached)} of up to 2 GB.")
             FilledTonalButton({ container.scope.launch { withContext(Dispatchers.IO) { container.clearCache() }; cleared++ } }, enabled = cached > 0) { Text("Clear") }
         }
         Card("Updates") {
@@ -127,7 +122,7 @@ fun SettingsScreen(padding: PaddingValues) {
     )
     if (signOut) AlertDialog(
         { signOut = false }, title = { Text("Sign out of TorBox?") },
-        text = { Text("Your music stays in TorBox. This phone forgets your library and removes your downloads.") },
+        text = { Text("Your music stays in TorBox. This $thisDevice forgets your library and removes your downloads.") },
         confirmButton = { TextButton({ signOut = false; container.scope.launch { container.signOut() } }) { Text("Sign out") } },
         dismissButton = { TextButton({ signOut = false }) { Text("Cancel") } },
     )
@@ -149,13 +144,13 @@ private fun Setting(title: String, note: String, on: Boolean, change: suspend (B
 fun UpdateDetails(state: UpdateState, updates: Updates) {
     Note(when (state) {
         UpdateState.Checking -> "Checking…"
-        UpdateState.UpToDate -> "You're up to date (${BuildConfig.VERSION_NAME})"
+        UpdateState.UpToDate -> "You're up to date (${appVersion})"
         is UpdateState.Available -> "Version ${state.update.version} is available"
         is UpdateState.NeedsPermission -> "Allow MB Music to install apps, then come back here."
         is UpdateState.Downloading -> "Downloading ${state.update.version}… ${(state.progress * 100).toInt()}%"
         is UpdateState.Installing -> "Installing ${state.update.version}…"
         is UpdateState.Failed -> state.message
-        UpdateState.Idle -> "Version ${BuildConfig.VERSION_NAME}"
+        UpdateState.Idle -> "Version ${appVersion}"
     })
     val ready = (state as? UpdateState.Available)?.update ?: (state as? UpdateState.NeedsPermission)?.update
     if (state is UpdateState.Available && state.update.notes.isNotEmpty()) Text(state.update.notes, style = MaterialTheme.typography.bodyMedium)

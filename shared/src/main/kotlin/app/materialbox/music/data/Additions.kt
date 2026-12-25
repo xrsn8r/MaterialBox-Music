@@ -1,5 +1,7 @@
 package app.materialbox.music.data
 
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.net.URLDecoder
 import java.security.MessageDigest
 
@@ -28,6 +30,13 @@ sealed interface Addition {
         fun parse(text: String): Addition? = MAGNET.find(text)?.let { Magnet(it.value) }
             ?: WEB.find(text)?.let { Web(it.value) }
             ?: text.trim().takeIf(HASH::matches)?.let { Magnet("magnet:?xt=urn:btih:$it") }
+
+        /** Null when it isn't a torrent file, or too large to be one. */
+        fun readTorrent(name: String, from: InputStream): Torrent? {
+            val out = ByteArrayOutputStream(); val part = ByteArray(64 * 1024)
+            while (out.size() < MAX_TORRENT) { val n = from.read(part); if (n < 0) break; out.write(part, 0, n) }
+            return out.toByteArray().takeIf(::isTorrent)?.let { Torrent(name, it) }
+        }
 
         /** Torrent files are a dictionary with an "info" part; a web page saved by mistake isn't. */
         fun isTorrent(bytes: ByteArray) = bytes.size > 20 && bytes[0] == 'd'.code.toByte() && String(bytes, Charsets.ISO_8859_1).contains("4:info")

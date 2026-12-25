@@ -1,6 +1,6 @@
 package app.materialbox.music
 
-import androidx.media3.common.Player
+import app.materialbox.music.player.Repeat
 import app.materialbox.music.data.Album
 import app.materialbox.music.data.Endless
 import app.materialbox.music.data.LibraryState
@@ -74,7 +74,7 @@ class EndlessTest {
     @Test fun staysAwayWhenItIsNotWanted() = whileRunning {
         mixes = { mix("Dune" to "Saltwind") }
         val one = queue("torrent:Ivy Lane:Harbour")
-        now.value = one.copy(repeat = Player.REPEAT_MODE_ALL); delay(30)
+        now.value = one.copy(repeat = Repeat.ALL); delay(30)
         now.value = one.copy(wanted = false); delay(30)
         on.value = false; now.value = one; delay(30)
         assertTrue(asked.isEmpty() && now.value.added.isEmpty())

@@ -47,7 +47,7 @@ internal class SyncServer(private val http: OkHttpClient, val json: Json) {
 
     suspend fun call(method: String, url: String, token: String? = null, body: String? = null): String {
         val (code, text) = raw(method, url, token, body)
-        if (code == 401 && token != null) throw SyncException("This phone was signed out of the sync server. Sign in again.", 401)
+        if (code == 401 && token != null) throw SyncException("This device was signed out of the sync server. Sign in again.", 401)
         if (code !in 200..299) throw refusal(code, text)
         return text
     }

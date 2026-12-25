@@ -1,0 +1,190 @@
+package app.materialbox.music.ui
+
+import android.content.BroadcastReceiver
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapShader
+import android.graphics.Matrix
+import android.graphics.Shader
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.os.PersistableBundle
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import app.materialbox.music.BuildConfig
+import app.materialbox.music.R
+import app.materialbox.music.data.Addition
+import app.materialbox.music.data.attempt
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.network.NetworkHeaders
+import coil3.network.httpHeaders
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.toBitmap
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+// What the shared screens need from the system. The Windows app has a file with the same functions.
+
+internal const val thisDevice = "phone"
+internal const val isPhone = true
+internal val appVersion: String get() = BuildConfig.VERSION_NAME
+
+/** Live blur is only quick enough on Android 16 and later. */
+internal val canBlur: Boolean get() = Build.VERSION.SDK_INT >= 36
+
+/** The wallpaper's colours. */
+@Composable
+internal fun systemColors(dark: Boolean): ColorScheme = LocalContext.current.let { if (dark) dynamicDarkColorScheme(it) else dynamicLightColorScheme(it) }
+
+/** DM Sans, bold weights only: used for headers; body text keeps the system font. */
+val HeaderFont = FontFamily(
+    Font(R.font.dm_sans_semibold, FontWeight.SemiBold),
+    Font(R.font.dm_sans_bold, FontWeight.Bold),
+)
+
+internal fun Modifier.belowStatusBar() = statusBarsPadding()
+
+/** Loads a picture for its colours, at about [size]. [agent] is what the request calls itself. */
+internal suspend fun loadPixels(context: PlatformContext, url: String, size: Int, agent: String? = null): Pixels? {
+    val request = ImageRequest.Builder(context).data(url).size(size).allowHardware(false).apply { if (agent != null) httpHeaders(NetworkHeaders.Builder().set("User-Agent", agent).build()) }.build()
+    val b = (SingletonImageLoader.get(context).execute(request) as? SuccessResult ?: return null).image.toBitmap()
+    return Pixels(IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) }, b.width, b.height)
+}
+
+internal fun Pixels.toImage(): ImageBitmap = Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()
+
+/** The middle square of [art], [scale] times as large and [left] from the edge, repeating as its own mirror image. */
+internal fun mirrored(art: ImageBitmap, scale: Float, left: Float): Shader {
+    val whole = art.asAndroidBitmap()
+    val edge = minOf(whole.width, whole.height)
+    val square = if (whole.width == whole.height) whole else Bitmap.createBitmap(whole, (whole.width - edge) / 2, (whole.height - edge) / 2, edge, edge)
+    return BitmapShader(square, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply { setLocalMatrix(Matrix().apply { setScale(scale, scale); postTranslate(left, 0f) }) }
+}
+
+@Composable
+internal fun OnBack(enabled: Boolean, onBack: () -> Unit) = BackHandler(enabled, onBack)
+
+/** A back swipe that moves something along with the finger, from 0 to 1. */
+@Composable
+internal fun OnBackSwipe(enabled: Boolean, onProgress: suspend (Float) -> Unit, onCancel: () -> Unit, onBack: () -> Unit) = PredictiveBackHandler(enabled) { progress ->
+    try {
+        progress.collect { onProgress(it.progress) }
+        onBack()
+    } catch (e: CancellationException) { onCancel(); throw e }
+}
+
+@Composable
+internal fun rememberToast(): (String) -> Unit {
+    val context = LocalContext.current
+    return remember(context) { { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+}
+
+@Composable
+internal fun rememberPaste(): suspend () -> String? {
+    val clipboard = LocalClipboard.current; val context = LocalContext.current
+    return { clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString() }
+}
+
+/** For links that can hold a private key: Android is told not to show them in its "copied" preview. */
+@Composable
+internal fun rememberPrivateCopy(): (String) -> Unit {
+    val context = LocalContext.current
+    return { link ->
+        val clip = ClipData.newPlainText("Addon link", link)
+        // The name of ClipDescription.EXTRA_IS_SENSITIVE, which Android 12 doesn't have yet.
+        clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+        // Newer versions of Android say so themselves.
+        if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** Lets you choose a torrent file. [onPicked] gets null when it was something else. */
+@Composable
+internal fun rememberTorrentPicker(onPicked: (Addition.Torrent?) -> Unit): () -> Unit {
+    val container = LocalAppContainer.current; val context = LocalContext.current; val scope = rememberCoroutineScope()
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) scope.launch { onPicked(attempt { container.readTorrent(context, uri) }.getOrNull()) }
+    }
+    return { pick.launch("*/*") }
+}
+
+/** Null on devices whose volume can't be changed. */
+@Composable
+internal fun rememberVolume(): Volume? {
+    val context = LocalContext.current.applicationContext
+    val volume = remember { MediaVolume(context.getSystemService(AudioManager::class.java)) }
+    DisposableEffect(volume) {
+        val receiver = object : BroadcastReceiver() { override fun onReceive(c: Context?, i: Intent?) = volume.look() }
+        ContextCompat.registerReceiver(context, receiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose { context.unregisterReceiver(receiver) }
+    }
+    return volume.takeIf { !it.fixed }
+}
+
+private class MediaVolume(private val audio: AudioManager) : Volume {
+    val fixed = audio.isVolumeFixed
+    private val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+    private fun real() = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+    override var level by mutableFloatStateOf(real().toFloat() / max)
+        private set
+
+    /** The phone only has so many steps. Between two of them the line stays where the finger left it. */
+    fun look() { if ((level * max).roundToInt() != real()) level = real().toFloat() / max }
+
+    override fun set(to: Float) {
+        level = to
+        val step = (to * max).roundToInt()
+        if (step != real()) runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0) }
+    }
+}
+
+/** The player is dark in light mode too, so the clock above it has to turn white while it's open. */
+@Composable
+internal fun LightStatusIcons(sheet: PlayerSheet) {
+    val window = LocalActivity.current?.window ?: return
+    val light = !LocalDarkTheme.current
+    val covering by remember { derivedStateOf { sheet.open.value > 0.9f } }
+    DisposableEffect(window, light, covering) {
+        val bars = WindowCompat.getInsetsController(window, window.decorView)
+        fun set(on: Boolean) { bars.isAppearanceLightStatusBars = on; bars.isAppearanceLightNavigationBars = on }
+        set(light && !covering)
+        onDispose { set(light) }
+    }
+}

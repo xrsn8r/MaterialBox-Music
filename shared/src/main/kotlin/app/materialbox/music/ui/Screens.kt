@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -145,7 +144,7 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, onAddonAlbum: 
             item {
                 Box {
                     CoverHaze(haze, 320.dp)
-                    Column(Modifier.statusBarsPadding()) {
+                    Column(Modifier.belowStatusBar()) {
                         ScreenTitle("Home", Modifier.padding(horizontal = 16.dp)) { AddButton(actions) }
                         if (liked.isNotEmpty() || pinned.isNotEmpty() || quick.isNotEmpty()) Shortcuts(liked.isNotEmpty(), pinned, quick, actions, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
                         if (state.albums.isNotEmpty() || addons.isNotEmpty()) AskRow(state.albums, actions)
@@ -260,7 +259,7 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions) {
     }
     Refreshable(state) {
         LazyVerticalGrid(
-            GridCells.Adaptive(152.dp), Modifier.fillMaxSize().statusBarsPadding(),
+            GridCells.Adaptive(152.dp), Modifier.fillMaxSize().belowStatusBar(),
             contentPadding = padding.sides(), verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             fun line(key: Any, content: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) { content() }
@@ -291,7 +290,7 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions) {
                     }
                 }
                 Shelf.DOWNLOADED -> {
-                    if (downloaded.isEmpty()) line("nothing") { Message("Nothing downloaded yet", "Open an album and tap the arrow next to Shuffle to keep it on your phone.") }
+                    if (downloaded.isEmpty()) line("nothing") { Message("Nothing downloaded yet", "Open an album and tap the arrow next to Shuffle to keep it on your $thisDevice.") }
                     items(downloaded, key = { it.id }) { AlbumCard(it, { actions.album(it) }, Modifier.padding(horizontal = GridEdge)) }
                 }
                 Shelf.ALBUMS -> items(albums, key = { it.id }) { AlbumCard(it, { actions.album(it) }, Modifier.padding(horizontal = GridEdge)) }
@@ -337,8 +336,8 @@ fun AlbumScreen(id: String, padding: PaddingValues, actions: Actions, onBack: ()
     val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
     val added = rememberDownloadedFromAddons()
     val album = state.album(id) ?: added.firstOrNull { it.id == id }
-    if (album == null && id.startsWith(Addons.PREFIX)) { Column(Modifier.statusBarsPadding().padding(horizontal = 16.dp)) { ScreenTitle("Album", onBack = onBack); Message("Nothing downloaded here any more", "You can still find it in its addon.") }; return }
-    if (album == null) { Column(Modifier.statusBarsPadding().padding(horizontal = 16.dp)) { ScreenTitle("Album", onBack = onBack); if (state.loaded) Message("Not in your TorBox any more", "It may have expired or been removed there.") }; return }
+    if (album == null && id.startsWith(Addons.PREFIX)) { Column(Modifier.belowStatusBar().padding(horizontal = 16.dp)) { ScreenTitle("Album", onBack = onBack); Message("Nothing downloaded here any more", "You can still find it in its addon.") }; return }
+    if (album == null) { Column(Modifier.belowStatusBar().padding(horizontal = 16.dp)) { ScreenTitle("Album", onBack = onBack); if (state.loaded) Message("Not in your TorBox any more", "It may have expired or been removed there.") }; return }
     val addons = LocalAppContainer.current.addons
     val installed by addons.installed.collectAsStateWithLifecycle()
     val partial = album.looksPartial && album.artist != null
@@ -358,7 +357,7 @@ internal fun AlbumPage(album: Album, padding: PaddingValues, actions: Actions, o
             item {
                 Box {
                     CoverHaze(cover, 560.dp)
-                    Column(Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 16.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Column(Modifier.belowStatusBar().padding(horizontal = 16.dp, vertical = 16.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.align(Alignment.Start)) { BackButton(onBack) }
                         Cover(album, Modifier.fillMaxWidth(0.68f).onPlaced(LocalPageCover.current), MaterialTheme.shapes.extraLarge)
                         Spacer(Modifier.height(20.dp))
@@ -398,7 +397,7 @@ internal fun SearchScreen(padding: PaddingValues, actions: Actions, onAddonAlbum
     val owned = remember(state.albums) { Owned(state.albums) }
     val more = rememberEverywhere(addons, query, owned)
     var all by remember(query) { mutableStateOf(false) }
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = padding) {
+    LazyColumn(Modifier.fillMaxSize().belowStatusBar(), contentPadding = padding) {
         item { ScreenTitle("Search", Modifier.padding(horizontal = 16.dp)) }
         item {
             TextField(

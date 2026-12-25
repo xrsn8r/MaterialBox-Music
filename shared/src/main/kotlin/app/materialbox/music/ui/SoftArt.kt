@@ -1,5 +1,8 @@
 package app.materialbox.music.ui
 
+import androidx.collection.LruCache
+import coil3.compose.LocalPlatformContext
+import coil3.PlatformContext
 import androidx.compose.ui.Modifier
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateListOf
@@ -11,21 +14,10 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Animatable
 import app.materialbox.music.data.attempt
-import android.content.Context
-import android.graphics.Bitmap
-import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
-import androidx.core.graphics.scale
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
-import coil3.request.allowHardware
-import coil3.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -42,17 +34,12 @@ object SoftArt {
 
     fun cached(url: String?): ImageBitmap? = url?.let { cache[it] }
 
-    suspend fun load(context: Context, url: String): ImageBitmap? {
+    suspend fun load(context: PlatformContext, url: String): ImageBitmap? {
         cached(url)?.let { return it }
-        val request = ImageRequest.Builder(context).data(url).size(SIZE).allowHardware(false).build()
-        val result = SingletonImageLoader.get(context).execute(request) as? SuccessResult ?: return null
+        val p = loadPixels(context, url, SIZE) ?: return null
         return withContext(Dispatchers.Default) {
-            val source = result.image.toBitmap()
-            val h = (SIZE * source.height / source.width.coerceAtLeast(1)).coerceIn(1, SIZE * 3)
-            val small = source.scale(SIZE, h)
-            val pixels = IntArray(SIZE * h)
-            small.getPixels(pixels, 0, SIZE, 0, 0, SIZE, h)
-            Bitmap.createBitmap(blur(pixels, SIZE, h, RADIUS), SIZE, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+            val h = (SIZE * p.height / p.width.coerceAtLeast(1)).coerceIn(1, SIZE * 3)
+            Pixels(blur(p.scaled(SIZE, h).argb, SIZE, h, RADIUS), SIZE, h).toImage()
         }.also { cache.put(url, it) }
     }
 
@@ -108,7 +95,7 @@ private class Layer<T>(val what: T, val alpha: Animatable<Float, AnimationVector
 /** [SoftArt] for an image URL; null until it's ready. */
 @Composable
 fun rememberSoftArt(url: String?): ImageBitmap? {
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val art by produceState(SoftArt.cached(url), url) {
         if (url != null) attempt { SoftArt.load(context, url) }.getOrNull()?.let { value = it }
     }

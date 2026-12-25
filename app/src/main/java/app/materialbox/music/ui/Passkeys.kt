@@ -4,7 +4,6 @@ import android.app.Activity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetPublicKeyCredentialOption
@@ -15,12 +14,6 @@ import androidx.credentials.exceptions.NoCredentialException
 import androidx.credentials.exceptions.domerrors.SecurityError
 import androidx.credentials.exceptions.publickeycredential.GetPublicKeyCredentialDomException
 import app.materialbox.music.sync.SyncException
-
-/** Shows the phone's own passkey prompt: takes the server's options and returns the answer, both as WebAuthn's JSON. */
-internal typealias AskPasskey = suspend (String) -> String
-
-/** Stands in for Android's prompt in tests. */
-internal val LocalAskPasskey = staticCompositionLocalOf<AskPasskey?> { null }
 
 @Composable
 internal fun rememberAskPasskey(): AskPasskey? {

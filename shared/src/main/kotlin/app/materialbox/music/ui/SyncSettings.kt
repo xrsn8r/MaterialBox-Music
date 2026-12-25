@@ -4,7 +4,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TextField
-import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -94,7 +93,7 @@ private fun SignIn(state: SyncState) {
     var address by rememberSaveable(state.server) { mutableStateOf(state.server?.removePrefix("https://").orEmpty()) }
     var code by remember { mutableStateOf<SignInCode?>(null) }
     var waiting by remember { mutableStateOf<Job?>(null) }
-    Quiet("Keeps your liked songs, playlists, addons and settings the same on all your devices, through your MaterialBox server. Everything is locked on this phone first, so the server can't read it.")
+    Quiet("Keeps your liked songs, playlists, addons and settings the same on all your devices, through your MaterialBox server. Everything is locked on this $thisDevice first, so the server can't read it.")
     val c = code
     if (c == null) {
         Field(address, { address = it }, "Your server's address", KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false), hint = "sync.example.com")
@@ -162,7 +161,7 @@ private fun Locked() {
     }
     if (sure) AlertDialog(
         { sure = false }, title = { Text("Start over?") },
-        text = { Text("The server forgets the music synced so far, and gets what's on this phone instead, with a new key. Your other devices keep their music and need the new key to sync again.") },
+        text = { Text("The server forgets the music synced so far, and gets what's on this $thisDevice instead, with a new key. Your other devices keep their music and need the new key to sync again.") },
         confirmButton = { TextButton({ sure = false; doing { sync.startOver() } }) { Text("Start over") } },
         dismissButton = { TextButton({ sure = false }) { Text("Cancel") } },
     )
@@ -179,7 +178,7 @@ private fun Synced(state: SyncState) {
         state.syncing -> "Syncing…"
         state.last == 0L -> "Not synced yet"
         System.currentTimeMillis() - state.last < 60_000 -> "Synced just now"
-        else -> "Synced " + DateUtils.getRelativeTimeSpanString(state.last, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString().replaceFirstChar(Char::lowercase)
+        else -> "Synced " + ago(System.currentTimeMillis() - state.last)
     })
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         FilledTonalButton({ doing { sync.sync() } }, enabled = !state.syncing) { Text("Sync now") }
@@ -196,8 +195,8 @@ private fun Synced(state: SyncState) {
         confirmButton = { TextButton({ showKey = false }) { Text("Done") } },
     )
     if (leaving) AlertDialog(
-        { leaving = false }, title = { Text("Stop syncing on this phone?") },
-        text = { Text("Your liked songs, playlists and addons stay on this phone and on the server. To sign in again you need the sync key, or another device that has it.") },
+        { leaving = false }, title = { Text("Stop syncing on this $thisDevice?") },
+        text = { Text("Your liked songs, playlists and addons stay on this $thisDevice and on the server. To sign in again you need the sync key, or another device that has it.") },
         confirmButton = { TextButton({ leaving = false; container.scope.launch { sync.signOut() } }) { Text("Sign out") } },
         dismissButton = { TextButton({ leaving = false }) { Text("Cancel") } },
     )

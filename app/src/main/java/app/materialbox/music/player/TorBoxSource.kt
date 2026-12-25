@@ -9,8 +9,6 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import app.materialbox.music.data.FileRef
-import app.materialbox.music.data.TorBox
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A song's lasting address, "torbox://torrent/812/3". The player and its cache only ever see this one;
@@ -18,22 +16,6 @@ import java.util.concurrent.ConcurrentHashMap
  */
 fun songUri(id: String): Uri = "torbox://${id.replace(':', '/')}".toUri()
 private fun refOf(uri: Uri): FileRef? = FileRef.parse("${uri.host}:${uri.pathSegments.joinToString(":")}")
-
-/** Download links, asked for when first needed and reused until shortly before TorBox closes them. */
-class Links(private val torbox: TorBox, private val now: () -> Long = System::currentTimeMillis) {
-    private class Link(val url: String, val at: Long)
-    private val known = ConcurrentHashMap<FileRef, Link>()
-
-    fun get(ref: FileRef): String {
-        known[ref]?.takeIf { now() - it.at < GOOD_FOR_MS }?.let { return it.url }
-        return torbox.link(ref).also { known[ref] = Link(it, now()) }
-    }
-
-    fun forget(ref: FileRef) { known.remove(ref) }
-    fun clear() = known.clear()
-
-    private companion object { const val GOOD_FOR_MS = 150 * 60_000L } // TorBox: three hours
-}
 
 /** Reads torbox:// addresses by looking up the link behind them, with one fresh link if the old one was refused. */
 @OptIn(UnstableApi::class)
@@ -51,7 +33,7 @@ class TorBoxSource(private val upstream: DataSource, private val links: Links) :
         return try {
             attempt()
         } catch (e: HttpDataSource.InvalidResponseCodeException) {
-            if (e.responseCode !in REFUSED && e.responseCode < 500) throw e
+            if (!Links.refused(e.responseCode)) throw e
             upstream.close()
             links.forget(ref)
             attempt()
@@ -64,6 +46,4 @@ class TorBoxSource(private val upstream: DataSource, private val links: Links) :
     override fun getResponseHeaders() = upstream.responseHeaders
     override fun close() { uri = null; upstream.close() }
     override fun addTransferListener(listener: TransferListener) = upstream.addTransferListener(listener)
-
-    private companion object { val REFUSED = setOf(401, 403, 404, 410) }
 }

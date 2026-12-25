@@ -1,22 +1,13 @@
 package app.materialbox.music.ui
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.util.LruCache
+import androidx.collection.LruCache
+import coil3.compose.LocalPlatformContext
+import coil3.PlatformContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
 import app.materialbox.music.data.attempt
-import coil3.SingletonImageLoader
-import coil3.network.NetworkHeaders
-import coil3.network.httpHeaders
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
-import coil3.request.allowHardware
-import coil3.toBitmap
 import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -31,14 +22,11 @@ object Ink {
 
     fun cached(url: String?): ImageBitmap? = url?.let(cache::get)
 
-    suspend fun load(context: Context, url: String): ImageBitmap? {
+    suspend fun load(context: PlatformContext, url: String): ImageBitmap? {
         cached(url)?.let { return it }
-        val request = ImageRequest.Builder(context).data(url).size(SIZE).allowHardware(false).httpHeaders(NetworkHeaders.Builder().set("User-Agent", "MaterialBox-Music").build()).build()
-        val result = SingletonImageLoader.get(context).execute(request) as? SuccessResult ?: return null
+        val p = loadPixels(context, url, SIZE, agent = "MaterialBox-Music") ?: return null
         return withContext(Dispatchers.Default) {
-            val source = result.image.toBitmap()
-            val pixels = IntArray(source.width * source.height).also { source.getPixels(it, 0, source.width, 0, 0, source.width, source.height) }
-            strokes(pixels, source.width, source.height)?.let { Bitmap.createBitmap(it.pixels, it.width, it.height, Bitmap.Config.ARGB_8888).asImageBitmap() }
+            strokes(p.argb, p.width, p.height)?.let { Pixels(it.pixels, it.width, it.height).toImage() }
         }?.also { cache.put(url, it) }
     }
 
@@ -71,7 +59,7 @@ object Ink {
 /** The strokes of the signature at [url]; null until they're there, or when there are none. */
 @Composable
 internal fun rememberInk(url: String?): ImageBitmap? {
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val ink by produceState(Ink.cached(url), url) { value = Ink.cached(url) ?: url?.let { attempt { Ink.load(context, it) }.getOrNull() } }
     return ink
 }

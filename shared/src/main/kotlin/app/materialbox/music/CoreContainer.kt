@@ -1,0 +1,223 @@
+package app.materialbox.music
+
+import app.materialbox.music.data.Addition
+import app.materialbox.music.data.AddonAlbum
+import app.materialbox.music.data.Addons
+import app.materialbox.music.data.AiException
+import app.materialbox.music.data.Airlock
+import app.materialbox.music.data.Artists
+import app.materialbox.music.data.CoverSearch
+import app.materialbox.music.data.Discovery
+import app.materialbox.music.data.Endless
+import app.materialbox.music.data.FileRef
+import app.materialbox.music.data.Liked
+import app.materialbox.music.data.LrcLib
+import app.materialbox.music.data.LyricsFinder
+import app.materialbox.music.data.Matching
+import app.materialbox.music.data.MusicLibrary
+import app.materialbox.music.data.OpenRouter
+import app.materialbox.music.data.PlaylistIdeas
+import app.materialbox.music.data.Playlists
+import app.materialbox.music.data.ReadTags
+import app.materialbox.music.data.Release
+import app.materialbox.music.data.Settings
+import app.materialbox.music.data.Song
+import app.materialbox.music.data.Spotify
+import app.materialbox.music.data.TopSong
+import app.materialbox.music.data.TorBox
+import app.materialbox.music.data.TorBoxException
+import app.materialbox.music.data.Unison
+import app.materialbox.music.data.attempt
+import app.materialbox.music.data.nameKey
+import app.materialbox.music.player.Links
+import app.materialbox.music.player.Offline
+import app.materialbox.music.player.PlayerConnection
+import app.materialbox.music.sync.MusicSync
+import app.materialbox.music.sync.SyncedAddons
+import app.materialbox.music.sync.SyncedLikes
+import app.materialbox.music.sync.SyncedPlaylists
+import app.materialbox.music.sync.SyncedSettings
+import app.materialbox.music.update.Updates
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+/** Where everything on the internet is. Tests put their own servers here. */
+data class Services(
+    val torbox: String = "https://api.torbox.app/v1/api", val covers: String = "https://api.deezer.com", val lyrics: String = "https://lrclib.net/api",
+    val unison: String = "https://unison.boidu.dev", val signatures: String = "https://artistsignature.velixir.run",
+    val spotify: String = "https://open.spotify.com", val ai: String = "https://openrouter.ai/api/v1",
+)
+
+/**
+ * Everything the app is made of that's the same on every device. Each platform's AppContainer adds its player,
+ * downloads and updates, and calls [start] once those are there.
+ */
+abstract class CoreContainer(protected val files: File, deviceName: String, services: Services) {
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    protected val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
+
+    abstract val settings: Settings
+    abstract val offline: Offline
+    abstract val player: PlayerConnection
+    abstract val updates: Updates
+    /** Songs you've played, kept for a while. */
+    abstract val cachedBytes: Long
+    abstract fun clearCache()
+    /** Reads the start of a song for its tags, without playing it. */
+    protected abstract suspend fun tagsOf(song: Song): ReadTags?
+    /** Covers are often huge scans; this makes them as large as the player shows them. Null if it isn't a picture. */
+    protected abstract fun shrink(picture: ByteArray): ByteArray?
+    protected abstract fun online(): Boolean
+
+    val torbox: TorBox = TorBox(http, services.torbox) { settings.prefs.value?.token }
+    protected val links = Links(torbox)
+    val addons: Addons = Addons(http, File(files, "addons"), scope, keep = { offline.songs.value.keys })
+    val liked = Liked(File(files, "liked.json"), scope)
+    private val covers = CoverSearch(http, services.covers)
+    private val looksUp get() = settings.prefs.value?.findCovers == true
+    val discovery = Discovery(File(files, "discover.json"), addons, { if (looksUp) covers.similar(it) else emptyList() })
+    val artists = Artists(File(files, "artists"), covers, http, services.signatures)
+    val lyrics = LyricsFinder(File(files, "lyrics"), listOf(LrcLib(http, services.lyrics), Unison(http, services.unison)), off = { settings.prefs.value?.lyricsOff.orEmpty() })
+    val airlock: Airlock = Airlock(File(files, "airlock.json"), scope, torbox, on = { settings.prefs.value?.airlock == true }, turnOff = { settings.setAirlock(false) })
+    val library: MusicLibrary = MusicLibrary(File(files, "library"), torbox, scope, ::tagsOf, ::fetch, ::shrink,
+        saved = { offline.songs.value.filterValues { it.done }.keys },
+        listed = { airlock.look(it) },
+        lookup = { artist, title, single -> if (looksUp) covers.find(artist, title, single) else null },
+        identify = { artist, title -> if (looksUp) covers.albumsOf(artist, title) else emptyList() })
+    val playlists: Playlists = Playlists(File(files, "playlists.json"), scope, Spotify(http, services.spotify), { library.state.value.songs }) { query ->
+        addons.installed.value.filter { it.on }.map { a -> scope.async { attempt { addons.search(a, query).songs } } }.awaitAll()
+    }
+    val ai = OpenRouter(http, services.ai)
+    val sync: MusicSync by lazy { MusicSync(http, File(files, "sync.json"), scope, "$deviceName · MB Music".take(40), listOf(SyncedLikes(liked), SyncedPlaylists(playlists), SyncedAddons(addons), SyncedSettings(settings))) }
+
+    /** Has the chosen model make a playlist. Its songs are then looked for like imported ones. */
+    suspend fun makePlaylist(ask: String, mineOnly: Boolean): String {
+        val prefs = settings.prefs.value
+        val key = prefs?.aiKey ?: throw AiException("Add your OpenRouter key first.")
+        val model = prefs.aiModel ?: throw AiException("Choose a model first.")
+        val state = library.state.value
+        val request = PlaylistIdeas.request(ask, state.albums, prefs.recent.mapNotNull(state::album), liked.songs.value)
+        return playlists.create(PlaylistIdeas.parse(ai.ask(key, model, PlaylistIdeas.system(mineOnly), request, PlaylistIdeas.schema)), ask.trim(), mineOnly)
+    }
+
+    /** Asks every addon that's on, at once. One that doesn't answer is left out. */
+    private suspend fun askAddons(query: String) = coroutineScope { addons.installed.value.filter { it.on }.map { a -> async { attempt { addons.search(a, query) }.getOrNull() } }.awaitAll().filterNotNull() }
+
+    /** The same recording in one of the addons, or null when none of them surely has it. */
+    suspend fun findSong(top: TopSong): Song? = Matching.judge(top.title, listOf(top.artist), top.durationMs, askAddons(Matching.query(top.title, listOf(top.artist))).flatMap { it.songs }).sure
+
+    suspend fun findAlbum(release: Release): AddonAlbum? {
+        val key = nameKey(release.title, release.artist)
+        return askAddons("${release.artist} ${release.title}").flatMap { it.albums }.filter { it.kind == "album" && nameKey(it.title, it.artist) == key }.let { all -> all.firstOrNull { it.year == release.year } ?: all.firstOrNull() }
+    }
+
+    /** A link or torrent file that another app opened or shared, waiting to be added. */
+    val incoming = MutableStateFlow<Addition?>(null)
+    val endless: Endless by lazy { Endless(player.now, settings.prefs.map { it?.endless == true }, { library.state.value }, ::song,
+        related = { if (looksUp) covers.mix(it) else emptyList() },
+        search = { if (settings.prefs.value?.endlessAddons == true && addons.installed.value.any { it.on }) ::findSong else null },
+        reachable = ::reachable,
+        add = { song, queue -> addons.remember(listOf(song)); player.extend(song.id, queue) }) }
+    /** Why the current song isn't playing, in words for the screen. */
+    val playbackError = MutableStateFlow<String?>(null)
+
+    /** A song by its id, from the library or an addon. */
+    fun song(id: String): Song? = library.state.value.songs[id] ?: addons.songs.value[id]
+
+    protected fun start(connectPlayer: Boolean) {
+        scope.launch { endless.run() }
+        // Addons that save what you play into TorBox take a moment to do it.
+        scope.launch {
+            addons.opened.conflate().collect {
+                for (wait in listOf(20_000L, 60_000L)) { delay(wait); if (settings.prefs.value?.airlock == true) library.refresh(quiet = true) }
+            }
+        }
+        scope.launch {
+            liked.load()
+            library.load()
+            addons.load()
+            discovery.load()
+            offline.load()
+            playlists.load()
+            airlock.load()
+            sync.start(merge(liked.stars, playlists.all, addons.installed, settings.changes), startOver = liked.unreadable || playlists.unreadable || addons.unreadable)
+            if (connectPlayer) player.connect()
+            if (settings.prefs.first { it != null }?.token != null) library.refresh()
+        }
+    }
+
+    suspend fun keepInAirlock(on: Boolean) {
+        airlock.forget()
+        settings.setAirlock(on)
+        if (on) library.refresh(quiet = true)
+    }
+
+    suspend fun signIn(token: String) {
+        settings.setToken(token)
+        settings.prefs.first { it?.token == token }
+        library.refresh()
+    }
+
+    suspend fun signOut() {
+        player.stop()
+        offline.removeAll()
+        settings.setToken(null)
+        links.clear()
+        library.clear()
+        airlock.forget()
+        discovery.clear()
+        withContext(Dispatchers.IO) { clearCache() }
+    }
+
+    /** Looks for albums by the artists you've played or starred lately. */
+    suspend fun discover(force: Boolean = false) {
+        val state = library.state.value
+        val taste = settings.prefs.value?.recent.orEmpty().mapNotNull { state.album(it)?.artist } + addons.songs.value.values.reversed().mapNotNull { it.artist } +
+            liked.songs.value.mapNotNull { it.artist } + state.albums.mapNotNull { it.artist }
+        discovery.refresh(state.albums, taste.asSequence().filter { !it.startsWith("Various", ignoreCase = true) }.distinctBy(CoverSearch::plain).take(10).toList(), force)
+    }
+
+    fun download(songs: List<Song>) {
+        // An addon's songs are only known from its answers, so what they're called is kept too.
+        addons.remember(songs)
+        offline.download(songs.map { it.id })
+    }
+
+    private suspend fun fetch(ref: FileRef): ByteArray = runInterruptible(Dispatchers.IO) {
+        http.newCall(Request.Builder().url(links.get(ref)).build()).execute().use {
+            if (!it.isSuccessful) { links.forget(ref); throw TorBoxException("Couldn't load the cover", it.code) }
+            it.body.bytes()
+        }
+    }
+
+    /** Without a connection only the downloaded songs can play, so the rest are left out. */
+    fun playable(songs: List<Song>): List<Song> = reachable(songs).ifEmpty { songs }
+
+    private fun reachable(songs: List<Song>): List<Song> {
+        if (online()) return songs
+        val saved = offline.songs.value
+        return songs.filter { saved[it.id]?.done == true }
+    }
+
+    protected companion object {
+        const val CACHE_BYTES = 2L * 1024 * 1024 * 1024
+        const val COVER_PX = 1000
+    }
+}

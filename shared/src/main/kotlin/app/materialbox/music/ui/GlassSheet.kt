@@ -1,6 +1,5 @@
 package app.materialbox.music.ui
 
-import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -62,7 +61,7 @@ fun GlassSheet(
     sheetState: SheetState = rememberModalBottomSheetState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val backdrop = LocalSheetBackdrop.current?.takeIf { Build.VERSION.SDK_INT >= 36 && !LocalPowerSave.current }
+    val backdrop = LocalSheetBackdrop.current?.takeIf { canBlur && !LocalPowerSave.current }
     if (backdrop != null) DisposableEffect(backdrop) {
         backdrop.sheets++
         onDispose { backdrop.sheets-- }

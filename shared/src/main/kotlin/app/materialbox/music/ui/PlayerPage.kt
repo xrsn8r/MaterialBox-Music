@@ -24,14 +24,6 @@ import app.materialbox.music.data.Endless
 import app.materialbox.music.AppContainer
 import androidx.compose.material3.Switch
 import androidx.compose.material.icons.rounded.AllInclusive
-import android.content.BroadcastReceiver
-import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.media.AudioManager
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.LocalActivity
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -59,7 +51,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
@@ -99,7 +90,6 @@ import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -126,7 +116,6 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -139,15 +128,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.util.lerp
-import androidx.core.content.ContextCompat
-import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.Player
 import app.materialbox.music.data.Album
 import app.materialbox.music.data.Song
 import app.materialbox.music.player.NowPlaying
+import app.materialbox.music.player.Repeat
 import kotlin.math.roundToInt
-import kotlinx.coroutines.CancellationException
 
 /** What fills the player page above the controls. Those with an icon are parts of the pill at the bottom. */
 enum class PlayerView(val label: String, val icon: ImageVector?) {
@@ -165,13 +151,8 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
     val cover = rememberCover(album, song)
     var view by rememberSaveable { mutableStateOf(PlayerView.COVER) }
     var finding by remember(song.id) { mutableStateOf(false) }
-    PredictiveBackHandler(sheet.shown) { progress ->
-        try {
-            progress.collect { sheet.open.snapTo(1f - it.progress * 0.25f) }
-            sheet.close()
-        } catch (e: CancellationException) { sheet.open(); throw e }
-    }
-    BackHandler(sheet.shown && view != PlayerView.COVER) { view = PlayerView.COVER }
+    OnBackSwipe(sheet.shown, { sheet.open.snapTo(1f - it * 0.25f) }, onCancel = { sheet.open() }) { sheet.close() }
+    OnBack(sheet.shown && view != PlayerView.COVER) { view = PlayerView.COVER }
     LightStatusIcons(sheet)
     CompositionLocalProvider(LocalDarkTheme provides true, LocalPureBlack provides false) {
         ArtworkTheme(rememberArtworkSeed(cover) ?: 0xFF606070.toInt()) {
@@ -183,7 +164,7 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                 ) {
                     val wide = maxWidth > maxHeight
                     Backdrop(cover)
-                    val frame = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()
+                    val frame = Modifier.fillMaxSize().belowStatusBar().navigationBarsPadding()
                     val title: @Composable (Modifier, Boolean) -> Unit = { m, large -> SongTitle(now, song, album, sheet, actions, large, { finding = true }, m) }
                     val body: @Composable (Modifier) -> Unit = { m -> Body(view, now, song, { finding = true }, m) }
                     if (wide) Row(frame.padding(24.dp), horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -205,20 +186,6 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                 }
             }
         }
-    }
-}
-
-/** The page is dark in light mode too, so the clock above it has to turn white while it's open. */
-@Composable
-private fun LightStatusIcons(sheet: PlayerSheet) {
-    val window = LocalActivity.current?.window ?: return
-    val light = !LocalDarkTheme.current
-    val covering by remember { derivedStateOf { sheet.open.value > 0.9f } }
-    DisposableEffect(window, light, covering) {
-        val bars = WindowCompat.getInsetsController(window, window.decorView)
-        fun set(on: Boolean) { bars.isAppearanceLightStatusBars = on; bars.isAppearanceLightNavigationBars = on }
-        set(light && !covering)
-        onDispose { set(light) }
     }
 }
 
@@ -349,8 +316,8 @@ private fun More(now: NowPlaying, song: Song, toArtist: (() -> Unit)?, toAlbum: 
         DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) {
             // These two stay open, so you can see what you've set.
             DropdownMenuItem({ Text("Shuffle") }, { player.toggleShuffle() }, Modifier.semantics { stateDescription = if (now.shuffle) "On" else "Off" }, leadingIcon = { Icon(Icons.Rounded.Shuffle, null) }, trailingIcon = { if (now.shuffle) Icon(Icons.Rounded.Check, null) })
-            val repeat = when (now.repeat) { Player.REPEAT_MODE_ONE -> "Repeat this song"; Player.REPEAT_MODE_ALL -> "Repeat the queue"; else -> "Repeat" }
-            DropdownMenuItem({ Text(repeat) }, { player.cycleRepeat() }, leadingIcon = { Icon(if (now.repeat == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, null) }, trailingIcon = { if (now.repeat != Player.REPEAT_MODE_OFF) Icon(Icons.Rounded.Check, null) })
+            val repeat = when (now.repeat) { Repeat.ONE -> "Repeat this song"; Repeat.ALL -> "Repeat the queue"; else -> "Repeat" }
+            DropdownMenuItem({ Text(repeat) }, { player.cycleRepeat() }, leadingIcon = { Icon(if (now.repeat == Repeat.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, null) }, trailingIcon = { if (now.repeat != Repeat.OFF) Icon(Icons.Rounded.Check, null) })
             val prefs by container.settings.prefs.collectAsStateWithLifecycle()
             val endless = prefs?.endless == true
             DropdownMenuItem({ Text("Endless queue") }, { setEndless(container, !endless) }, Modifier.semantics { stateDescription = if (endless) "On" else "Off" }, leadingIcon = { Icon(Icons.Rounded.AllInclusive, null) }, trailingIcon = { if (endless) Icon(Icons.Rounded.Check, null) })
@@ -398,7 +365,7 @@ private fun Controls(now: NowPlaying, song: Song, view: PlayerView, modifier: Mo
             }
             Tile("Next", 28.dp, Tint, Modifier.weight(1f), { player.next() }) { Icon(Icons.Rounded.SkipNext, null, Modifier.size(32.dp)) }
         }
-        if (volume) Volume(Modifier.padding(bottom = 10.dp))
+        if (volume) VolumeLine(Modifier.padding(bottom = 10.dp))
         fun turn(to: PlayerView) = onView(if (view == to) PlayerView.COVER else to)
         Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             val parts = PlayerView.entries.filter { it.icon != null }
@@ -509,30 +476,15 @@ private fun PillPart(icon: ImageVector, label: String, on: Boolean, first: Boole
     }
 }
 
-/** The phone's own media volume, so the buttons on its side move this too. */
+/** How loud music plays: on a phone its own media volume, so the buttons on its side move this too. */
+interface Volume { val level: Float; fun set(to: Float) }
+
 @Composable
-private fun Volume(modifier: Modifier) {
-    val context = LocalContext.current.applicationContext
-    val audio = remember { context.getSystemService(AudioManager::class.java) }
-    if (audio.isVolumeFixed) return
-    val max = remember { audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
-    fun real() = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
-    var shown by remember { mutableFloatStateOf(real().toFloat() / max) }
-    DisposableEffect(Unit) {
-        val receiver = object : BroadcastReceiver() {
-            // The phone only has so many steps. Between two of them the line stays where the finger left it.
-            override fun onReceive(c: Context?, i: Intent?) { if ((shown * max).roundToInt() != real()) shown = real().toFloat() / max }
-        }
-        ContextCompat.registerReceiver(context, receiver, IntentFilter("android.media.VOLUME_CHANGED_ACTION"), ContextCompat.RECEIVER_NOT_EXPORTED)
-        onDispose { context.unregisterReceiver(receiver) }
-    }
+private fun VolumeLine(modifier: Modifier) {
+    val volume = rememberVolume() ?: return
     Row(modifier.fillMaxWidth().height(48.dp).background(Tint, RoundedCornerShape(24.dp)).padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(Icons.AutoMirrored.Rounded.VolumeDown, null, Modifier.size(20.dp), tint = Soft)
-        Line(shown, "Volume", "${(shown * 100).roundToInt()}%", Modifier.weight(1f)) {
-            shown = it
-            val step = (it * max).roundToInt()
-            if (step != real()) runCatching { audio.setStreamVolume(AudioManager.STREAM_MUSIC, step, 0) }
-        }
+        Line(volume.level, "Volume", "${(volume.level * 100).roundToInt()}%", Modifier.weight(1f)) { volume.set(it) }
         Icon(Icons.AutoMirrored.Rounded.VolumeUp, null, Modifier.size(20.dp), tint = Soft)
     }
 }
@@ -588,7 +540,7 @@ private fun EndlessRow(now: NowPlaying) {
             Text("Endless queue", style = MaterialTheme.typography.bodyLarge)
             Text(when {
                 !on -> "The music stops after the last song"
-                now.repeat != Player.REPEAT_MODE_OFF -> "Waits while repeat is on"
+                now.repeat != Repeat.OFF -> "Waits while repeat is on"
                 state == Endless.State.LOOKING -> "Looking for related songs…"
                 state == Endless.State.NOTHING -> "No related songs found so far"
                 else -> "Related songs join before the last one ends"

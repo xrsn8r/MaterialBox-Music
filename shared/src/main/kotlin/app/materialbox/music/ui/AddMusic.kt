@@ -1,8 +1,5 @@
 package app.materialbox.music.ui
 
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -35,8 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboard
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -60,8 +55,7 @@ fun AddMusicSheet(start: Addition?, onPlaylist: (String) -> Unit = {}, onDismiss
 @Composable
 fun AddMusic(start: Addition?, onPlaylist: (String) -> Unit = {}, onAdded: () -> Unit) {
     val container = LocalAppContainer.current
-    val context = LocalContext.current
-    val clipboard = LocalClipboard.current
+    val paste = rememberPaste()
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf(when (start) { is Addition.Magnet -> start.link; is Addition.Web -> start.url; else -> "" }) }
     var file by remember { mutableStateOf(start as? Addition.Torrent) }
@@ -70,12 +64,7 @@ fun AddMusic(start: Addition?, onPlaylist: (String) -> Unit = {}, onAdded: () ->
     val spotify = file == null && remember(text) { Spotify.isLink(text) }
     val what = if (spotify) null else file ?: remember(text) { Addition.parse(text) }
     val ready by produceState(false, what) { value = false; if (what != null) value = attempt { container.torbox.isReady(what) }.getOrDefault(false) }
-    val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) scope.launch {
-            problem = null
-            file = attempt { container.readTorrent(context, uri) }.getOrNull().also { if (it == null) problem = "That isn't a torrent file." }
-        }
-    }
+    val pick = rememberTorrentPicker { problem = if (it == null) "That isn't a torrent file." else null; file = it }
     Column(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Add music", style = MaterialTheme.typography.headlineSmall)
         Text(if (spotify) "The songs of this Spotify playlist are found in your TorBox and addons." else "TorBox fetches it, and it shows up in your library.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -89,7 +78,7 @@ fun AddMusic(start: Addition?, onPlaylist: (String) -> Unit = {}, onAdded: () ->
             text, { text = it; problem = null }, Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, maxLines = 3,
             placeholder = { Text("Magnet, web or Spotify playlist link") },
             trailingIcon = {
-                if (text.isEmpty()) IconButton({ scope.launch { clipboard.getClipEntry()?.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.let { text = it.toString() } } }) { Icon(Icons.Rounded.ContentPaste, "Paste") }
+                if (text.isEmpty()) IconButton({ scope.launch { paste()?.let { text = it } } }) { Icon(Icons.Rounded.ContentPaste, "Paste") }
                 else IconButton({ text = ""; problem = null }) { Icon(Icons.Rounded.Close, "Clear") }
             },
             colors = TextFieldDefaults.colors(
@@ -124,7 +113,7 @@ fun AddMusic(start: Addition?, onPlaylist: (String) -> Unit = {}, onAdded: () ->
             },
             Modifier.fillMaxWidth().height(56.dp), enabled = what != null && !busy,
         ) { Text(if (busy) "Adding…" else "Add to TorBox") }
-        if (file == null && !spotify) FilledTonalButton({ pick.launch("*/*") }, Modifier.fillMaxWidth().height(56.dp), enabled = !busy) { Text("Choose a torrent file") }
+        if (file == null && !spotify) FilledTonalButton({ pick() }, Modifier.fillMaxWidth().height(56.dp), enabled = !busy) { Text("Choose a torrent file") }
         if (!spotify) Text("Only add music you have the right to use.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

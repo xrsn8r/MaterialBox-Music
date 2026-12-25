@@ -1,12 +1,13 @@
 package app.materialbox.music.ui
 
+import coil3.compose.LocalPlatformContext
+import coil3.PlatformContext
 import app.materialbox.music.data.attempt
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.LaunchedEffect
 import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.lerp
-import android.content.Context
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -17,12 +18,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
-import coil3.SingletonImageLoader
-import coil3.request.ImageRequest
-import coil3.request.SuccessResult
-import coil3.request.allowHardware
-import coil3.toBitmap
 import com.materialkolor.dynamiccolor.MaterialDynamicColors
 import com.materialkolor.hct.Hct
 import com.materialkolor.quantize.QuantizerCelebi
@@ -42,20 +37,10 @@ object ArtworkColors {
     private const val NONE = 0
 
     /** Seed colour for an image, or null if it can't be loaded or has no usable colour. */
-    suspend fun seed(context: Context, url: String): Int? {
+    suspend fun seed(context: PlatformContext, url: String): Int? {
         seeds[url]?.let { return it.takeIf { s -> s != NONE } }
-        val request = ImageRequest.Builder(context)
-            .data(url)
-            .size(96)
-            .allowHardware(false)
-            .build()
-        val result = SingletonImageLoader.get(context).execute(request) as? SuccessResult ?: return null
-        val seed = withContext(Dispatchers.Default) {
-            val bitmap = result.image.toBitmap()
-            val pixels = IntArray(bitmap.width * bitmap.height)
-            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-            seedFromPixels(pixels)
-        }
+        val picture = loadPixels(context, url, 96) ?: return null
+        val seed = withContext(Dispatchers.Default) { seedFromPixels(picture.argb) }
         seeds[url] = seed ?: NONE
         return seed
     }
@@ -129,7 +114,7 @@ object ArtworkColors {
 /** Seed colour of an image URL; null while loading or when the image has none. */
 @Composable
 fun rememberArtworkSeed(url: String?): Int? {
-    val context = LocalContext.current
+    val context = LocalPlatformContext.current
     val seed by produceState<Int?>(null, url) {
         value = url?.let { attempt { ArtworkColors.seed(context, it) }.getOrNull() }
     }

@@ -1,11 +1,5 @@
 package app.materialbox.music.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.os.Build
-import android.os.PersistableBundle
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,7 +8,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
@@ -52,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -119,7 +111,7 @@ internal fun AddonAlbumScreen(of: AddonAlbum, padding: PaddingValues, actions: A
     val answer by produceState<Answer<Album>>(null, of, tries) { value = null; value = attempt { addons.album(of) } }
     val album = answer?.getOrNull()
     if (album != null && album.songs.isNotEmpty()) return AlbumPage(album, padding, actions, onBack)
-    Column(Modifier.statusBarsPadding().padding(horizontal = 16.dp)) {
+    Column(Modifier.belowStatusBar().padding(horizontal = 16.dp)) {
         ScreenTitle(of.title, onBack = onBack)
         val now = answer
         when {
@@ -130,20 +122,10 @@ internal fun AddonAlbumScreen(of: AddonAlbum, padding: PaddingValues, actions: A
     }
 }
 
-/** An addon's link can hold a private key, so Android is told not to show it in its "copied" preview. */
-private fun copyPrivately(context: Context, link: String) {
-    val clip = ClipData.newPlainText("Addon link", link)
-    // The name of ClipDescription.EXTRA_IS_SENSITIVE, which Android 12 doesn't have yet.
-    clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-    context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
-    // Newer versions of Android say so themselves.
-    if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
-}
-
 /** The box for an addon's link, and the ones that are already here. */
 @Composable
 fun AddonSettings() {
-    val context = LocalContext.current
+    val copy = rememberPrivateCopy()
     val container = LocalAppContainer.current
     val installed by container.addons.installed.collectAsStateWithLifecycle()
     var link by remember { mutableStateOf("") }
@@ -170,7 +152,7 @@ fun AddonSettings() {
                     var menu by remember { mutableStateOf(false) }
                     IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More for ${a.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.large) {
-                        DropdownMenuItem({ Text("Copy link") }, { menu = false; copyPrivately(context, a.manifest) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) })
+                        DropdownMenuItem({ Text("Copy link") }, { menu = false; copy(a.manifest) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) })
                         DropdownMenuItem({ Text("Remove") }, { menu = false; removing = a }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
                     }
                 }

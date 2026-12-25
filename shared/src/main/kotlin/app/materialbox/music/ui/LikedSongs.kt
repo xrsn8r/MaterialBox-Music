@@ -1,18 +1,14 @@
 package app.materialbox.music.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -57,7 +53,7 @@ fun LikedScreen(padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
     val saved by container.offline.songs.collectAsStateWithLifecycle()
     val songs = remember(liked, state.songs, addons, saved) { liked.now(state.songs, addons, saved.filterValues { it.done }.keys) }
     val playable = songs.filter { it.second }.map { it.first }
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = padding) {
+    LazyColumn(Modifier.fillMaxSize().belowStatusBar(), contentPadding = padding) {
         item("title") { ScreenTitle("Liked Songs", Modifier.padding(horizontal = 16.dp), onBack) }
         if (songs.isEmpty()) item("none") { Message("No liked songs yet", "Tap the star on the player, and the song goes here.") }
         if (playable.isNotEmpty()) item("play") {

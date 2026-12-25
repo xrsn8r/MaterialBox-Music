@@ -1,6 +1,6 @@
 package app.materialbox.music.data
 
-import androidx.media3.common.Player
+import app.materialbox.music.player.Repeat
 import app.materialbox.music.player.NowPlaying
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -41,7 +41,7 @@ class Endless(
     /** Songs that were looked for already, so none is searched for twice. */
     private val tried = HashSet<String>()
 
-    suspend fun run() = combine(now, on) { n, on -> n.number.takeIf { on && n.wanted && n.repeat == Player.REPEAT_MODE_OFF && n.songId != null } }.distinctUntilChanged().collectLatest { queue ->
+    suspend fun run() = combine(now, on) { n, on -> n.number.takeIf { on && n.wanted && n.repeat == Repeat.OFF && n.songId != null } }.distinctUntilChanged().collectLatest { queue ->
         _state.value = State.IDLE
         if (queue == null) return@collectLatest
         var inVain = 0

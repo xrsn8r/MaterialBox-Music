@@ -36,9 +36,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.Executors
 
-/** A song that is, or will be, on the phone for good. */
-data class Saved(val done: Boolean, val progress: Float = 0f, val failed: Boolean = false)
-
 /**
  * Songs downloaded to the phone. They're kept apart from the songs you happened to play, under the
  * same lasting address, and stay until removed here.

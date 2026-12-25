@@ -147,7 +147,7 @@ class ScreensTest {
     /** Whether the second lyrics collection has times for every word. */
     private var byWord = false
 
-    private val container by lazy { AppContainer(RuntimeEnvironment.getApplication(), torbox.url, connectPlayer = false, coverUrl = torbox.url, lyricsUrl = torbox.url, unisonUrl = torbox.url + "/unison", signatureUrl = torbox.url + "/sign", spotifyUrl = torbox.url, aiUrl = torbox.url + "/ai") }
+    private val container by lazy { AppContainer(RuntimeEnvironment.getApplication(), Services(torbox.url, torbox.url, torbox.url, torbox.url + "/unison", torbox.url + "/sign", torbox.url, torbox.url + "/ai"), connectPlayer = false) }
     /** The first use of pictures has to be on the main thread, or Robolectric's graphics abort the process. */
     @Before fun warmUp() {
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocateDirect(4))

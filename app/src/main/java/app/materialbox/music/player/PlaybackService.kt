@@ -108,17 +108,8 @@ class PlaybackService : MediaSessionService() {
     }
 }
 
-/** The connection is fine, but whoever has the file won't hand it over. */
 @OptIn(UnstableApi::class)
-internal fun refused(e: HttpDataSource.InvalidResponseCodeException): String {
-    val torbox = e.dataSpec.uri.host.orEmpty().endsWith("torbox.app")
-    val who = if (torbox) "TorBox" else "The server with this song"; val song = if (torbox) "this song" else "it"
-    return when (e.responseCode) {
-        429 -> "$who is getting too many requests. Try again in a minute."
-        in 500..599 -> "$who can't open $song right now (error ${e.responseCode}). Try again later."
-        else -> "$who didn't hand $song over (error ${e.responseCode})."
-    }
-}
+internal fun refused(e: HttpDataSource.InvalidResponseCodeException): String = Links.refusal(e.responseCode, torbox = e.dataSpec.uri.host.orEmpty().endsWith("torbox.app"))
 
 @OptIn(UnstableApi::class)
 internal fun readTags(found: List<androidx.media3.common.Metadata>, durationMs: Long): ReadTags {

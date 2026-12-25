@@ -1,15 +1,9 @@
 package app.materialbox.music.ui
 
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.ImageBitmap
-import android.graphics.Shader
-import android.graphics.Matrix
-import android.graphics.BitmapShader
-import android.graphics.Bitmap
 import androidx.compose.runtime.CompositionLocalProvider
-import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -30,7 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -66,7 +59,6 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -99,7 +91,7 @@ private class Top(val about: TopSong, val song: Song?)
 @Composable
 internal fun ArtistScreen(name: String, padding: PaddingValues, actions: Actions, onAddonAlbum: (AddonAlbum) -> Unit, onBack: () -> Unit) {
     val container = LocalAppContainer.current
-    val context = LocalContext.current
+    val say = rememberToast()
     val scope = rememberCoroutineScope()
     val state by container.library.state.collectAsStateWithLifecycle()
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
@@ -132,7 +124,7 @@ internal fun ArtistScreen(name: String, padding: PaddingValues, actions: Actions
             .filter { it.song != null || on.isNotEmpty() }
     }
     var looking by remember(name) { mutableStateOf<Any?>(null) }
-    fun sorry(what: String) = Toast.makeText(context, "None of your addons have $what", Toast.LENGTH_SHORT).show()
+    fun sorry(what: String) = say("None of your addons have $what")
     fun play(t: Top) {
         fun from(song: Song, all: List<Top>) { val list = all.mapNotNull { if (it.about == t.about) song else it.song }; actions.play(list, list.indexOf(song).coerceAtLeast(0), false) }
         if (t.song != null) return from(t.song, top)
@@ -230,8 +222,8 @@ private fun Header(name: String, picture: String?, /** Leaves room for a photo. 
         // Dark enough for the clock at the top, and the page's own colour behind the name.
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to page.copy(alpha = 0.45f), 0.16f to page.copy(alpha = 0f), 0.42f to page.copy(alpha = 0f), 0.66f to page.copy(alpha = 0.55f), 0.84f to page.copy(alpha = 0.9f), 1f to page)))
     }
-    Box(Modifier.statusBarsPadding().padding(16.dp)) { BackButton(onBack) }
-    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().then(if (tall) Modifier.padding(top = size * 0.62f) else Modifier.statusBarsPadding().padding(top = 80.dp)).padding(horizontal = 16.dp).padding(bottom = 12.dp).heightIn(min = if (tall) size * 0.5f else 0.dp), verticalArrangement = Arrangement.Bottom) {
+    Box(Modifier.belowStatusBar().padding(16.dp)) { BackButton(onBack) }
+    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().then(if (tall) Modifier.padding(top = size * 0.62f) else Modifier.belowStatusBar().padding(top = 80.dp)).padding(horizontal = 16.dp).padding(bottom = 12.dp).heightIn(min = if (tall) size * 0.5f else 0.dp), verticalArrangement = Arrangement.Bottom) {
         val strokes = rememberInk(signature)
         AnimatedVisibility(strokes != null, enter = fadeIn(tween(700))) {
             if (strokes != null) Image(strokes, "Signature of $name", Modifier.padding(bottom = 10.dp).size(signatureSize(strokes.width, strokes.height)), colorFilter = ColorFilter.tint(ink.copy(alpha = 0.92f)), alignment = Alignment.CenterStart)
@@ -303,14 +295,6 @@ private fun Similar(artist: OtherArtist, onClick: () -> Unit) = Column(Modifier.
 @Composable
 private fun rememberMirrored(art: ImageBitmap, size: Dp, left: Dp): Brush {
     val density = LocalDensity.current
-    return remember(art, size, left, density) {
-        // Photos are shown square, whatever shape the file has.
-        val whole = art.asAndroidBitmap()
-        val edge = minOf(whole.width, whole.height)
-        val square = if (whole.width == whole.height) whole else Bitmap.createBitmap(whole, (whole.width - edge) / 2, (whole.height - edge) / 2, edge, edge)
-        val scale = with(density) { size.toPx() } / edge
-        ShaderBrush(BitmapShader(square, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR).apply {
-            setLocalMatrix(Matrix().apply { setScale(scale, scale); postTranslate(with(density) { left.toPx() }, 0f) })
-        })
-    }
+    // Photos are shown square, whatever shape the file has.
+    return remember(art, size, left, density) { with(density) { ShaderBrush(mirrored(art, size.toPx() / minOf(art.width, art.height), left.toPx())) } }
 }
