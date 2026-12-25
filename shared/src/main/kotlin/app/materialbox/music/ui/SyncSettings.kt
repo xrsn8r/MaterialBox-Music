@@ -181,7 +181,7 @@ private fun Synced(state: SyncState) {
         else -> "Synced " + ago(System.currentTimeMillis() - state.last)
     })
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        FilledTonalButton({ doing { sync.sync() } }, enabled = !state.syncing) { Text("Sync now") }
+        FilledTonalButton({ doing { sync.syncNow() } }, enabled = !state.syncing) { Text("Sync now") }
         FilledTonalButton({ adding = true }) { Text("Add a device") }
         if (state.key != null) TextButton({ showKey = true }) { Text("Sync key") }
         TextButton({ leaving = true }) { Text("Sign out") }

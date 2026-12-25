@@ -8,6 +8,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -159,7 +160,7 @@ class MusicSync(http: OkHttpClient, private val file: File, private val scope: C
         val check = pull(0).first.lastOrNull { it.kind == KEY && !it.deleted }
         if (check != null && key.open(check.value.orEmpty(), KEY) == null) throw SyncException("That isn't the key your music was locked with.")
         lock.withLock { keep(kept.copy(key = key.toString(), since = 0, seen = emptyList())); _state.update { it.copy(locked = false, error = null) } }
-        sync()
+        syncNow()
     }
 
     /** Removes the music on the server and sends what's on this device, locked with a new key. */
@@ -169,7 +170,7 @@ class MusicSync(http: OkHttpClient, private val file: File, private val scope: C
             authed("DELETE", "/api/music/${profile.id}")
             keep(kept.copy(key = null, since = 0, seen = emptyList())); _state.update { it.copy(locked = false, error = null) }
         }
-        sync()
+        syncNow()
     }
 
     // Syncing
@@ -189,6 +190,9 @@ class MusicSync(http: OkHttpClient, private val file: File, private val scope: C
     @Synchronized fun flush() { if (job?.isActive == true && !running) request(0) }
     @Volatile private var running = false
     @Synchronized private fun begin() { running = true; again = false; begun = now() }
+
+    /** Like [sync], but carries on when whoever asked for it is gone, such as a page that was closed. */
+    suspend fun syncNow() = scope.async { attempt { sync() } }.await().getOrThrow()
 
     /** Sends what changed here and takes over what changed elsewhere. */
     suspend fun sync() = lock.withLock {

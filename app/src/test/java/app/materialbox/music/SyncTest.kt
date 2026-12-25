@@ -1,5 +1,9 @@
 package app.materialbox.music
 
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.cancelAndJoin
 import app.materialbox.music.data.Addon
 import app.materialbox.music.data.Addons
 import app.materialbox.music.data.Entry
@@ -151,6 +155,24 @@ class SyncTest {
     }
 
     /** Signing out in the middle of a sync, then in again: it still syncs by itself. */
+    /** The page with the key closes as soon as the key is right, which must not stop the sync it started. */
+    @Test fun closingThePageDoesNotStopASync() = runBlocking {
+        assumeTrue(real == null)
+        val a = Phone().start(); a.liked.toggle(song("t:1", "Harbour")); a.signIn(); a.sync.sync()
+        val b = Phone().start(); b.signIn(); b.sync.sync(); assertTrue(b.sync.state.value.locked)
+        fake.slowMs = 700; val before = fake.syncs
+        val page = launch(Dispatchers.IO) { b.sync.unlock(a.sync.state.value.key!!) }
+        while (b.sync.state.value.locked || fake.syncs < before + 2) delay(5)
+        page.cancelAndJoin()
+        withTimeout(10_000) { while (b.sync.state.value.syncing || b.likes().isEmpty()) delay(20) }
+        assertNull(b.sync.state.value.error); assertEquals(listOf("Harbour"), b.likes()); assertTrue(b.sync.state.value.last > 0)
+
+        // One that is really stopped isn't a problem with the server.
+        val asked = fake.syncs; val own = launch(Dispatchers.IO) { b.sync.sync() }
+        withTimeout(10_000) { while (fake.syncs == asked) delay(5) }
+        own.cancelAndJoin(); assertNull(b.sync.state.value.error); assertFalse(b.sync.state.value.syncing)
+    }
+
     @Test fun signingOutDuringASync() = runBlocking {
         assumeTrue(real == null)
         fun soon(what: String, done: () -> Boolean) { val end = System.currentTimeMillis() + 10_000; while (!done()) { assertTrue(what, System.currentTimeMillis() < end); Thread.sleep(10) } }

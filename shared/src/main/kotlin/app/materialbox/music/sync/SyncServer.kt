@@ -42,7 +42,11 @@ internal class SyncServer(private val http: OkHttpClient, val json: Json) {
     suspend fun raw(method: String, url: String, token: String? = null, body: String? = null): Pair<Int, String> = runInterruptible(Dispatchers.IO) {
         val request = Request.Builder().url(url).method(method, body?.toRequestBody(JSON) ?: if (method == "POST") "".toRequestBody(JSON) else null)
         token?.let { request.header("Authorization", "Bearer $it") }
-        try { http.newCall(request.build()).execute().use { it.code to it.body.string() } } catch (_: IOException) { throw SyncException("Can't reach the sync server.") }
+        try { http.newCall(request.build()).execute().use { it.code to it.body.string() } } catch (_: IOException) {
+            // Stopped by the app itself, which says nothing about the server.
+            if (Thread.interrupted()) throw InterruptedException()
+            throw SyncException("Can't reach the sync server.")
+        }
     }
 
     suspend fun call(method: String, url: String, token: String? = null, body: String? = null): String {

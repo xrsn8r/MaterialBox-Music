@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
@@ -43,6 +44,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.awt.AWTEvent
 import java.awt.Dimension
+import java.awt.GraphicsEnvironment
 import java.awt.Toolkit
 import java.awt.event.AWTEventListener
 import java.awt.event.MouseEvent
@@ -55,6 +57,12 @@ import kotlin.system.exitProcess
 
 fun main() = open(AppContainer.home().apply { mkdirs() }, ::AppContainer)
 
+/** That size, or what the main screen has room for beside the taskbar. */
+private fun fitting(width: Int, height: Int): DpSize {
+    val room = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+    return DpSize(width.coerceAtMost(room.width).dp, height.coerceAtMost(room.height).dp)
+}
+
 @OptIn(ExperimentalComposeUiApi::class)
 internal fun open(home: File, make: (File) -> AppContainer) {
     var toFront: () -> Unit = {}
@@ -62,7 +70,7 @@ internal fun open(home: File, make: (File) -> AppContainer) {
     val container = make(home)
     application {
         val desk = remember { container.desk.value }
-        val state = rememberWindowState(if (desk.maximized) WindowPlacement.Maximized else WindowPlacement.Floating, position = WindowPosition.PlatformDefault, size = DpSize(desk.width.dp, desk.height.dp))
+        val state = rememberWindowState(if (desk.maximized) WindowPlacement.Maximized else WindowPlacement.Floating, position = WindowPosition.Aligned(Alignment.Center), size = remember { fitting(desk.width, desk.height) })
         var closing by remember { mutableStateOf(false) }
         val close: () -> Unit = {
             if (!closing) {
