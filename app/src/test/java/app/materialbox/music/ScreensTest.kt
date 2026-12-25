@@ -112,7 +112,7 @@ class ScreensTest {
     private val flac = javaClass.getResource("/tagged.flac")!!.readBytes()
 
     @Volatile private var oneSong = false
-    private val torbox = FakeTorBox { path, q, _ ->
+    private val torbox = FakeTorBox { path, q, ex ->
         when {
             path.endsWith("/edittorrent") -> ok("null")
             path.endsWith("/mylist") && oneSong -> ok("""[{"id":9,"name":"Wren Hollow - Lanterns","download_type":"torrent","created_at":"2026-01-01","cached":true,"files":[{"id":3,"name":"Wren Hollow - Lanterns/Yellow Coat.flac","size":${flac.size}}]}]""")
@@ -129,6 +129,11 @@ class ScreensTest {
                 """{"trackName":"$t","artistName":"The Meadowlarks","albumName":"Paper Boats","duration":$s,"syncedLyrics":"[00:02.00] $w\n[00:09.00] And the rain came down","plainLyrics":"$w\nAnd the rain came down"}""" } + "]"
             path == "/search" -> 200 to "[]"
             path == "/search/artist" && q["q"] == "The Meadowlarks" -> 200 to """{"data":[{"id":5,"name":"The Meadowlarks","nb_fan":9,"picture_xl":"${self()}/cdn/3/50"}]}"""
+            path == "/search/artist" && newOnes && q["q"] in listOf("Ivy Lane", "Saltwind") -> 200 to """{"data":[{"id":${if (q["q"] == "Saltwind") 71 else 72},"name":"${q["q"]}"}]}"""
+            path == "/artist/71/albums" -> 200 to """{"data":[${new("Tall Grass", 2, "album", 4)},${new("Nightswimmers", 20, "single", 5)}]}"""
+            path == "/artist/72/albums" -> 200 to """{"data":[${new("Every Lamp in the House", 0, "album", 3)},${new("Night Bus", 5, "album", 2)},${new("Salt Roads", 61, "ep", 1)}]}"""
+            path == "/brainz/1/validate-token" -> 200 to if (ex.requestHeaders.getFirst("Authorization") == "Token good") """{"valid":true,"user_name":"alex"}""" else """{"valid":false}"""
+            path == "/brainz/1/submit-listens" -> { heard += ex.requestBody.readBytes().decodeToString(); 200 to "{}" }
             path == "/search/artist" -> 200 to """{"data":[]}"""
             path == "/artist/5/albums" -> 200 to """{"data":[${listOf("Paper Boats" to "album", "Lantern Season" to "album", "Quiet Rooms" to "album", "Undertow" to "album", "Harbour" to "single", "Kite Weather" to "ep").mapIndexed { i, (t, k) -> """{"title":"$t","release_date":"${2024 - i}-01-01","record_type":"$k","md5_image":"a","cover_big":"${self()}/cdn/${i % 4 + 2}/50"}""" }.joinToString(",")}]}"""
             path == "/artist/5/top" -> 200 to """{"data":[${listOf("Rain on the Depot", "Harbour", "Yellow Coat", "Kite Weather", "Window Seat", "Undertow").mapIndexed { i, t -> """{"title":"$t","duration":${200 + i * 9},"album":{"title":"${if (i % 2 == 0) "Paper Boats" else "Lantern Season"}","md5_image":"a","cover_medium":"${self()}/cdn/${i % 4 + 2}/50"}}""" }.joinToString(",")}]}"""
@@ -160,10 +165,14 @@ class ScreensTest {
     private fun art(i: Int): ByteArray? = if (i !in 1..5) null else System.getenv("MB_ART")?.let { File(it, "c$i.jpg").readBytes() } ?: plainCover
     private lateinit var plainCover: ByteArray
     private lateinit var scribble: ByteArray
+    /** Whether two of the artists put out something lately. */
+    private var newOnes = false
+    private val heard = java.util.concurrent.CopyOnWriteArrayList<String>()
+    private fun new(title: String, daysAgo: Long, kind: String, cover: Int) = """{"title":"$title","release_date":"${java.time.LocalDate.now().minusDays(daysAgo)}","record_type":"$kind","md5_image":"a","cover_big":"${self()}/cdn/$cover/50"}"""
     /** Whether the second lyrics collection has times for every word. */
     private var byWord = false
 
-    private val container by lazy { AppContainer(RuntimeEnvironment.getApplication(), Services(torbox.url, torbox.url, torbox.url, torbox.url + "/unison", torbox.url + "/sign", torbox.url, torbox.url + "/ai"), connectPlayer = false) }
+    private val container by lazy { AppContainer(RuntimeEnvironment.getApplication(), Services(torbox.url, torbox.url, torbox.url, torbox.url + "/unison", torbox.url + "/sign", torbox.url, torbox.url + "/ai", torbox.url + "/brainz"), connectPlayer = false) }
     /** The first use of pictures has to be on the main thread, or Robolectric's graphics abort the process. */
     @Before fun warmUp() {
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocateDirect(4))
@@ -215,7 +224,7 @@ class ScreensTest {
         show { AppRoot(signedIn = true) }
         signIn()
         compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); shot("settings")
-        listOf("TorBox", "Addons", "Sync", "Downloads and storage", "Playback", "Covers and lyrics", "AI playlists", "Appearance", "Updates").forEach { compose.onNode(hasText(it) and hasClickAction()).assertExists() }
+        listOf("TorBox", "Addons", "Sync", "Downloads and storage", "Playback", "Covers and lyrics", "ListenBrainz", "AI playlists", "Appearance", "Updates").forEach { compose.onNode(hasText(it) and hasClickAction()).assertExists() }
         listOf("Refresh library", "Endless queue", "LRCLIB", "Pure black", "Only on Wi-Fi", "Check for updates").forEach { assertTrue(it, compose.onAllNodesWithText(it).fetchSemanticsNodes().isEmpty()) }
         open("Playback"); compose.onNodeWithText("Endless queue").assertExists(); compose.onNodeWithText("Listening history").performScrollTo().assertIsDisplayed(); shot("settings-playback")
         open("Playback"); assertTrue(compose.onAllNodesWithText("Endless queue").fetchSemanticsNodes().isEmpty())
@@ -223,6 +232,33 @@ class ScreensTest {
         open("Downloads and storage"); compose.onNodeWithText("Only on Wi-Fi").performScrollTo(); settle(); shot("settings-storage"); open("Downloads and storage")
         open("Appearance"); compose.onNodeWithText("Pure black").performScrollTo().performClick(); until { compose.waitForIdle(); container.settings.prefs.value?.pureBlack == true }; settle(); shot("settings-look")
         open("Updates"); compose.onNodeWithText("Check for updates").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun newReleases() {
+        newOnes = true
+        show { AppRoot(signedIn = true) }
+        signIn()
+        until { compose.waitForIdle(); container.newReleases.found.value.size == 5 && !container.newReleases.busy.value }; settle()
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("New releases")); settle(); shot("home-releases")
+        assertEquals("What you have isn't offered", listOf("Every Lamp in the House", "Tall Grass", "Nightswimmers", "Salt Roads"), container.newReleases.found.value.map { it.title } - "Night Bus")
+        compose.onNodeWithText("See all").performClick(); settle(); compose.mainClock.advanceTimeBy(1_500); settle()
+        shows("This week"); shows("Tall Grass"); shot("releases"); assertTrue(compose.onAllNodes(hasText("In your library", substring = true)).fetchSemanticsNodes().isNotEmpty())
+        // Without an addon there's still the artist.
+        compose.onNodeWithText("Tall Grass").performClick(); settle(); compose.mainClock.advanceTimeBy(1_500); until { compose.waitForIdle(); compose.onAllNodesWithText("This week").fetchSemanticsNodes().isEmpty() && compose.onAllNodesWithText("Saltwind").fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun connectingListenBrainz() {
+        show { AppRoot(signedIn = true) }
+        signIn(); listenedForAges()
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle()
+        open("ListenBrainz"); compose.onNodeWithText("Get your token").performScrollTo(); shot("brainz")
+        fun enter(token: String) { compose.onNode(androidx.compose.ui.test.hasSetTextAction()).performTextReplacement(token); compose.onNodeWithText("Connect").performScrollTo().performClick() }
+        enter("wrong"); until { compose.waitForIdle(); compose.onAllNodesWithText("ListenBrainz doesn't know this token.").fetchSemanticsNodes().isNotEmpty() }
+        enter("good"); until { compose.waitForIdle(); container.settings.prefs.value?.brainzUser == "alex" }; settle()
+        compose.onNodeWithText("Send my earlier listening").performScrollTo(); settle(); shot("brainz-connected")
+        assertTrue("Nothing is sent unasked", heard.isEmpty())
+        compose.onNodeWithText("Send my earlier listening").performClick(); until { heard.isNotEmpty() && container.brainz.state.value.waiting == 0 }; assertTrue(heard.size > 5)
+        compose.onNodeWithText("Remove").performScrollTo().performClick(); until { compose.waitForIdle(); container.settings.prefs.value?.brainzToken == null }; settle(); compose.onNodeWithText("Get your token").assertExists()
     }
 
     @Test fun makingAPlaylist() {

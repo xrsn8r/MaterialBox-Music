@@ -3,6 +3,7 @@ package app.materialbox.music.data
 import java.io.File
 import java.io.IOException
 import java.net.URLDecoder
+import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -26,7 +27,9 @@ data class TopSong(val title: String, val artist: String, val album: String, val
 
 /** Something an artist put out. */
 @Serializable
-data class Release(val title: String, val artist: String, /** A full album, rather than a single or EP. */ val full: Boolean, val year: Int?, val coverUrl: String?)
+data class Release(val title: String, val artist: String, /** A full album, rather than a single or EP. */ val full: Boolean, val year: Int?, val coverUrl: String?, /** Like 2024-05-31, when it's known. */ val date: String? = null) {
+    val day: LocalDate? get() = date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+}
 
 @Serializable
 data class OtherArtist(val name: String, val photo: String?)
@@ -45,17 +48,32 @@ class Artists(
 
     /** Null when there's nobody by that name. [owned] are albums you have, to tell artists with the same name apart. */
     suspend fun about(name: String, owned: List<String>): ArtistInfo? = kept("about", name, ArtistInfo.serializer()) {
-        val found = catalogue.artists(name).ifEmpty { mainArtist(name).takeIf { it != name }?.let { catalogue.artists(it) }.orEmpty() }
-        val artist = found.firstOrNull() ?: return@kept null
-        val mine = owned.map { CoverSearch.plain(CoverSearch.core(it)) }.toSet()
-        fun Found.mine() = releases.count { CoverSearch.plain(CoverSearch.core(it.title)) in mine }
-        val known = if (found.size == 1 || mine.isEmpty()) Found(artist, catalogue.releases(artist))
-            else found.take(3).map { Found(it, catalogue.releases(it)) }.let { all -> all.maxBy { it.mine() }.takeIf { it.mine() > 0 } ?: all.first() }
+        val known = look(name, owned) ?: return@kept null
         coroutineScope {
             val top = async { attempt { catalogue.top(known.artist) } }
             val similar = async { attempt { catalogue.related(known.artist) } }
             ArtistInfo(known.artist.name, known.artist.photo, top.await().getOrDefault(emptyList()), known.releases, similar.await().getOrDefault(emptyList()))
         }
+    }
+
+    /** Who somebody turned out to be in the catalogue. */
+    @Serializable
+    internal data class Known(val id: String, val name: String)
+
+    /** Everything by an artist, asked for just now. [known] saves looking for them again. */
+    internal suspend fun releasesOf(name: String, owned: List<String>, known: Known?): Pair<Known?, List<Release>> {
+        if (known != null) return known to catalogue.releases(CoverSearch.ArtistHit(known.id, known.name, null))
+        val found = look(name, owned) ?: return null to emptyList()
+        return Known(found.artist.id, found.artist.name) to found.releases
+    }
+
+    private suspend fun look(name: String, owned: List<String>): Found? {
+        val found = catalogue.artists(name).ifEmpty { mainArtist(name).takeIf { it != name }?.let { catalogue.artists(it) }.orEmpty() }
+        val artist = found.firstOrNull() ?: return null
+        val mine = owned.map { CoverSearch.plain(CoverSearch.core(it)) }.toSet()
+        fun Found.mine() = releases.count { CoverSearch.plain(CoverSearch.core(it.title)) in mine }
+        return if (found.size == 1 || mine.isEmpty()) Found(artist, catalogue.releases(artist))
+            else found.take(3).map { Found(it, catalogue.releases(it)) }.let { all -> all.maxBy { it.mine() }.takeIf { it.mine() > 0 } ?: all.first() }
     }
 
     private class Found(val artist: CoverSearch.ArtistHit, val releases: List<Release>)

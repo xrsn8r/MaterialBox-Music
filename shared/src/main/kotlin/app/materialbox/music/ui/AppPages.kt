@@ -50,6 +50,7 @@ import app.materialbox.music.AppContainer
 @Serializable internal data object SearchRoute
 @Serializable internal data object LikedRoute
 @Serializable internal data object HistoryRoute
+@Serializable internal data object ReleasesRoute
 @Serializable internal data class PlaylistRoute(val id: String)
 // By name: an enum in a route is looked up by its class name, which the release build changes.
 @Serializable internal data class SmartRoute(val kind: String)
@@ -97,6 +98,7 @@ class AppNav internal constructor(internal val nav: NavHostController, private v
         liked = { nav.navigate(LikedRoute) { launchSingleTop = true } },
         playlist = { nav.navigate(PlaylistRoute(it)) { launchSingleTop = true } },
         ask = { asking = true },
+        releases = { nav.navigate(ReleasesRoute) { launchSingleTop = true } },
         history = { nav.navigate(HistoryRoute) { launchSingleTop = true } },
         smart = { nav.navigate(SmartRoute(it.name)) { launchSingleTop = true } },
         recap = { nav.navigate(RecapRoute(it)) { launchSingleTop = true } },
@@ -163,6 +165,7 @@ fun AppPages(app: AppNav, padding: PaddingValues, modifier: Modifier = Modifier)
         composable<AlbumRoute> { e -> FromCover(spots[e.id]) { AlbumScreen(e.toRoute<AlbumRoute>().id, padding, actions) { nav.popBackStack() } } }
         composable<LikedRoute> { LikedScreen(padding, actions) { nav.popBackStack() } }
         composable<HistoryRoute> { ListeningScreen(padding, actions, open) { nav.popBackStack() } }
+        composable<ReleasesRoute> { NewReleasesScreen(padding, actions, open) { nav.popBackStack() } }
         composable<SmartRoute> { entry -> SmartScreen(Smart.entries.first { it.name == entry.toRoute<SmartRoute>().kind }, padding, actions) { nav.popBackStack() } }
         composable<RecapRoute> { RecapScreen(it.toRoute<RecapRoute>().year, padding, actions) { nav.popBackStack() } }
         composable<PlaylistRoute> { PlaylistScreen(it.toRoute<PlaylistRoute>().id, padding, actions) { nav.popBackStack() } }
@@ -181,4 +184,4 @@ fun AppSheets(app: AppNav) {
     if (app.adding || incoming != null) key(incoming) { AddMusicSheet(incoming, app.actions.playlist) { app.adding = false; container.incoming.value = null } }
 }
 
-private fun NavDestination.isPage() = hasRoute(DecadeRoute::class) || hasRoute(LikedRoute::class) || hasRoute(HistoryRoute::class) || hasRoute(SmartRoute::class) || hasRoute(RecapRoute::class) || hasRoute(PlaylistRoute::class) || hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)
+private fun NavDestination.isPage() = hasRoute(DecadeRoute::class) || hasRoute(LikedRoute::class) || hasRoute(HistoryRoute::class) || hasRoute(ReleasesRoute::class) || hasRoute(SmartRoute::class) || hasRoute(RecapRoute::class) || hasRoute(PlaylistRoute::class) || hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)

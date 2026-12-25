@@ -4,10 +4,8 @@ Roughly in this order, but nothing is promised and the order can change.
 
 **Your collection**
 
-- **New releases** by the artists you play.
 - **Fix song details:** correct a wrong title, artist or cover by hand.
 - **Library clean-up:** find albums you have twice, and ones with missing songs.
-- **ListenBrainz:** keep a public or private record of what you play there. It's free and open source. New Last.fm keys need a paid account, so that isn't planned.
 
 **Smaller things**
 

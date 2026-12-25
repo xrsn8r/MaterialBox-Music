@@ -93,7 +93,7 @@ class SyncedSettings(private val settings: Settings) : Synced {
     override val kinds = setOf("setting")
     override fun knows(id: Id) = id.key in Settings.shared
     /** Signing out of TorBox clears some settings here. That mustn't reach the other devices, but a removed key must. */
-    override fun removes(id: Id) = id.key == Settings.AI_KEY
+    override fun removes(id: Id) = id.key in Settings.keys
     override suspend fun entries() = settings.sharedValues().mapKeys { Id("setting", it.key) }
     override suspend fun apply(changes: List<Change>) = settings.takeOver(changes.associate { it.id.key to it.value })
 }

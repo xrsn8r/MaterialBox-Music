@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CellTower
 import androidx.compose.material.icons.rounded.CloudQueue
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -91,6 +92,7 @@ fun SettingsScreen(padding: PaddingValues, scroll: ScrollState = rememberScrollS
     val addons by container.addons.installed.collectAsStateWithLifecycle()
     val sync by container.sync.state.collectAsStateWithLifecycle()
     val saved by container.offline.songs.collectAsStateWithLifecycle()
+    val brainz by container.brainz.state.collectAsStateWithLifecycle()
     val update by container.updates.state.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().verticalScroll(scroll).wrapContentWidth().widthIn(max = 720.dp).belowStatusBar().padding(horizontal = 16.dp).padding(padding)) {
         ScreenTitle("Settings")
@@ -112,6 +114,7 @@ fun SettingsScreen(padding: PaddingValues, scroll: ScrollState = rememberScrollS
         Section("Listening", listOf(
             Group("Playback", Icons.Rounded.GraphicEq, "Even volume, crossfade, equalizer") { PlaybackSettings() },
             Group("Covers and lyrics", Icons.Rounded.Lyrics, "Where they come from, artist signatures") { DetailSettings() },
+            Group("ListenBrainz", Icons.Rounded.CellTower, if (prefs?.brainzToken == null) "Keep a record of what you play" else brainz.problem ?: "Connected as ${prefs?.brainzUser ?: "you"}", alert = brainz.problem != null) { ListenBrainzSettings() },
             Group("AI playlists", Icons.Rounded.AutoAwesome, if (prefs?.aiKey == null) "Not set up" else prefs?.aiModel?.name ?: "No model yet") { AiSetup() },
         ))
         Section("App", listOf(
@@ -240,7 +243,7 @@ private fun CrossfadeSetting(seconds: Int?) {
 private fun DetailSettings() {
     val container = LocalAppContainer.current
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
-    Setting("Look up covers and names", "Asks Deezer about music without a cover or artist. Artist pages get their photos, songs and similar artists from there too", prefs?.findCovers == true) { container.settings.setFindCovers(it); if (it) container.library.forgetMissingCovers() }
+    Setting("Look up covers and names", "Asks Deezer about music without a cover or artist. Artist pages get their photos, songs and similar artists from there too, and Home its new releases", prefs?.findCovers == true) { container.settings.setFindCovers(it); if (it) container.library.forgetMissingCovers() }
     Setting("Artist signatures", "Asks artistsignature.velixir.run about artists whose page you open. They're collected by volunteers and not checked", prefs?.signatures == true) { container.settings.setSignatures(it) }
     Part("Lyrics")
     Note("Looked up when you open them in the player, and only shown when they fit the song.")

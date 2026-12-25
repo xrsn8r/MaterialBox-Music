@@ -12,12 +12,16 @@ import app.materialbox.music.data.CoverSearch
 import app.materialbox.music.data.Discovery
 import app.materialbox.music.data.Endless
 import app.materialbox.music.data.FileRef
+import app.materialbox.music.data.Followed
 import app.materialbox.music.data.History
 import app.materialbox.music.data.Liked
+import app.materialbox.music.data.ListenBrainz
+import app.materialbox.music.data.Listening
 import app.materialbox.music.data.LrcLib
 import app.materialbox.music.data.LyricsFinder
 import app.materialbox.music.data.Matching
 import app.materialbox.music.data.MusicLibrary
+import app.materialbox.music.data.NewReleases
 import app.materialbox.music.data.OpenRouter
 import app.materialbox.music.data.PlaylistIdeas
 import app.materialbox.music.data.Playlists
@@ -35,6 +39,7 @@ import app.materialbox.music.data.TorBox
 import app.materialbox.music.data.TorBoxException
 import app.materialbox.music.data.Unison
 import app.materialbox.music.data.attempt
+import app.materialbox.music.data.mainArtist
 import app.materialbox.music.data.nameKey
 import app.materialbox.music.player.Crossfade
 import app.materialbox.music.player.Links
@@ -50,6 +55,7 @@ import app.materialbox.music.sync.SyncedHistory
 import app.materialbox.music.sync.SyncedLikes
 import app.materialbox.music.sync.SyncedPlaylists
 import app.materialbox.music.sync.SyncedSettings
+import app.materialbox.music.ui.appVersion
 import app.materialbox.music.update.Updates
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -70,6 +76,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -86,7 +93,7 @@ import okhttp3.Request
 data class Services(
     val torbox: String = "https://api.torbox.app/v1/api", val covers: String = "https://api.deezer.com", val lyrics: String = "https://lrclib.net/api",
     val unison: String = "https://unison.boidu.dev", val signatures: String = "https://artistsignature.velixir.run",
-    val spotify: String = "https://open.spotify.com", val ai: String = "https://openrouter.ai/api/v1",
+    val spotify: String = "https://open.spotify.com", val ai: String = "https://openrouter.ai/api/v1", val brainz: String = "https://api.listenbrainz.org",
 )
 
 /**
@@ -122,6 +129,8 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
     private val looksUp get() = settings.prefs.value?.findCovers == true
     val discovery = Discovery(File(files, "discover.json"), addons, { if (looksUp) covers.similar(it) else emptyList() })
     val artists = Artists(File(files, "artists"), covers, http, services.signatures)
+    val newReleases = NewReleases(File(files, "releases.json"), artists)
+    val brainz = ListenBrainz(http, services.brainz, File(files, "listens.json"), scope, appVersion) { settings.prefs.value?.brainzToken }
     val lyrics = LyricsFinder(File(files, "lyrics"), listOf(LrcLib(http, services.lyrics), Unison(http, services.unison)), off = { settings.prefs.value?.lyricsOff.orEmpty() })
     val airlock: Airlock = Airlock(File(files, "airlock.json"), scope, torbox, on = { settings.prefs.value?.airlock == true }, turnOff = { settings.setAirlock(false) })
     val library: MusicLibrary = MusicLibrary(File(files, "library"), torbox, scope, ::tagsOf, ::fetch, ::shrink,
@@ -202,7 +211,12 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
 
     protected fun start(connectPlayer: Boolean) {
         scope.launch { endless.run() }
-        scope.launch { history.listen(own.now, ::song) }
+        scope.launch { history.listen(own.now, ::song, heard = { brainz.heard(it) }) }
+        scope.launch { brainz.follow(own.now, ::song) }
+        // On its own, so the queue never has to wait for the settings.
+        scope.launch { if (settings.prefs.filterNotNull().first().brainzToken != null) brainz.load() }
+        // Also when it was removed on another device.
+        scope.launch { settings.prefs.filterNotNull().map { it.brainzToken }.distinctUntilChanged().collect { if (it == null) brainz.forget() } }
         // Addons that save what you play into TorBox take a moment to do it.
         scope.launch {
             addons.opened.conflate().collect {
@@ -218,6 +232,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
             offline.load()
             playlists.load()
             history.load()
+            newReleases.load()
             airlock.load()
             sync.start(merge(liked.stars, playlists.all, addons.installed, history.pages, settings.changes), startOver = liked.unreadable || playlists.unreadable || addons.unreadable || history.unreadable)
             if (connectPlayer) own.connect()
@@ -247,6 +262,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
         library.clear()
         airlock.forget()
         discovery.clear()
+        newReleases.clear()
         sound.clear()
         withContext(Dispatchers.IO) { clearCache() }
     }
@@ -257,6 +273,19 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
         val taste = settings.prefs.value?.recent.orEmpty().mapNotNull { state.album(it)?.artist } + addons.songs.value.values.reversed().mapNotNull { it.artist } +
             liked.songs.value.mapNotNull { it.artist } + state.albums.mapNotNull { it.artist }
         discovery.refresh(state.albums, taste.asSequence().filter { !it.startsWith("Various", ignoreCase = true) }.distinctBy(CoverSearch::plain).take(10).toList(), force)
+    }
+
+    /** Looks for new releases by the artists you play most, starred, or have albums of. */
+    suspend fun lookForReleases(goodForMs: Long? = null) {
+        if (!looksUp) return
+        val state = library.state.value; val pages = history.pages.value; val stars = liked.songs.value
+        val who = withContext(Dispatchers.Default) {
+            val albums = state.albums.filter { it.artist != null }.groupBy { CoverSearch.plain(it.artist!!) }
+            (Listening.since(0, pages, state).artists.map { it.what } + stars.mapNotNull { it.artist?.let(::mainArtist) } + albums.values.sortedByDescending { it.size }.map { it.first().artist!! })
+                .filter { !it.startsWith("Various", ignoreCase = true) }.distinctBy(CoverSearch::plain).take(NewReleases.MOST)
+                .map { Followed(it, albums[CoverSearch.plain(it)].orEmpty().map { a -> a.title }) }
+        }
+        if (who.isNotEmpty()) if (goodForMs == null) newReleases.refresh(who) else newReleases.refresh(who, goodForMs)
     }
 
     fun download(songs: List<Song>) {

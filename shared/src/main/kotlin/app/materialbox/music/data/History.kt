@@ -67,10 +67,13 @@ class History(private val dir: File, private val scope: CoroutineScope, private 
         if (loaded) scope.launch(disk) { runCatching { dir.mkdirs(); file(page.id).writeWhole(text(page)) } }
     }
 
-    fun played(song: Song, lengthMs: Long = 0) {
+    fun played(song: Song, lengthMs: Long = 0) = add(play(song, lengthMs))
+
+    // Where it's stored may change, and links with it.
+    private fun play(song: Song, lengthMs: Long) = Play(now(), song.copy(format = "", size = 0, durationMs = lengthMs.takeIf { it > 0 } ?: song.durationMs, streamUrl = null, standIn = null))
+
+    private fun add(play: Play) {
         if (!on()) return
-        // Where it's stored may change, and links with it.
-        val play = Play(now(), song.copy(format = "", size = 0, durationMs = lengthMs.takeIf { it > 0 } ?: song.durationMs, streamUrl = null, standIn = null))
         val page = _pages.value.firstOrNull { it.id == mine && it.plays.size < PAGE && text(it).size < PAGE_BYTES }?.let { it.copy(plays = it.plays + play) } ?: HistoryPage(UUID.randomUUID().toString(), listOf(play))
         if (page.id != mine) { mine = page.id; scope.launch(disk) { runCatching { dir.mkdirs(); current.writeText(page.id) } } }
         _pages.update { all -> all.filter { it.id != page.id } + page }
@@ -97,21 +100,21 @@ class History(private val dir: File, private val scope: CoroutineScope, private 
 
     /**
      * Notices when a song counts as listened to: after half of it, or four minutes. Runs as long as the app does,
-     * and only wakes up when there's something to count.
+     * and only wakes up when there's something to count. [heard] is told about them too, even when no history is kept.
      */
-    suspend fun listen(playing: Flow<NowPlaying>, song: (String) -> Song?, clock: () -> Long = { System.nanoTime() / 1_000_000 }) {
-        var id: String? = null; var heard = 0L; var counted = false
+    suspend fun listen(playing: Flow<NowPlaying>, song: (String) -> Song?, clock: () -> Long = { System.nanoTime() / 1_000_000 }, heard: (Play) -> Unit = {}) {
+        var id: String? = null; var sum = 0L; var counted = false
         playing.map { Triple(it.songId, it.playing, it.durationMs) }.distinctUntilChanged().collectLatest { (now, on, length) ->
-            if (now != id) { id = now; heard = 0; counted = false }
+            if (now != id) { id = now; sum = 0; counted = false }
             if (now == null || !on) return@collectLatest
             var since = clock()
-            fun listened() { val t = clock(); heard += t - since; since = t }
+            fun listened() { val t = clock(); sum += t - since; since = t }
             try {
                 while (true) {
                     val until = if (!counted) enough(length) else if (length > 0) maxOf(length, enough(length) + 1) else return@collectLatest
-                    if (heard < until) { delay(until - heard); listened(); continue }
+                    if (sum < until) { delay(until - sum); listened(); continue }
                     // A song on repeat counts again once it has played to its end.
-                    if (counted) { heard -= length; counted = false } else { counted = true; song(now)?.let { played(it, length) } }
+                    if (counted) { sum -= length; counted = false } else { counted = true; song(now)?.let { play(it, length) }?.let { add(it); heard(it) } }
                 }
             } finally { listened() }
         }

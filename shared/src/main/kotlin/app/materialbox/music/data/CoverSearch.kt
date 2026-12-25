@@ -53,9 +53,9 @@ class CoverSearch(private val http: OkHttpClient, private val base: String = "ht
 
     /** The newest first, each once even when it came out several times. */
     suspend fun releases(of: ArtistHit): List<Release> = runInterruptible(Dispatchers.IO) {
-        results("artist/${of.id}/albums", null, 100).mapNotNull { a ->
+        results("artist/${of.id}/albums", null, 500).mapNotNull { a ->
             val date = a.text("release_date").orEmpty()
-            date to Release(core(a.text("title") ?: return@mapNotNull null), of.name, a.text("record_type").let { it != "single" && it != "ep" }, date.take(4).toIntOrNull()?.takeIf { it > 1000 }, a.cover("cover_big"))
+            date to Release(core(a.text("title") ?: return@mapNotNull null), of.name, a.text("record_type").let { it != "single" && it != "ep" }, date.take(4).toIntOrNull()?.takeIf { it > 1000 }, a.cover("cover_big"), date.takeIf { it.take(4) > "1000" })
         }.groupBy { (_, r) -> plain(r.title) to r.full }.values.map { same -> same.minBy { it.first } }.sortedByDescending { it.first }.map { it.second }
     }
 

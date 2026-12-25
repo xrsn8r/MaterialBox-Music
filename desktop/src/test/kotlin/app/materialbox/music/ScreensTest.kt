@@ -3,7 +3,9 @@ package app.materialbox.music
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.onRoot
@@ -81,6 +83,9 @@ class ScreensTest {
             path.endsWith("/requestdl") -> ok("\"${self()}/cdn/${q["torrent_id"]}/${q["file_id"]}\"")
             path.startsWith("/cdn/") && path.endsWith("/50") -> 200 to cover(path.split('/')[2].toInt())
             path == "/get" -> 200 to """{"trackName":"${q["track_name"]}","artistName":"${q["artist_name"]}","duration":224,"syncedLyrics":"${words.withIndex().joinToString("\\n") { (i, w) -> "[00:%02d.00] $w".format(20 + i * 6) }}"}"""
+            path == "/search/artist" && q["q"] == "Saltwind" -> 200 to """{"data":[{"id":7,"name":"Saltwind"}]}"""
+            path == "/artist/7/albums" -> 200 to """{"data":[${listOf("Tall Grass" to 2L, "Nightswimmers" to 20L).joinToString(",") { (t, d) -> """{"title":"$t","release_date":"${java.time.LocalDate.now().minusDays(d)}","record_type":"album","md5_image":"a","cover_big":"$url/cdn/${d % 7 + 1}/50"}""" }}]}"""
+            path == "/search/artist" -> 200 to """{"data":[]}"""
             else -> no(404, "NOT_FOUND")
         }
     }
@@ -111,7 +116,7 @@ class ScreensTest {
     }
 
     private fun shown(width: Int = 1240, height: Int = 800, theme: ThemeMode = ThemeMode.DARK, black: Boolean = false, block: DesktopComposeUiTest.(AppContainer, BackActions) -> Unit) {
-        val app = AppContainer(dir, Services(box.url, box.url, box.url, box.url, box.url), connectPlayer = false)
+        val app = AppContainer(dir, Services(box.url, box.url, box.url, box.url, box.url, brainz = box.url), connectPlayer = false)
         runBlocking { app.settings.setFindCovers(false); app.settings.setEndless(false); app.settings.setTheme(theme) }
         app.scope.launch { app.signIn("tok") }
         try {
@@ -154,6 +159,15 @@ class ScreensTest {
         onNode(hasText("Search") and hasClickAction()).tap(this); waitForIdle()
         waitUntil("artists", 5_000) { onAllNodesWithText("Your artists").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(500); shot("search")
         onNode(hasText("2010s")).tap(this); waitUntil("the decade", 5_000) { onAllNodesWithText("Shuffle").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(500); shot("decade")
+    }
+
+    @Test fun newReleases() = shown { app, back ->
+        app.settings.let { runBlocking { it.setFindCovers(true) } }
+        waitUntil("something new", 20_000) { app.newReleases.found.value.size == 2 && !app.newReleases.busy.value }
+        onAllNodes(hasScrollToNodeAction())[1].performScrollToNode(hasText("New releases")); waitForIdle(); Thread.sleep(500); shot("home-releases")
+        onNodeWithText("See all").tap(this); waitUntil("the page", 5_000) { onAllNodesWithText("This week").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(600); shot("releases")
+        assertTrue(runOnUiThread { back.back() }); waitUntil("Home", 5_000) { onAllNodesWithText("See all").fetchSemanticsNodes().isNotEmpty() }
+        onNode(hasText("Settings") and hasClickAction()).tap(this); onNode(hasText("ListenBrainz") and hasClickAction()).tap(this); waitForIdle(); Thread.sleep(400); onNodeWithText("Get your token").performScrollTo(); shot("brainz")
     }
 
     @Test fun pullingTheCoverAside() = shown(840, 1000) { app, _ ->

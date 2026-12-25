@@ -271,10 +271,7 @@ private fun LazyListScope.releases(title: String, all: List<Release>, looking: A
         RowTitle(title)
         CardRow {
             items(all, key = { "${it.title} ${it.year}" }) { r ->
-                Box {
-                    AlbumCard(Album("${Addons.PREFIX}release:${r.title}", r.title, r.year?.toString().orEmpty(), r.year, emptyList(), coverUrl = r.coverUrl), { onOpen(r) }, Modifier.width(152.dp))
-                    if (looking == r) Box(Modifier.size(152.dp).clip(MaterialTheme.shapes.large).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) { LoadingIndicator(color = Color.White) }
-                }
+                ReleaseCard(r, r.year?.toString().orEmpty(), looking == r) { onOpen(r) }
             }
         }
     }

@@ -36,6 +36,7 @@ class Owned(albums: List<Album>) {
     private val titles = albums.filterNot { it.looksPartial }.mapTo(HashSet()) { nameKey(it.title, it.artist) }
     private val songs = albums.flatMapTo(HashSet()) { a -> a.songs.map { nameKey(it.title, it.artist) } }
     operator fun contains(a: AddonAlbum) = a.kind == "album" && nameKey(a.title, a.artist) in titles
+    operator fun contains(r: Release) = nameKey(r.title, r.artist).let { it in titles || !r.full && it in songs }
     operator fun contains(s: Song) = nameKey(s.title, s.artist) in songs
 }
 

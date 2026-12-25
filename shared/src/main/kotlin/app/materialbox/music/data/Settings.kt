@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.Json
 
-data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false, val aiKey: String? = null, val aiModel: AiModel? = null, /** Lyrics collections that aren't asked. */ val lyricsOff: Set<String> = emptySet(), val signatures: Boolean = true, val endless: Boolean = true, /** It may use songs from addons too. */ val endlessAddons: Boolean = true, val history: Boolean = true, val evenVolume: Boolean = true, val equalizer: Equalizer = Equalizer(), /** In seconds, 0 is off. */ val crossfade: Int = 0)
+data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false, val aiKey: String? = null, val aiModel: AiModel? = null, /** Lyrics collections that aren't asked. */ val lyricsOff: Set<String> = emptySet(), val signatures: Boolean = true, val endless: Boolean = true, /** It may use songs from addons too. */ val endlessAddons: Boolean = true, val history: Boolean = true, val evenVolume: Boolean = true, val equalizer: Equalizer = Equalizer(), /** In seconds, 0 is off. */ val crossfade: Int = 0, val brainzToken: String? = null, /** Whose it is. */ val brainzUser: String? = null)
 
 /** Everything the app remembers besides the library. It isn't backed up anywhere, so the sign-in never leaves the device. */
 class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope) {
@@ -45,6 +45,8 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
     private val evenVolume = booleanPreferencesKey("even_volume")
     private val equalizer = stringPreferencesKey("equalizer")
     private val crossfade = intPreferencesKey("crossfade")
+    private val brainzToken = stringPreferencesKey(BRAINZ_TOKEN)
+    private val brainzUser = stringPreferencesKey(BRAINZ_USER)
     private val searches = stringPreferencesKey("recent_searches")
 
     /** What was searched for on this device, the last one first. */
@@ -57,7 +59,7 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
             p[recent]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(), p[wifi] ?: true, p[covers] ?: true, p[airlock] ?: false, p[aiKey],
             p[aiModel]?.let { runCatching { json.decodeFromString(AiModel.serializer(), it) }.getOrNull() }, p[lyricsOff].orEmpty(), p[signatures] ?: true, p[endless] ?: true, p[endlessAddons] ?: true, p[history] ?: true, p[evenVolume] ?: true,
             p[equalizer]?.let { runCatching { json.decodeFromString(Equalizer.serializer(), it).sane() }.getOrNull() } ?: Equalizer(),
-            (p[crossfade] ?: 0).coerceIn(0, Crossfade.MOST),
+            (p[crossfade] ?: 0).coerceIn(0, Crossfade.MOST), p[brainzToken], p[brainzUser],
         )
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -91,8 +93,12 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
 
     companion object {
         const val AI_KEY = "openrouter_key"
+        private const val BRAINZ_TOKEN = "listenbrainz_token"
+        private const val BRAINZ_USER = "listenbrainz_user"
+        /** Keys to other services. Removing one here removes it everywhere. */
+        val keys = setOf(AI_KEY, BRAINZ_TOKEN, BRAINZ_USER)
         const val SEARCHES = 6
-        private val texts = setOf("theme", "recent_albums", AI_KEY, "openrouter_model")
+        private val texts = setOf("theme", "recent_albums", "openrouter_model") + keys
         private val switches = setOf("pure_black", "find_covers", "endless_queue", "endless_addons", "artist_signatures", "listening_history", "even_volume")
         private val lists = setOf("lyrics_off")
         private val numbers = setOf("crossfade")
@@ -119,6 +125,8 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
     suspend fun setAirlock(value: Boolean) { store.edit { it[airlock] = value }; prefs.first { it?.airlock == value } }
 
     suspend fun setAiKey(value: String?) { store.edit { if (value == null) it.remove(aiKey) else it[aiKey] = value } }
+    /** Null signs out. */
+    suspend fun setBrainz(value: Pair<String, String>?) { store.edit { p -> if (value == null) { p.remove(brainzToken); p.remove(brainzUser) } else { p[brainzToken] = value.first; p[brainzUser] = value.second } } }
     suspend fun setAiModel(value: AiModel) { store.edit { it[aiModel] = json.encodeToString(AiModel.serializer(), value) } }
 
     suspend fun search(what: String) { val q = what.trim().replace('\n', ' '); if (q.length > 1) keepSearches { old -> (listOf(q) + old.filterNot { it.equals(q, ignoreCase = true) }).take(SEARCHES) } }

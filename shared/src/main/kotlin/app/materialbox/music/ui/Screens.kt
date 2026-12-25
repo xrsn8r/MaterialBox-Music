@@ -97,7 +97,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** What tapping things does, the same on every screen. */
-class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play: (songs: List<Song>, start: Int, shuffle: Boolean) -> Unit, val add: () -> Unit = {}, val liked: () -> Unit = {}, val playlist: (String) -> Unit = {}, val ask: () -> Unit = {}, val history: () -> Unit = {}, val smart: (Smart) -> Unit = {}, val recap: (Int) -> Unit = {}, val decade: (Int) -> Unit = {})
+class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play: (songs: List<Song>, start: Int, shuffle: Boolean) -> Unit, val add: () -> Unit = {}, val liked: () -> Unit = {}, val playlist: (String) -> Unit = {}, val ask: () -> Unit = {}, val history: () -> Unit = {}, val smart: (Smart) -> Unit = {}, val recap: (Int) -> Unit = {}, val decade: (Int) -> Unit = {}, val releases: () -> Unit = {})
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -145,7 +145,9 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyList
     val looking by container.discovery.busy.collectAsStateWithLifecycle()
     val discover = remember(found, owned, addons) { found.toShow(owned, addons) }
     LaunchedEffect(addons, state.loaded) { if (addons.isNotEmpty() && state.loaded) container.scope.launch { container.discover() } }
-    Refreshable(state, also = { if (addons.isNotEmpty()) container.discover(force = true) }) {
+    LaunchedEffect(state.loaded, prefs?.findCovers) { if (state.loaded) container.scope.launch { container.lookForReleases() } }
+    // Dozens of artists take a while, so that goes on by itself.
+    Refreshable(state, also = { container.scope.launch { container.lookForReleases(60 * 60_000L) }; if (addons.isNotEmpty()) container.discover(force = true) }) {
         LazyColumn(Modifier.fillMaxSize(), list, padding) {
             item {
                 Column(Modifier.belowStatusBar()) {
@@ -166,6 +168,7 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyList
                 }
             }
             item("for you") { ForYou(actions) }
+            item("releases") { NewReleasesRow(actions, owned, onAddonAlbum) }
             if (earlier.isNotEmpty() && new.isNotEmpty()) item { AlbumRow("New in your TorBox", new, actions) }
             items(discover.rows, key = { "discover:${it.title}" }) { AddonAlbums(it.title, it.albums, onAddonAlbum) }
             if (discover.isEmpty && looking) item("looking") { RowTitle("Discover"); Busy() }
