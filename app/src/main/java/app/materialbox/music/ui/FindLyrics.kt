@@ -105,7 +105,7 @@ private fun Hit(hit: LyricsHit, onClick: () -> Unit) = Row(
     Column(Modifier.weight(1f)) {
         Text(hit.start, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
         Text(listOf(hit.title, hit.artist, hit.album).filter { it.isNotEmpty() }.joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = soft, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(if (hit.lyrics.timed) "Follows the song" else "Words only", style = MaterialTheme.typography.bodySmall, color = if (hit.lyrics.timed) MaterialTheme.colorScheme.primary else soft)
+        Text(listOfNotNull(if (hit.lyrics.byWord) "Follows every word" else if (hit.lyrics.timed) "Follows the song" else "Words only", hit.lyrics.source).joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = if (hit.lyrics.timed) MaterialTheme.colorScheme.primary else soft)
     }
     if (hit.durationMs > 0) Text(time(hit.durationMs), style = MaterialTheme.typography.bodyMedium, color = soft)
 }

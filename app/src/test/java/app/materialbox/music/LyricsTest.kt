@@ -1,8 +1,12 @@
 package app.materialbox.music
 
 import app.materialbox.music.data.LyricLine
+import app.materialbox.music.data.LrcLib
+import app.materialbox.music.data.LyricWord
 import app.materialbox.music.data.Lyrics
 import app.materialbox.music.data.LyricsFinder
+import app.materialbox.music.data.Ttml
+import app.materialbox.music.data.Unison
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -20,7 +24,10 @@ class LyricsTest {
     private var now = 1_800_000_000_000L
     @After fun stop() { box?.close() }
 
-    private fun finder(answer: (String, Map<String, String>) -> Pair<Int, Any>) = LyricsFinder(OkHttpClient(), dir, FakeTorBox { p, q, _ -> answer(p, q) }.also { box?.close(); box = it }.url) { now }
+    private var off = emptySet<String>()
+    private fun finder(both: Boolean = false, answer: (String, Map<String, String>) -> Pair<Int, Any>) = FakeTorBox { p, q, _ -> answer(p, q) }.also { box?.close(); box = it }.url.let { url ->
+        LyricsFinder(dir, if (both) listOf(LrcLib(OkHttpClient(), url), Unison(OkHttpClient(), "$url/unison")) else listOf(LrcLib(OkHttpClient(), url)), { now }) { off }
+    }
 
     @Test fun readsTimedLines() {
         val l = Lyrics.timed("[ar:Someone]\n[00:01.50] First\n[00:03.5][01:00.250]Twice\n[00:05.00]\n[00:06.00] <00:06.00> Word <00:06.40> by  word\n[00:10.00]\n[00:10.10]\n[00:20.00] After a break\n[01:30.00]")!!
@@ -92,5 +99,60 @@ class LyricsTest {
         code = 500
         assertTrue(runCatching { f.find("A", "Other", "C", 0) }.exceptionOrNull() is IOException)
         code = 404; f.find("A", "Other", "C", 0); assertEquals("Trouble isn't remembered", 4, asked)
+    }
+
+    @Test fun readsWordTimes() {
+        val l = Lyrics.timed("[00:01.00] <00:01.00> By <00:01.40> word  <00:02.00>")!!.lines.single()
+        assertEquals("By word", l.text); assertEquals(listOf(LyricWord(1_000, "By "), LyricWord(1_400, "word")), l.words)
+        assertEquals(listOf(0, 1, 2), listOf(999L, 1_399L, 1_400L).map(l::sung))
+
+        val t = Ttml.read("""<?xml version="1.0"?><tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><head><metadata><ttm:title>Not a line</ttm:title></metadata></head>
+            <body dur="0:30"><div begin="5"><p begin="5.5" end="7.000"><span begin="5.5" end="6">Har</span><span begin="6">bour</span> <span begin="0:06.5">lights &amp;</span> <span begin="6.8">all</span><span ttm:role="x-bg"><span begin="6.9">(ooh)</span></span></p>
+            <p begin="00:00:20.250" end="22s">Just a<br/>line</p><p begin="25" end="26"><span ttm:role="x-bg"><span begin="25">(ooh)</span></span></p></div></body></tt>""")!!
+        assertEquals("The wait at the start and the pause between are shown, voices in the background aren't", listOf(0L to "", 5_500L to "Harbour lights & all", 7_000L to "", 20_250L to "Just a line"), t.lines.map { it.ms to it.text })
+        assertEquals(listOf(LyricWord(5_500, "Har"), LyricWord(6_000, "bour "), LyricWord(6_500, "lights & "), LyricWord(6_800, "all")), t.lines[1].words)
+        assertTrue(t.byWord); assertTrue(t.lines[3].words.isEmpty())
+        assertNull(Ttml.read("<!DOCTYPE a [<!ENTITY x SYSTEM \"file:///etc/hosts\">]><tt><body><p begin=\"1\">&x;</p></body></tt>")); assertNull(Ttml.read("not xml"))
+        assertEquals(listOf(62_345L, 62_300L, 3_723_000L, null), listOf("1:02.345", "62.3s", "01:02:03", "soon").map(Ttml::ms))
+    }
+
+    private fun unison(title: String, seconds: Int, words: String, last: Int = 3, score: Int = 1) =
+        """{"id":7,"song":"$title","artist":"Ivy Lane","album":"","format":"ttml","syncType":"richsync","effectiveScore":$score,"matchScore":0.9,"lyrics":"<tt><body dur='0:$seconds.4'><p begin='1' end='2'>${words.split(" ").withIndex().joinToString(" ") { (i, w) -> "<span begin='1.$i'>$w</span>" }}</p><p begin='$last' end='${last + 1}'>$words again</p></body></tt>"}"""
+
+    @Test fun asksSeveralCollections() = runBlocking {
+        var lrc = 200 to "[${entry("Rain", 240, "Nobody told the harbour lights")}]"; var uni = 200 to """{"success":true,"data":[${unison("Rain", 241, "Nobody told the harbour lights")}]}"""
+        val asked = ArrayList<String>()
+        val f = finder(both = true) { p, _ -> asked += p; when { p == "/get" -> 404 to "{}"; p.startsWith("/unison/") -> uni; else -> lrc } }
+        suspend fun of(album: String) = f.find("Ivy Lane", "Rain", album, 240_000)
+        of("A").lyrics!!.let { assertEquals("The one that follows every word wins", "Unison", it.source); assertTrue(it.byWord) }
+
+        uni = 200 to """{"success":true,"data":[${unison("Rain", 240, "Every single evening over water")}]}"""
+        of("B").let { assertNull("They disagree", it.lyrics); assertTrue(it.unsure) }
+        uni = 200 to """{"success":true,"data":[${unison("Rain", 240, "Every single evening over water", score = -2)}]}"""
+        assertEquals("Voted down, so it doesn't count", "LRCLIB", of("C").lyrics!!.source)
+        uni = 404 to "{}"
+        assertEquals("LRCLIB", of("D").lyrics!!.source)
+
+        // One that's down doesn't take the other with it, but what it might have had is asked for again.
+        uni = 500 to "{}"; assertEquals("LRCLIB", of("E").lyrics!!.source)
+        lrc = 200 to "[]"; assertNull(of("F").lyrics)
+        uni = 200 to """{"success":true,"data":[${unison("Rain", 240, "Nobody told the harbour lights")}]}"""; assertEquals("Unison", of("F").lyrics!!.source)
+        lrc = 500 to "{}"; uni = 500 to "{}"; assertTrue(runCatching { of("G") }.exceptionOrNull() is IOException)
+
+        off = setOf("Unison"); asked.clear(); lrc = 200 to "[]"
+        assertNull(of("H").lyrics); assertFalse(asked.any { "unison" in it })
+        off = emptySet(); uni = 200 to """{"success":true,"data":[${unison("Rain", 240, "Nobody told the harbour lights")}]}"""
+        assertEquals("Turned on later, it's asked after all", "Unison", of("H").lyrics!!.source)
+        off = setOf("Unison", "LRCLIB"); assertNull(of("I").lyrics)
+    }
+
+    @Test fun searchesSeveralCollections() = runBlocking {
+        val f = finder(both = true) { p, _ -> when {
+            p == "/unison/lyrics/7" -> 200 to """{"success":true,"data":${unison("Rain", 240, "Nobody told the harbour lights")}}"""
+            p.startsWith("/unison/") -> 200 to """{"success":true,"data":[{"id":7,"song":"Rain","artist":"Ivy Lane","duration":240,"format":"ttml","matchScore":0.9},{"id":8,"song":"Something","artist":"Else","matchScore":0.2}]}"""
+            else -> 200 to "[${entry("Rain", 240, "Nobody told the harbour lights")},${entry("Rain (Live)", 300, "Every single evening over water")}]"
+        } }
+        val hits = f.search("Ivy Lane Rain", 240_000)
+        assertEquals(listOf("Unison", "LRCLIB"), hits.map { it.lyrics.source }); assertTrue(hits.first().lyrics.byWord)
     }
 }

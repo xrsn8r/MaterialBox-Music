@@ -134,7 +134,11 @@ private fun Player() {
     val actions = remember(nav) {
         Actions(
             album = { openAlbum(AlbumRoute(it.id)) },
-            artist = { nav.navigate(ArtistRoute(it)) { launchSingleTop = true } },
+            artist = { name ->
+                // "Only one on top" would replace the artist you came from.
+                val here = nav.currentBackStackEntry?.takeIf { it.destination.hasRoute(ArtistRoute::class) }?.toRoute<ArtistRoute>()?.name
+                if (here != name) nav.navigate(ArtistRoute(name))
+            },
             play = { songs, start, shuffled ->
                 val chosen = songs.getOrNull(start)
                 val list = container.playable(songs)
@@ -176,7 +180,7 @@ private fun Player() {
             composable<LikedRoute> { LikedScreen(padding, actions) { nav.popBackStack() } }
             composable<PlaylistRoute> { PlaylistScreen(it.toRoute<PlaylistRoute>().id, padding, actions) { nav.popBackStack() } }
             composable<AddonAlbumRoute> { e -> val r = e.toRoute<AddonAlbumRoute>(); FromCover(spots[e.id]) { AddonAlbumScreen(AddonAlbum(r.addon, r.kind, r.id, r.title, r.artist, r.year.takeIf { y -> y > 0 }, r.cover), padding, actions) { nav.popBackStack() } } }
-            composable<ArtistRoute> { ArtistScreen(it.toRoute<ArtistRoute>().name, padding, actions) { nav.popBackStack() } }
+            composable<ArtistRoute> { ArtistScreen(it.toRoute<ArtistRoute>().name, padding, actions, ::open) { nav.popBackStack() } }
         } }
         StatusBarScrim(Modifier.align(Alignment.TopCenter))
 

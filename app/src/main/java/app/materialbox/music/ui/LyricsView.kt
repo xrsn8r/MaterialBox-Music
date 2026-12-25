@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
@@ -39,7 +40,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -84,7 +89,7 @@ internal fun LyricsView(now: NowPlaying, song: Song, onFind: () -> Unit) {
         words.timed -> TimedLines(now, words, onFind)
         else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 28.dp, vertical = 28.dp)) {
             itemsIndexed(words.lines) { _, l -> Text(l.text, Modifier.padding(vertical = 3.dp), style = MaterialTheme.typography.titleLarge.copy(lineHeight = 30.sp), color = Color.White.copy(alpha = 0.9f)) }
-            item { Source("Not timed. From LRCLIB", onFind) }
+            item { Source("Not timed. From ${words.source ?: "LRCLIB"}", onFind) }
         }
     }
 }
@@ -112,13 +117,16 @@ private fun TimedLines(now: NowPlaying, words: Lyrics, onFind: () -> Unit) = Box
     val lifecycle = LocalLifecycleOwner.current
     val still = LocalPowerSave.current
     var line by remember(words) { mutableIntStateOf(words.at(player.positionMs + AHEAD_MS)) }
-    LaunchedEffect(words, now.playing, now.songId) {
+    var sung by remember(words) { mutableIntStateOf(words.lines.getOrNull(line)?.sung(player.positionMs + AHEAD_MS) ?: 0) }
+    LaunchedEffect(words, now.playing, now.songId, still) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 val at = player.positionMs + AHEAD_MS
-                line = words.at(at)
-                // Sleeps until the next line. The limit is for when someone jumps to another part of the song.
-                val next = words.lines.getOrNull(line + 1)?.ms ?: Long.MAX_VALUE
+                val i = words.at(at); val here = words.lines.getOrNull(i)
+                sung = if (still) here?.words?.size ?: 0 else here?.sung(at) ?: 0
+                line = i
+                // Sleeps until the next line or word. The limit is for when someone jumps to another part of the song.
+                val next = minOf(words.lines.getOrNull(i + 1)?.ms ?: Long.MAX_VALUE, here?.words?.getOrNull(sung)?.ms ?: Long.MAX_VALUE)
                 delay((next - at).coerceIn(40, if (now.playing) 300 else 500))
             }
         }
@@ -132,21 +140,32 @@ private fun TimedLines(now: NowPlaying, words: Lyrics, onFind: () -> Unit) = Box
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = maxHeight * 0.16f, bottom = maxHeight * 0.6f)) {
         itemsIndexed(words.lines) { i, l ->
             val far = abs(i - line)
-            Line(l, i == line, if (still || browsing || line < 0) 0 else far) { browsing = false; player.seekTo(l.ms) }
+            Line(l, i == line, if (i == line) sung else 0, if (still || browsing || line < 0) 0 else far) { browsing = false; player.seekTo(l.ms) }
         }
-        item { Source("Lyrics from LRCLIB", onFind, side = 12.dp) }
+        item { Source("Lyrics from ${words.source ?: "LRCLIB"}", onFind, side = 12.dp) }
     }
 }
 
 /** Light takes a moment to reach the eye, and lines feel late when they change exactly on time. */
 private const val AHEAD_MS = 200L
+/** How bright the rest of the line is while it's sung word by word. */
+private const val WAITING = 0.42f
 
 @Composable
-private fun Line(line: LyricLine, current: Boolean, far: Int, onClick: () -> Unit) {
+private fun Line(line: LyricLine, current: Boolean, sung: Int, far: Int, onClick: () -> Unit) {
     val light by animateFloatAsState(if (current) 1f else 0.38f, tween(350), label = "light")
     val size by animateFloatAsState(if (current) 1f else 0.95f, tween(350), label = "size")
+    // Word by word, the one being sung lights up quickly and the rest of the line waits.
+    val glow = remember(line) { Animatable(1f) }
+    LaunchedEffect(line, current, sung) { if (current && line.words.isNotEmpty() && sung > 0) { glow.snapTo(0f); glow.animateTo(1f, tween(180)) } }
+    val waiting = current && line.words.isNotEmpty() && sung < line.words.size
     Text(
-        line.text.ifEmpty { "•  •  •" },
+        if (!current || line.words.isEmpty() || !waiting && glow.value == 1f) AnnotatedString(line.text.ifEmpty { "•  •  •" }) else buildAnnotatedString {
+            line.words.forEachIndexed { i, w ->
+                val bright = when { i < sung - 1 -> 1f; i == sung - 1 -> WAITING + (1 - WAITING) * glow.value; else -> WAITING }
+                withStyle(SpanStyle(Color.White.copy(alpha = bright))) { append(w.text) }
+            }
+        },
         Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Play from here", onClick = onClick)
             .semantics { selected = current; if (line.text.isEmpty()) contentDescription = "No words here" }
             .padding(horizontal = 12.dp, vertical = 10.dp)

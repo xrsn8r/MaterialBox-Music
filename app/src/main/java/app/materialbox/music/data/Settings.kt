@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.SharingStarted
@@ -15,7 +16,7 @@ import kotlinx.serialization.json.Json
 
 private val Context.store by preferencesDataStore("settings")
 
-data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false, val aiKey: String? = null, val aiModel: AiModel? = null)
+data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false, val aiKey: String? = null, val aiModel: AiModel? = null, /** Lyrics collections that aren't asked. */ val lyricsOff: Set<String> = emptySet(), val signatures: Boolean = true)
 
 /** Everything the app remembers besides the library. Android's backup is off, so the sign-in never leaves the phone. */
 class Settings(private val context: Context, scope: CoroutineScope) {
@@ -29,13 +30,15 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     private val aiModel = stringPreferencesKey("openrouter_model")
     private val json = Json { ignoreUnknownKeys = true }
     private val recent = stringPreferencesKey("recent_albums")
+    private val lyricsOff = stringSetPreferencesKey("lyrics_off")
+    private val signatures = booleanPreferencesKey("artist_signatures")
 
     /** Null until it was read from storage. */
     val prefs: StateFlow<Prefs?> = context.store.data.map { p ->
         Prefs(
             p[token], ThemeMode.entries.firstOrNull { it.name == p[theme] } ?: ThemeMode.SYSTEM, p[black] ?: false,
             p[recent]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(), p[wifi] ?: true, p[covers] ?: true, p[airlock] ?: false, p[aiKey],
-            p[aiModel]?.let { runCatching { json.decodeFromString(AiModel.serializer(), it) }.getOrNull() },
+            p[aiModel]?.let { runCatching { json.decodeFromString(AiModel.serializer(), it) }.getOrNull() }, p[lyricsOff].orEmpty(), p[signatures] ?: true,
         )
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -44,6 +47,8 @@ class Settings(private val context: Context, scope: CoroutineScope) {
     suspend fun setPureBlack(value: Boolean) { context.store.edit { it[black] = value } }
 
     suspend fun setWifiOnly(value: Boolean) { context.store.edit { it[wifi] = value } }
+    suspend fun setLyricsFrom(collection: String, on: Boolean) { context.store.edit { it[lyricsOff] = it[lyricsOff].orEmpty().let { o -> if (on) o - collection else o + collection } } }
+    suspend fun setSignatures(value: Boolean) { context.store.edit { it[signatures] = value } }
     suspend fun setFindCovers(value: Boolean) { context.store.edit { it[covers] = value } }
 
     /** Returns once [prefs] has it too. */

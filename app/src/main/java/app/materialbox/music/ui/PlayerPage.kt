@@ -326,7 +326,7 @@ private fun Stage(
 
 /** The picture at the cover's place and size, continued as its own mirror image in every direction. */
 @Composable
-private fun rememberMirrored(art: ImageBitmap, size: Dp, left: Dp): Brush {
+internal fun rememberMirrored(art: ImageBitmap, size: Dp, left: Dp): Brush {
     val density = LocalDensity.current
     return remember(art, size, left, density) {
         // Covers are shown square, whatever shape the file has.
@@ -349,7 +349,7 @@ private fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: PlayerS
     val container = LocalAppContainer.current
     val error by container.playbackError.collectAsStateWithLifecycle()
     val artist = song.artist
-    val toArtist: (() -> Unit)? = if (artist == null || song.fromAddon) null else ({ sheet.close(); actions.artist(album?.artist ?: artist) })
+    val toArtist: (() -> Unit)? = if (artist == null) null else ({ sheet.close(); actions.artist(album?.artist ?: artist) })
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
             Text(song.title, Modifier.basicMarquee(), style = if (large) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)

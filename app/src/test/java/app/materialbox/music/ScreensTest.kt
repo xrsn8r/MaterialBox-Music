@@ -39,6 +39,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -48,8 +49,10 @@ import androidx.compose.ui.unit.dp
 import app.materialbox.music.data.SignInCode
 import app.materialbox.music.data.ThemeMode
 import app.materialbox.music.player.NowPlaying
+import app.materialbox.music.data.Song
 import app.materialbox.music.ui.Actions
 import app.materialbox.music.ui.AppRoot
+import app.materialbox.music.ui.ArtistScreen
 import app.materialbox.music.ui.FindLyrics
 import app.materialbox.music.ui.LocalAppContainer
 import app.materialbox.music.ui.LocalSheetBackdrop
@@ -61,6 +64,7 @@ import app.materialbox.music.ui.rememberPlayerSheet
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -102,6 +106,15 @@ class ScreensTest {
             path == "/search" && "limit" !in q && "Depot" in q["q"].orEmpty() -> 200 to "[" + listOf(Triple("Rain on the Depot", 224, "Nobody waits for the last one home"), Triple("Rain on the Depot (Live)", 301, "Good evening, thank you all")).joinToString(",") { (t, s, w) ->
                 """{"trackName":"$t","artistName":"The Meadowlarks","albumName":"Paper Boats","duration":$s,"syncedLyrics":"[00:02.00] $w\n[00:09.00] And the rain came down","plainLyrics":"$w\nAnd the rain came down"}""" } + "]"
             path == "/search" -> 200 to "[]"
+            path == "/search/artist" && q["q"] == "The Meadowlarks" -> 200 to """{"data":[{"id":5,"name":"The Meadowlarks","nb_fan":9,"picture_xl":"${self()}/cdn/3/50"}]}"""
+            path == "/search/artist" -> 200 to """{"data":[]}"""
+            path == "/artist/5/albums" -> 200 to """{"data":[${listOf("Paper Boats" to "album", "Lantern Season" to "album", "Quiet Rooms" to "album", "Undertow" to "album", "Harbour" to "single", "Kite Weather" to "ep").mapIndexed { i, (t, k) -> """{"title":"$t","release_date":"${2024 - i}-01-01","record_type":"$k","md5_image":"a","cover_big":"${self()}/cdn/${i % 4 + 2}/50"}""" }.joinToString(",")}]}"""
+            path == "/artist/5/top" -> 200 to """{"data":[${listOf("Rain on the Depot", "Harbour", "Yellow Coat", "Kite Weather", "Window Seat", "Undertow").mapIndexed { i, t -> """{"title":"$t","duration":${200 + i * 9},"album":{"title":"${if (i % 2 == 0) "Paper Boats" else "Lantern Season"}","md5_image":"a","cover_medium":"${self()}/cdn/${i % 4 + 2}/50"}}""" }.joinToString(",")}]}"""
+            path == "/artist/5/related" -> 200 to """{"data":[${listOf("Wren Hollow", "Saltwind", "Moss & Ferry", "Kestrel").mapIndexed { i, n -> """{"name":"$n","picture_medium":"${self()}/cdn/${i + 2}/50"}""" }.joinToString(",")}]}"""
+            path == "/unison/lyrics/search" && byWord && q["song"] != "Last Stop" -> 200 to """{"success":true,"data":[{"id":1,"song":"${q["song"]}","artist":"${q["artist"]}","format":"ttml","syncType":"richsync","effectiveScore":1,"lyrics":"<tt><body dur='224s'>${words.withIndex().joinToString("") { (i, l) -> "<p begin='${8 + i * 5}'>" + l.split(" ").withIndex().joinToString(" ") { (n, w) -> "<span begin='${8 + i * 5 + n * 0.4}'>$w</span>" } + "</p>" }}</body></tt>"}]}"""
+            path == "/sign/v1/signatures" -> 200 to """{"artist":{"name":"${q["artist"]}"},"signatures":[{"asset":{"url":"${self()}/sign/ink.${if (q["artist"] == "Nobody Special") "svg" else "png"}"}}]}"""
+            path == "/sign/ink.png" -> 200 to scribble
+            path == "/sign/ink.svg" -> 200 to """<svg xmlns="http://www.w3.org/2000/svg" width="300" height="120" viewBox="0 0 300 120"><path d="M20 90C40 0 60 0 60 95C90 40 110 40 110 95C150 10 190 10 180 95C220 60 240 70 280 50" fill="none" stroke="#000" stroke-width="5"/></svg>"""
             path == "/ai/key" -> 200 to """{"data":{}}"""
             path == "/ai/models" -> 200 to """{"data":[{"id":"~a/quick-latest","name":"Example: Quick Latest","pricing":{"prompt":"0.0000005","completion":"0.000002"}},{"id":"~b/deep-latest","name":"Sample: Deep Latest","pricing":{"prompt":"0.000003","completion":"0.000015"}},{"id":"c/small:free","name":"Demo: Small","pricing":{"prompt":"0","completion":"0"}}]}"""
             path == "/ai/chat/completions" -> 200 to """{"choices":[{"finish_reason":"stop","message":{"content":"{\"name\":\"Rain on glass\",\"songs\":[${
@@ -124,13 +137,23 @@ class ScreensTest {
     /** The covers of albums 1 to 5. Album 0's is inside its songs, and album 6 has none of its own. */
     private fun art(i: Int): ByteArray? = if (i !in 1..5) null else System.getenv("MB_ART")?.let { File(it, "c$i.jpg").readBytes() } ?: plainCover
     private lateinit var plainCover: ByteArray
+    private lateinit var scribble: ByteArray
+    /** Whether the second lyrics collection has times for every word. */
+    private var byWord = false
 
-    private val container by lazy { AppContainer(RuntimeEnvironment.getApplication(), torbox.url, connectPlayer = false, coverUrl = torbox.url, lyricsUrl = torbox.url, spotifyUrl = torbox.url, aiUrl = torbox.url + "/ai") }
+    private val container by lazy { AppContainer(RuntimeEnvironment.getApplication(), torbox.url, connectPlayer = false, coverUrl = torbox.url, lyricsUrl = torbox.url, unisonUrl = torbox.url + "/unison", signatureUrl = torbox.url + "/sign", spotifyUrl = torbox.url, aiUrl = torbox.url + "/ai") }
     /** The first use of pictures has to be on the main thread, or Robolectric's graphics abort the process. */
     @Before fun warmUp() {
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocateDirect(4))
         // There's no service here to play with.
         shadowOf(RuntimeEnvironment.getApplication()).declareComponentUnbindable(android.content.ComponentName(RuntimeEnvironment.getApplication(), app.materialbox.music.player.PlaybackService::class.java))
+        // Black on white with wide edges, like a scan.
+        scribble = ByteArrayOutputStream().also { out ->
+            val page = Bitmap.createBitmap(900, 500, Bitmap.Config.ARGB_8888).apply { eraseColor(-1) }
+            val path = android.graphics.Path().apply { moveTo(180f, 300f); cubicTo(200f, 60f, 260f, 60f, 250f, 320f); cubicTo(300f, 180f, 330f, 190f, 340f, 300f); cubicTo(380f, 210f, 420f, 220f, 400f, 300f); cubicTo(470f, 190f, 500f, 230f, 480f, 300f); cubicTo(560f, 90f, 600f, 90f, 560f, 310f); cubicTo(640f, 230f, 660f, 260f, 740f, 220f) }
+            android.graphics.Canvas(page).drawPath(path, android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE; strokeWidth = 9f; strokeCap = android.graphics.Paint.Cap.ROUND })
+            page.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }.toByteArray()
         plainCover = ByteArrayOutputStream().also { Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF336699.toInt()) }.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
     }
     @After fun stop() = torbox.close()
@@ -322,6 +345,34 @@ class ScreensTest {
         assertTrue("It never came from Spotify", compose.onAllNodesWithText("Update from Spotify").fetchSemanticsNodes().isEmpty())
     }
 
+    @Test fun artistPages() {
+        kotlinx.coroutines.runBlocking { container.addons.install(torbox.url + "/shelf/manifest.json") }
+        container.scope.launch { container.signIn("tok") }
+        until { container.library.state.value.albums.size == names.size }
+        val opened = ArrayList<String>(); var played: Pair<List<Song>, Int>? = null
+        var mode by mutableStateOf(ThemeMode.DARK); var who by mutableStateOf("The Meadowlarks")
+        compose.setContent { CompositionLocalProvider(LocalAppContainer provides container, LocalSheetBackdrop provides SheetBackdrop()) { MusicTheme(mode) { Surface(Modifier.fillMaxSize()) {
+            androidx.compose.runtime.key(who) { ArtistScreen(who, androidx.compose.foundation.layout.PaddingValues(bottom = 40.dp), Actions({}, { opened += it }, { s, i, _ -> played = s to i }), { opened += it.title }) {} }
+        } } } }
+        shows("Top songs"); shows("Harbour")
+        until { compose.mainClock.advanceTimeBy(100); compose.waitForIdle(); compose.onAllNodes(hasContentDescription("Signature of The Meadowlarks")).fetchSemanticsNodes().isNotEmpty() }
+        repeat(8) { compose.mainClock.advanceTimeBy(300); settle() }
+        shot("artist-dark")
+        // Your own song, from the list of the most played ones.
+        compose.onNodeWithText("Rain on the Depot").performClick()
+        played!!.let { (songs, i) -> assertEquals("Rain on the Depot", songs[i].title); assertFalse(songs[i].fromAddon) }
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Similar artists"))
+        settle(); shot("artist-more")
+        assertTrue("What you have isn't offered again", compose.onAllNodesWithText("Paper Boats").fetchSemanticsNodes().size <= 1)
+        compose.onNodeWithText("Saltwind").performClick(); assertEquals("Saltwind", opened.last())
+        mode = ThemeMode.LIGHT
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToIndex(0)
+        repeat(4) { compose.mainClock.advanceTimeBy(300); settle() }; shot("artist-light")
+        who = "Nobody Special"
+        repeat(20) { compose.mainClock.advanceTimeBy(200); settle() }; shot("artist-nobody")
+        until { compose.mainClock.advanceTimeBy(200); compose.waitForIdle(); compose.onAllNodesWithText("Nothing here yet").fetchSemanticsNodes().isNotEmpty() }
+    }
+
     @Test fun findingLyricsByHand() {
         container.scope.launch { container.signIn("tok") }
         until { container.library.state.value.albums.size == names.size }
@@ -486,7 +537,7 @@ class ScreensTest {
     }
 
     @Test fun nowPlaying() = playing(ThemeMode.DARK, "playing-dark")
-    @Test fun nowPlayingLight() = playing(ThemeMode.LIGHT, "playing-light")
+    @Test fun nowPlayingLight() { byWord = true; playing(ThemeMode.LIGHT, "playing-light") }
 
     @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
     @Test fun nowPlayingSideways() = playing(ThemeMode.DARK, "playing-wide")
@@ -521,6 +572,7 @@ class ScreensTest {
         look("$name-lyrics")
         assertTrue("The line being sung stands out", compose.onNodeWithText("And the rain came down on the depot").fetchSemanticsNode().config[SemanticsProperties.Selected])
         compose.onNodeWithText("Rain on the Depot").assertIsDisplayed()
+        if (byWord) assertTrue(kotlinx.coroutines.runBlocking { container.lyrics.find("The Meadowlarks", "Rain on the Depot", album.title, 224_000) }.lyrics!!.byWord)
 
         compose.onNodeWithText("Queue").performClick(); look("$name-queue")
         compose.onNodeWithText("Yellow Coat").assertIsDisplayed()

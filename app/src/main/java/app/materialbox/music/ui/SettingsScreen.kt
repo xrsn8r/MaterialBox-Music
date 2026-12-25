@@ -87,7 +87,16 @@ fun SettingsScreen(padding: PaddingValues) {
                 }
             }
             Setting("Pure black", "In dark mode", prefs?.pureBlack == true) { container.settings.setPureBlack(it) }
-            Setting("Look up missing covers and names", "Asks Deezer about artists and titles. It also finds similar artists for Home", prefs?.findCovers == true) { container.settings.setFindCovers(it); if (it) container.library.forgetMissingCovers() }
+            Setting("Look up missing covers and names", "Asks Deezer about artists and titles. It also finds similar artists, and the photos and songs for artist pages", prefs?.findCovers == true) { container.settings.setFindCovers(it); if (it) container.library.forgetMissingCovers() }
+        }
+        Card("Artist pages") {
+            Setting("Signatures", "Asks artistsignature.velixir.run about artists whose page you open. They're collected by volunteers and not checked", prefs?.signatures == true) { container.settings.setSignatures(it) }
+        }
+        Card("Lyrics") {
+            Note("Looked up when you open them in the player. Everything that's on is asked at once, and lyrics only show when they fit the song.")
+            listOf("LRCLIB" to "The largest collection. Follows the song line by line", "Unison" to "Smaller, and often follows every word").forEach { (name, about) ->
+                Setting(name, about, name !in prefs?.lyricsOff.orEmpty()) { container.settings.setLyricsFrom(name, it) }
+            }
         }
         Card("Downloads") {
             val done = saved.values.count { it.done }

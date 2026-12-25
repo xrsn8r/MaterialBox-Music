@@ -31,7 +31,16 @@ import app.materialbox.music.data.CoverSearch
 import app.materialbox.music.data.Discovery
 import app.materialbox.music.data.FileRef
 import app.materialbox.music.data.Liked
+import app.materialbox.music.data.AddonAlbum
+import app.materialbox.music.data.Artists
+import app.materialbox.music.data.LrcLib
+import app.materialbox.music.data.Matching
+import app.materialbox.music.data.Release
+import app.materialbox.music.data.TopSong
+import app.materialbox.music.data.nameKey
+import kotlinx.coroutines.coroutineScope
 import app.materialbox.music.data.LyricsFinder
+import app.materialbox.music.data.Unison
 import app.materialbox.music.data.MusicLibrary
 import app.materialbox.music.data.Playlists
 import app.materialbox.music.data.Spotify
@@ -75,7 +84,7 @@ open class MusicApp : Application() {
 
 /** Everything the app is made of, created once. */
 @OptIn(UnstableApi::class)
-class AppContainer(private val app: Application, torboxUrl: String = "https://api.torbox.app/v1/api", connectPlayer: Boolean = true, coverUrl: String = "https://api.deezer.com", lyricsUrl: String = "https://lrclib.net/api", spotifyUrl: String = "https://open.spotify.com", aiUrl: String = "https://openrouter.ai/api/v1") {
+class AppContainer(private val app: Application, torboxUrl: String = "https://api.torbox.app/v1/api", connectPlayer: Boolean = true, coverUrl: String = "https://api.deezer.com", lyricsUrl: String = "https://lrclib.net/api", unisonUrl: String = "https://unison.boidu.dev", signatureUrl: String = "https://artistsignature.velixir.run", spotifyUrl: String = "https://open.spotify.com", aiUrl: String = "https://openrouter.ai/api/v1") {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val http = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
     val settings = Settings(app, scope)
@@ -106,7 +115,8 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
     val liked = Liked(File(app.filesDir, "liked.json"), scope)
     private val covers = CoverSearch(http, coverUrl)
     val discovery = Discovery(File(app.filesDir, "discover.json"), addons, { if (settings.prefs.value?.findCovers == true) covers.similar(it) else emptyList() })
-    val lyrics = LyricsFinder(http, File(app.filesDir, "lyrics"), lyricsUrl)
+    val artists = Artists(File(app.filesDir, "artists"), covers, http, signatureUrl)
+    val lyrics = LyricsFinder(File(app.filesDir, "lyrics"), listOf(LrcLib(http, lyricsUrl), Unison(http, unisonUrl)), off = { settings.prefs.value?.lyricsOff.orEmpty() })
     val airlock = Airlock(File(app.filesDir, "airlock.json"), scope, torbox, on = { settings.prefs.value?.airlock == true }, turnOff = { settings.setAirlock(false) })
     val library = MusicLibrary(File(app.filesDir, "library"), torbox, scope, ::tagsOf, ::fetch, ::shrink,
         saved = { offline.songs.value.filterValues { it.done }.keys },
@@ -126,6 +136,17 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
         val state = library.state.value
         val request = PlaylistIdeas.request(ask, state.albums, prefs.recent.mapNotNull(state::album), liked.songs.value)
         return playlists.create(PlaylistIdeas.parse(ai.ask(key, model, PlaylistIdeas.system(mineOnly), request, PlaylistIdeas.schema)), ask.trim(), mineOnly)
+    }
+
+    /** Asks every addon that's on, at once. One that doesn't answer is left out. */
+    private suspend fun askAddons(query: String) = coroutineScope { addons.installed.value.filter { it.on }.map { a -> async { attempt { addons.search(a, query) }.getOrNull() } }.awaitAll().filterNotNull() }
+
+    /** The same recording in one of the addons, or null when none of them surely has it. */
+    suspend fun findSong(top: TopSong): Song? = Matching.judge(top.title, listOf(top.artist), top.durationMs, askAddons(Matching.query(top.title, listOf(top.artist))).flatMap { it.songs }).sure
+
+    suspend fun findAlbum(release: Release): AddonAlbum? {
+        val key = nameKey(release.title, release.artist)
+        return askAddons("${release.artist} ${release.title}").flatMap { it.albums }.filter { it.kind == "album" && nameKey(it.title, it.artist) == key }.let { all -> all.firstOrNull { it.year == release.year } ?: all.firstOrNull() }
     }
 
     /** A link or torrent file that another app opened or shared, waiting to be added. */

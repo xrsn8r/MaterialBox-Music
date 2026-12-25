@@ -318,18 +318,6 @@ private fun ArtistRow(artist: Artist, inset: Dp = 16.dp, onClick: () -> Unit) = 
 }
 
 @Composable
-fun ArtistScreen(name: String, padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
-    val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
-    val artist = state.artists.firstOrNull { it.name.equals(name, ignoreCase = true) }
-    LazyVerticalGrid(GridCells.Adaptive(152.dp), Modifier.fillMaxSize().statusBarsPadding(), contentPadding = padding.sides()) {
-        item("title", { GridItemSpan(maxLineSpan) }) { ScreenTitle(artist?.name ?: name, Modifier.padding(horizontal = GridEdge), onBack) }
-        if (artist == null) return@LazyVerticalGrid
-        item("play", { GridItemSpan(maxLineSpan) }) { PlayButtons(artist.albums.flatMap { it.songs }, actions, Modifier.padding(horizontal = GridEdge).padding(bottom = 16.dp)) }
-        items(artist.albums, key = { it.id }) { AlbumCard(it, { actions.album(it) }, Modifier.padding(horizontal = GridEdge)) }
-    }
-}
-
-@Composable
 internal fun PlayButtons(songs: List<Song>, actions: Actions, modifier: Modifier = Modifier) = Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
     Button({ actions.play(songs, 0, false) }, Modifier.weight(1f).height(56.dp), contentPadding = ButtonDefaults.ButtonWithIconContentPadding) { Icon(Icons.Rounded.PlayArrow, null); Spacer(Modifier.width(8.dp)); Text("Play") }
     FilledTonalButton({ actions.play(songs, 0, true) }, Modifier.weight(1f).height(56.dp), contentPadding = ButtonDefaults.ButtonWithIconContentPadding) { Icon(Icons.Rounded.Shuffle, null); Spacer(Modifier.width(8.dp)); Text("Shuffle") }
@@ -376,7 +364,7 @@ internal fun AlbumPage(album: Album, padding: PaddingValues, actions: Actions, o
                         Spacer(Modifier.height(20.dp))
                         Text(album.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
                         album.artist?.let { a ->
-                            Text(a, Modifier.padding(4.dp).then(if (album.fromAddon) Modifier else Modifier.clickableRow { actions.artist(a) }).padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
+                            Text(a, Modifier.padding(4.dp).clickableRow { actions.artist(a) }.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, textAlign = TextAlign.Center)
                         }
                         Text(
                             listOfNotNull(album.year?.toString(), songCount(album.songs.size), album.songs.map { it.format }.distinct().singleOrNull()?.ifEmpty { null }).joinToString("  ·  "),

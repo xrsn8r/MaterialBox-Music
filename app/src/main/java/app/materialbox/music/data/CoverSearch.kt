@@ -43,8 +43,39 @@ class CoverSearch(private val http: OkHttpClient, private val base: String = "ht
         results("artist/$id/related", null).mapNotNull { it.text("name") }
     }
 
-    private fun results(path: String, query: String?): List<JsonObject> {
-        val url = "$base/$path".toHttpUrl().newBuilder().apply { if (query != null) addQueryParameter("q", query) }.addQueryParameter("limit", "10").build()
+    class ArtistHit(val id: String, val name: String, val photo: String?)
+
+    /** Everyone called exactly this, the best known first. */
+    suspend fun artists(name: String): List<ArtistHit> = runInterruptible(Dispatchers.IO) {
+        results("search/artist", name).filter { plain(it.text("name").orEmpty()).removePrefix("the") == plain(name).removePrefix("the") && plain(name).isNotEmpty() }
+            .sortedByDescending { it.text("nb_fan")?.toLongOrNull() ?: 0 }.mapNotNull { ArtistHit(it.text("id") ?: return@mapNotNull null, it.text("name")!!, it.photo()) }
+    }
+
+    /** The newest first, each once even when it came out several times. */
+    suspend fun releases(of: ArtistHit): List<Release> = runInterruptible(Dispatchers.IO) {
+        results("artist/${of.id}/albums", null, 100).mapNotNull { a ->
+            val date = a.text("release_date").orEmpty()
+            date to Release(core(a.text("title") ?: return@mapNotNull null), of.name, a.text("record_type").let { it != "single" && it != "ep" }, date.take(4).toIntOrNull()?.takeIf { it > 1000 }, a.cover("cover_big"))
+        }.groupBy { (_, r) -> plain(r.title) to r.full }.values.map { same -> same.minBy { it.first } }.sortedByDescending { it.first }.map { it.second }
+    }
+
+    suspend fun top(of: ArtistHit): List<TopSong> = runInterruptible(Dispatchers.IO) {
+        results("artist/${of.id}/top", null).mapNotNull { t ->
+            val album = t["album"] as? JsonObject
+            TopSong(t.text("title") ?: return@mapNotNull null, of.name, album?.text("title").orEmpty(), (t.text("duration")?.toLongOrNull() ?: 0) * 1000, album?.cover("cover_medium"))
+        }.distinctBy { plain(core(it.title)) }
+    }
+
+    suspend fun related(to: ArtistHit): List<OtherArtist> = runInterruptible(Dispatchers.IO) {
+        results("artist/${to.id}/related", null, 12).mapNotNull { a -> OtherArtist(a.text("name") ?: return@mapNotNull null, a.photo("picture_medium")) }
+    }
+
+    /** Without a picture of its own, the address leads to a grey stand-in. */
+    private fun JsonObject.photo(size: String = "picture_xl") = text(size)?.takeIf { "/artist//" !in it }
+    private fun JsonObject.cover(size: String) = if (text("md5_image").isNullOrEmpty()) null else text(size)
+
+    private fun results(path: String, query: String?, limit: Int = 10): List<JsonObject> {
+        val url = "$base/$path".toHttpUrl().newBuilder().apply { if (query != null) addQueryParameter("q", query) }.addQueryParameter("limit", "$limit").build()
         val answer = Json.parseToJsonElement(get(url.toString()).use { it.body.string() }).jsonObject
         if ("error" in answer) throw IOException("The cover search is busy")
         return (answer["data"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
