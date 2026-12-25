@@ -10,6 +10,7 @@ An Android music player for the music in your own [TorBox](https://torbox.app) a
 - **Addons:** paste an addon's `manifest.json` link in Settings to use music from other places together with yours: one search covers everything, and Home suggests albums you don't have yet, by artists you play and similar ones (looked up on Deezer, with the same switch as covers). Turn each one on or off. Works with web addons in the format BeatBoss and Eclipse Music use. The app comes with none, and their songs can be downloaded in the app, but are never added to TorBox.
 - **Lyrics** that follow the song, from the free [LRCLIB](https://lrclib.net) collection. Tap a line to jump there. The app sends it the song's name, artist, album and length, and only when you open the lyrics.
 - **Liked Songs:** tap the star on the player, and the song goes into a playlist in your library.
+- **Keep it for good:** a switch puts your music into TorBox's Airlock by itself, so it isn't deleted after 30 days without use.
 - **Offline:** download albums or songs to your phone, on Wi-Fi only unless you say otherwise.
 - **Plays in the background**, with controls on the lock screen, headphones and watches.
 - **Keeps what you've played** for a while (up to 2 GB), so hearing it again uses no data.

@@ -84,6 +84,7 @@ class ScreensTest {
     @Volatile private var oneSong = false
     private val torbox = FakeTorBox { path, q, _ ->
         when {
+            path.endsWith("/edittorrent") -> ok("null")
             path.endsWith("/mylist") && oneSong -> ok("""[{"id":9,"name":"Wren Hollow - Lanterns","download_type":"torrent","created_at":"2026-01-01","cached":true,"files":[{"id":3,"name":"Wren Hollow - Lanterns/Yellow Coat.flac","size":${flac.size}}]}]""")
             path.endsWith("/mylist") -> ok(names.withIndex().joinToString(",", "[", "]") { (i, n) ->
                 val songs = tracks.mapIndexed { t, s -> """{"id":$t,"name":"$n/0${t + 1} - $s.flac","size":${flac.size}}""" }
@@ -189,6 +190,9 @@ class ScreensTest {
         compose.mainClock.advanceTimeBy(1_500); settle()
         assertTrue(compose.onAllNodes(hasContentDescription("Close player")).fetchSemanticsNodes().isEmpty())
         compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); shot("settings")
+        compose.onNodeWithText("Keep my music in Airlock").performClick()
+        until { compose.waitForIdle(); torbox.asked.any { it.startsWith("PUT") } && !container.airlock.state.value.moving }
+        settle(); compose.onNodeWithText("New ones follow by themselves.", substring = true).assertExists(); shot("settings-airlock")
         shows("63 songs in 7 albums")
     }
 

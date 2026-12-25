@@ -32,7 +32,7 @@ class AddonSource(private val upstream: DataSource, private val others: DataSour
         val id = "${Addons.PREFIX}${spec.uri.authority}:${spec.uri.lastPathSegment}"
         fun attempt(fresh: Boolean) = addons.stream(id, fresh).let { s -> upstream.open(spec.buildUpon().setUri(s.url).setHttpRequestHeaders(spec.httpRequestHeaders + s.headers).build()) }
         return try {
-            attempt(false)
+            attempt(false).also { addons.opened.tryEmit(Unit) }
         } catch (e: HttpDataSource.InvalidResponseCodeException) {
             if (e.responseCode !in setOf(401, 403, 404, 410)) throw e
             upstream.close()

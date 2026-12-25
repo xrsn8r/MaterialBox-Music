@@ -23,6 +23,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.inspector.MetadataRetriever
 import app.materialbox.music.data.Addition
 import app.materialbox.music.data.Addons
+import app.materialbox.music.data.Airlock
 import app.materialbox.music.data.CoverSearch
 import app.materialbox.music.data.Discovery
 import app.materialbox.music.data.FileRef
@@ -49,6 +50,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -101,8 +104,10 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
     private val covers = CoverSearch(http, coverUrl)
     val discovery = Discovery(File(app.filesDir, "discover.json"), addons, { if (settings.prefs.value?.findCovers == true) covers.similar(it) else emptyList() })
     val lyrics = LyricsFinder(http, File(app.filesDir, "lyrics"), lyricsUrl)
+    val airlock = Airlock(File(app.filesDir, "airlock.json"), scope, torbox, on = { settings.prefs.value?.airlock == true }, turnOff = { settings.setAirlock(false) })
     val library = MusicLibrary(File(app.filesDir, "library"), torbox, scope, ::tagsOf, ::fetch, ::shrink,
         saved = { offline.songs.value.filterValues { it.done }.keys },
+        listed = { airlock.look(it) },
         lookup = { artist, title, single -> if (settings.prefs.value?.findCovers == true) covers.find(artist, title, single) else null },
         identify = { artist, title -> if (settings.prefs.value?.findCovers == true) covers.albumsOf(artist, title) else emptyList() })
     val playlists = Playlists(File(app.filesDir, "playlists.json"), scope, Spotify(http, spotifyUrl), { library.state.value.songs }) { query ->
@@ -116,6 +121,12 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
     val playbackError = MutableStateFlow<String?>(null)
 
     init {
+        // Addons that save what you play into TorBox take a moment to do it.
+        scope.launch {
+            addons.opened.conflate().collect {
+                for (wait in listOf(20_000L, 60_000L)) { delay(wait); if (settings.prefs.value?.airlock == true) library.refresh(quiet = true) }
+            }
+        }
         scope.launch {
             liked.load()
             library.load()
@@ -123,9 +134,16 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
             discovery.load()
             offline.load()
             playlists.load()
+            airlock.load()
             if (connectPlayer) player.connect()
             if (settings.prefs.first { it != null }?.token != null) library.refresh()
         }
+    }
+
+    suspend fun keepInAirlock(on: Boolean) {
+        airlock.forget()
+        settings.setAirlock(on)
+        if (on) library.refresh(quiet = true)
     }
 
     suspend fun signIn(token: String) {
@@ -140,6 +158,7 @@ class AppContainer(private val app: Application, torboxUrl: String = "https://ap
         settings.setToken(null)
         links.clear()
         library.clear()
+        airlock.forget()
         discovery.clear()
         kotlinx.coroutines.withContext(Dispatchers.IO) { clearCache() }
     }

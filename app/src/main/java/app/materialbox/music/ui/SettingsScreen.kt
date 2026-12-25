@@ -68,6 +68,16 @@ fun SettingsScreen(padding: PaddingValues) {
                 TextButton({ signOut = true }) { Text("Sign out") }
             }
         }
+        Card("Airlock") {
+            val airlock by container.airlock.state.collectAsStateWithLifecycle()
+            Setting("Keep my music in Airlock", "TorBox deletes music nobody played for 30 days, except what's in your Airlock. How much fits depends on your plan", prefs?.airlock == true) { container.keepInAirlock(it) }
+            if (prefs?.airlock == true || airlock.problem != null) Note(when {
+                airlock.problem != null -> "${airlock.problem} ${airlock.kept} of ${airlock.total} music downloads are in it."
+                airlock.moving -> "Moving your music: ${airlock.kept} of ${airlock.total}"
+                airlock.total == 0 -> "Your music is put there as soon as it's in TorBox."
+                else -> "${airlock.kept} of ${airlock.total} music downloads are in it. New ones follow by themselves."
+            })
+        }
         Card("Addons") { AddonSettings() }
         Card("Look") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

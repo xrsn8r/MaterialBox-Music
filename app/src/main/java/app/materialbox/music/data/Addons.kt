@@ -2,6 +2,8 @@ package app.materialbox.music.data
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -59,6 +61,9 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
     /** Songs from addons that were played, queued or downloaded, so the app still knows them after a restart. */
     private val _songs = MutableStateFlow<Map<String, Song>>(emptyMap())
     val songs: StateFlow<Map<String, Song>> = _songs
+
+    /** Tells that a song started coming from an addon. */
+    val opened = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     private val listFile = File(dir, "addons.json")
     private val songsFile = File(dir, "addon-songs.json")

@@ -132,6 +132,20 @@ class TorBox(
         return bytes?.takeIf(Addition::isTorrent) ?: throw TorBoxException("That link doesn't lead to a torrent file.", 0)
     }
 
+    /** Puts a download into the Airlock. Only that is sent, unless its name and tags are to be put back. */
+    suspend fun airlock(d: Download, restore: Boolean = false) {
+        val (path, id) = when (d.type) {
+            "usenet" -> "usenet/editusenetdownload" to "usenet_download_id"
+            "webdl" -> "webdl/editwebdownload" to "webdl_id"
+            else -> "torrents/edittorrent" to "torrent_id"
+        }
+        val body = buildJsonObject {
+            put(id, d.id); put("airlocked", true)
+            if (restore) { put("name", d.name); put("tags", JsonArray(d.tags.map(::JsonPrimitive))) }
+        }
+        io { call(url(path), body.toString().toRequestBody("application/json".toMediaType()), auth = true, put = true) }
+    }
+
     private fun download(d: JsonObject): Download? {
         fun flag(key: String) = (d[key] as? JsonPrimitive)?.booleanOrNull == true
         val done = flag("cached") || flag("download_finished") || ((d["progress"] as? JsonPrimitive)?.doubleOrNull ?: 0.0) >= 1.0
@@ -140,6 +154,7 @@ class TorBox(
         return Download(
             d.text("download_type") ?: return null, d.long("id") ?: return null, d.text("name").orEmpty(), d.text("created_at").orEmpty(),
             files.mapNotNull { f -> (f as? JsonObject)?.let { RemoteFile(it.long("id") ?: return@mapNotNull null, it.text("name") ?: it.text("short_name") ?: return@mapNotNull null, it.long("size") ?: 0) } },
+            flag("airlocked"), (d["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
         )
     }
 
@@ -165,10 +180,10 @@ class TorBox(
     private fun url(path: String, block: HttpUrl.Builder.() -> Unit = {}): HttpUrl = "$base/$path".toHttpUrl().newBuilder().apply(block).build()
 
     /** Returns the answer's `data`. */
-    private fun call(url: HttpUrl, body: RequestBody? = null, auth: Boolean = false): JsonElement {
+    private fun call(url: HttpUrl, body: RequestBody? = null, auth: Boolean = false, put: Boolean = false): JsonElement {
         val request = Request.Builder().url(url)
         if (auth) request.header("Authorization", "Bearer ${token() ?: throw TorBoxException("Sign in to TorBox first", 401)}")
-        if (body != null) request.post(body)
+        if (body != null) { if (put) request.put(body) else request.post(body) }
         val (status, text) = try {
             http.newCall(request.build()).execute().use { it.code to it.body.string() }
         } catch (e: IOException) {
@@ -181,6 +196,8 @@ class TorBox(
             throw TorBoxException(
                 when {
                     error == "DAILY_BANDWIDTH_LIMIT_EXCEEDED" -> "You've reached TorBox's daily limit."
+                    error == "AIRLOCK_LIMIT_REACHED" -> "Your Airlock is full."
+                    error == "UPGRADE_REQUIRED" && put -> "The Airlock needs a paid TorBox plan."
                     status == 429 -> "TorBox is getting too many requests. Try again in a minute."
                     else -> answer?.text("detail") ?: "TorBox isn't answering properly (error $status)."
                 }, status, error,

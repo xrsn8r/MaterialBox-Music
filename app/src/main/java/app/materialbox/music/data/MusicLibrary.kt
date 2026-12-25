@@ -59,6 +59,8 @@ class MusicLibrary(
     private val shrink: (ByteArray) -> ByteArray?,
     /** Songs kept on the phone. They stay in the library even after TorBox lets go of them. */
     private val saved: () -> Set<String> = { emptySet() },
+    /** Called with everything in the account each time it was read. */
+    private val listed: (List<Download>) -> Unit = {},
     /** The albums a song without names of its own could be from. */
     private val identify: suspend (artist: String, title: String) -> List<Tags> = { _, _ -> emptyList() },
     private val lookup: suspend (artist: String, title: String, single: Boolean) -> ByteArray? = { _, _, _ -> null },
@@ -104,6 +106,7 @@ class MusicLibrary(
                     withContext(Dispatchers.IO) { write(listFile, ListSerializer(Download.serializer()), downloads) }
                     publish()
                 }
+                listed(all.done)
                 readLoneSongs()
             }.onFailure { e -> if (!quiet) _state.update { it.copy(error = e.message ?: "Couldn't read your TorBox library") } }
         } finally {

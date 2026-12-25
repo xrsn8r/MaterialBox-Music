@@ -13,6 +13,9 @@ data class Download(
     val name: String,
     val addedAt: String = "",
     val files: List<RemoteFile> = emptyList(),
+    /** Kept by TorBox even when nobody uses it. */
+    val airlocked: Boolean = false,
+    val tags: List<String> = emptyList(),
 )
 
 @Serializable
