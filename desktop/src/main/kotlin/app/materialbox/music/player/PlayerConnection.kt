@@ -2,13 +2,21 @@ package app.materialbox.music.player
 
 import app.materialbox.music.data.Song
 import app.materialbox.music.data.writeWhole
+import java.io.File
+import java.io.IOException
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+import kotlin.math.pow
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -18,9 +26,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
-import java.io.File
-import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * What the screens use to control the player, and to know what it's doing. All calls are on the main thread.
@@ -32,14 +37,17 @@ class PlayerConnection(
     private val file: File,
     private val address: (String) -> String,
     private val song: (String) -> Song?,
+    private val sound: Sound,
     volume: Int,
     /** The current song is ready to play. */
     private val onLoaded: (String) -> Unit,
+    /** What a song says about how loud it is. */
+    private val onTags: (String, (String) -> String?) -> Unit = { _, _ -> },
     /** The song couldn't be played: its id and mpv's reason. Null when all is well again. */
     private val onProblem: (id: String?, reason: String?) -> Unit,
     private val options: List<String> = emptyList(),
 ) : OwnPlayer {
-    private class Item(val id: String)
+    private class Item(val id: String) { /** What mpv was told to do to its sound. */ var tune: Tune? = null }
     private enum class Phase { IDLE, LOADING, READY, ENDED }
 
     private val _now = MutableStateFlow(NowPlaying())
@@ -178,7 +186,7 @@ class PlayerConnection(
     override fun seekTo(ms: Long) {
         at(ms); jumps++
         when (phase) {
-            Phase.READY, Phase.LOADING -> { deafUntil = System.nanoTime() + 400_000_000; engine { it.command("seek", ms / 1000.0, "absolute", "exact") } }
+            Phase.READY, Phase.LOADING -> { from(ms); deafUntil = System.nanoTime() + 400_000_000; engine { it.command("seek", ms / 1000.0, "absolute", "exact") } }
             Phase.ENDED -> open(play = wanted, from = ms)
             Phase.IDLE -> Unit
         }
@@ -189,6 +197,7 @@ class PlayerConnection(
     override fun repeat(to: Int) { repeat = to; engineIfRunning { it.set("loop-file", if (to == Repeat.ONE) "inf" else "no") }; changed() }
 
     fun stop() {
+        measured()
         added = emptySet(); number++
         queue = emptyList(); index = 0; order = null; phase = Phase.IDLE; wanted = false; durationMs = 0; at(0)
         engineIfRunning { it.command("stop") }
@@ -280,14 +289,17 @@ class PlayerConnection(
     /** Plays the current song from [from]. */
     private fun open(play: Boolean, from: Long = 0) {
         val item = queue.getOrNull(index) ?: return
+        measured()
         openedAt = from; phase = Phase.LOADING; wanted = play; stalled = false; at(from); durationMs = song(item.id)?.durationMs ?: 0; opened++
         onProblem(null, null)
         val number = CompletableDeferred<Int?>(); current = number
+        show()
+        val entry = entry(item, "replace", from)
         engine(after = { number.complete(null) }) { m ->
             m.set("pause", !play)
-            number.complete(remember(m.command("loadfile", entry(item, "replace", from)), item))
+            number.complete(remember(m.command("loadfile", entry), item))
         }
-        show(); save()
+        save()
     }
 
     private fun entry(item: Item, how: String, from: Long = 0): Map<String, Any> {
@@ -295,6 +307,8 @@ class PlayerConnection(
         return mapOf("url" to address(item.id), "flags" to how, "options" to buildMap {
             put("start", if (from > 0) (from / 1000.0).toString() else "none")
             if (s != null) put("force-media-title", s.title)
+            val tune = Tune(sound.level(item.id), sound.filters()); item.tune = tune
+            put("af", tune.chain()); put("replaygain-fallback", tune.outside.toString())
         })
     }
     private fun remember(answer: JsonElement?, item: Item): Int? = ((answer as? JsonObject)?.get("playlist_entry_id")?.jsonPrimitive?.intOrNull)?.also { entries[it] = item }
@@ -306,10 +320,11 @@ class PlayerConnection(
         val both = neighbour(-1, wrap)?.let(queue::get) to neighbour(1, wrap)?.let(queue::get)
         if (both == around) return
         around = both
+        val after = both.second?.let { entry(it, "append") }; val before = both.first?.let { entry(it, "append") }
         engine { m ->
             m.command("playlist-clear")
-            both.second?.let { remember(m.command("loadfile", entry(it, "append")), it) }
-            both.first?.let { remember(m.command("loadfile", entry(it, "append")), it); m.command("playlist-move", if (both.second == null) 1 else 2, 0) }
+            both.second?.let { remember(m.command("loadfile", after!!), it) }
+            both.first?.let { remember(m.command("loadfile", before!!), it); m.command("playlist-move", if (both.second == null) 1 else 2, 0) }
         }
     }
 
@@ -350,6 +365,7 @@ class PlayerConnection(
         if (to < 0) return
         if (phase == Phase.LOADING) { if (to == index) around = null; return }
         // By itself: the song before ended, or a media key was pressed.
+        measured()
         index = to; openedAt = 0; phase = Phase.LOADING; stalled = false; at(0); durationMs = song(item.id)?.durationMs ?: 0; around = null; opened++
         onProblem(null, null)
         show(); save()
@@ -360,7 +376,7 @@ class PlayerConnection(
         phase = Phase.READY; at(heardMs)
         surround()
         show()
-        queue.getOrNull(index)?.let { onLoaded(it.id) }
+        queue.getOrNull(index)?.let { onLoaded(it.id); measure(it) }
     }
 
     private fun ended(item: Item?, why: String?, error: String?) {
@@ -391,7 +407,7 @@ class PlayerConnection(
     /** The current song is over, and mpv does nothing by itself. */
     private fun over() {
         val following = neighbour(1, repeat == Repeat.ALL)
-        if (following != null) { index = following; open(play = wanted) } else { phase = Phase.ENDED; if (durationMs > 0) at(durationMs); show(); save() }
+        if (following != null) { index = following; open(play = wanted) } else { measured(); phase = Phase.ENDED; if (durationMs > 0) at(durationMs); show(); save() }
     }
 
     private fun broke(reason: String) {
@@ -399,6 +415,108 @@ class PlayerConnection(
         onProblem(queue.getOrNull(index)?.id, reason)
         show()
     }
+
+    // ---- How it sounds. Without the equalizer mpv only gets a level, and leaves the sound as it is otherwise.
+
+    /** What's done to one song: its level, and the equalizer's filters. */
+    private class Tune(val level: Level, val filters: List<Filter>, val measures: Boolean = level.measure) {
+        @Volatile var gain = level.gain
+        val shaped get() = filters.isNotEmpty()
+        /** The limiter has to come after the level, so then it's part of the filters. */
+        val outside get() = if (shaped) 0f else gain
+
+        fun chain() = listOfNotNull(
+            "@level:lavfi=[ebur128=metadata=1:peak=sample:dualmono=true]".takeIf { measures },
+            if (shaped) filters.withIndex().joinToString(",", "@eq:lavfi=[aformat=sample_rates=32000|44100|48000|88200|96000|176400|192000|352800|384000,volume@gain=volume=${gain}dB:precision=double,", ",alimiter=limit=0.98:attack=5:release=80:level=disabled]") { (i, f) ->
+                val name = when (f.kind) { Filter.Kind.LOW -> "lowshelf"; Filter.Kind.PEAK -> "equalizer"; Filter.Kind.HIGH -> "highshelf" }
+                String.format(Locale.ROOT, "%s@b%d=f=%.2f:t=q:w=%.4f:g=%.3f", name, i, f.hz, f.q, f.gain)
+            } else null,
+        ).joinToString(",")
+    }
+
+    private var measuring: Job? = null
+    /** Where in the song measuring began, and what it has come to. */
+    private var heardFrom = 0L
+    private var reading: Reading? = null
+    /** From before a jump to another place, after which mpv starts measuring again. */
+    private var earlier: Reading? = null
+    private val heard get() = listOfNotNull(reading, earlier).maxByOrNull { it.seconds }
+    private fun from(ms: Long) { earlier = heard; reading = null; heardFrom = ms }
+    private class Reading(val lufs: Float, val peak: Float, val seconds: Float)
+
+    /** The loudness a file names itself, if it does. */
+    private fun ask(item: Item) = engineIfRunning { m ->
+        fun read(of: String) = listOf("gain", "peak").mapNotNull { what -> m.get("current-tracks/audio/replaygain-$of-$what")?.jsonPrimitiveOrNull()?.contentOrNull?.let { "REPLAYGAIN_${of}_$what".uppercase() to it } }
+        val track = read("track"); val album = read("album")
+        // mpv repeats the song's own numbers when the file has none for the album.
+        val found = (track + if (album.map { it.second } == track.map { it.second }) emptyList() else album).toMap()
+        if (found.isNotEmpty()) scope.launch { onTags(item.id, found::get) }
+    }
+
+    /** Listens along while a song plays for the first time. */
+    private fun measure(item: Item) {
+        ask(item)
+        measuring?.cancel(); reading = null; earlier = null; heardFrom = openedAt
+        if (item.tune?.measures != true) return
+        val at = opened
+        measuring = scope.launch {
+            while (opened == at) {
+                delay(if ((heard?.seconds ?: 0f) < 90) 500 else 2_000)
+                if (!moving) continue
+                val answer = CompletableDeferred<JsonObject?>()
+                engine(after = { answer.complete(null) }) { m -> answer.complete(m.get("af-metadata/level") as? JsonObject) }
+                val said = answer.await() ?: continue
+                fun number(name: String) = said["lavfi.r128.$name"]?.jsonPrimitiveOrNull()?.contentOrNull?.toFloatOrNull()?.takeIf { it.isFinite() }
+                val lufs = number("I")?.takeIf { it > -70 } ?: continue
+                // Some versions say it in dB.
+                val peak = number("sample_peak")?.let { if (it <= 0) 10f.pow(it / 20) else it } ?: 1f
+                val seconds = (positionMs - heardFrom) / 1000f
+                if (opened != at || seconds <= 0) continue
+                reading = Reading(lufs, peak, seconds)
+                item.tune?.let { raise(it, settled(it.level, it.filters)) }
+            }
+        }
+    }
+
+    /** The song is over, or another one is about to play. */
+    private fun measured() {
+        val r = heard ?: return; val id = _now.value.songId
+        reading = null; earlier = null; measuring?.cancel()
+        if (id != null) sound.measured(id, r.lufs, r.peak, r.seconds, durationMs)
+    }
+
+    /** A guess is corrected by what has been heard since. */
+    private fun settled(level: Level, filters: List<Filter>): Float {
+        val r = heard?.takeIf { !level.sure } ?: return level.gain
+        return Sound.settle(level.gain, Sound.gain(Loudness(r.lufs, r.peak)) - Sound.reserve(filters), r.seconds)
+    }
+
+    private fun raise(t: Tune, gain: Float) {
+        if (abs(gain - t.gain) < 0.05f) return
+        t.gain = gain
+        engineIfRunning { m -> if (t.shaped) m.command("af-command", "eq", "volume", "${gain}dB", "volume@gain") else m.set("replaygain-fallback", gain) }
+    }
+
+    private var next: Job? = null
+    /** Something about the sound was changed while a song plays. */
+    private fun retune() {
+        val item = queue.getOrNull(index) ?: return; val old = item.tune ?: return
+        if (phase != Phase.READY && phase != Phase.LOADING) return
+        val filters = sound.filters(); val level = sound.level(item.id)
+        if (filters === old.filters && level.gain == old.level.gain && level.sure == old.level.sure) return
+        if (filters.isEmpty() == old.filters.isEmpty()) {
+            val t = Tune(level, filters, old.measures); item.tune = t; t.gain = old.gain
+            if (filters !== old.filters) engineIfRunning { m -> filters.forEachIndexed { i, f -> m.command("af-command", "eq", "g", String.format(Locale.ROOT, "%.3f", f.gain), "${if (i == 0) "lowshelf" else if (i == filters.lastIndex) "highshelf" else "equalizer"}@b$i") } }
+            raise(t, settled(level, filters))
+        } else {
+            val t = Tune(level, filters); item.tune = t; from(positionMs); t.gain = settled(level, filters)
+            engineIfRunning { m -> m.set("replaygain-fallback", t.outside); m.set("af", t.chain()) }
+        }
+        // The songs next to it get the same, once it stays like that.
+        next?.cancel(); next = scope.launch { delay(600); if (phase == Phase.READY) { around = null; surround() } }
+    }
+
+    init { scope.launch { sound.changes.drop(1).collect { retune() } } }
 
     // ----
 

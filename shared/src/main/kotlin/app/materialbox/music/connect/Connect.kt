@@ -432,11 +432,14 @@ class Connect internal constructor(
     }
 
     private var sliding: Job? = null
+    /** Where the slider was put, until the other device has been told. News from there mustn't change it meanwhile. */
+    private var wished: Float? = null
     /** How loud the other device plays. */
     fun setLevel(to: Float) {
+        wished = to
         there?.let { t -> far = t.with(t.state.copy(positionMs = t.positionMs, volume = to)); publish() }
         // A slider moves faster than anyone needs to hear about it.
-        if (sliding?.isActive != true) sliding = scope.launch { delay(TOGETHER_MS); _level.value?.let { v -> ask(Ask.What.VOLUME, guess = { it.copy(volume = v) }) { it.copy(level = v) } } }
+        if (sliding?.isActive != true) sliding = scope.launch { delay(TOGETHER_MS); wished?.let { v -> wished = null; ask(Ask.What.VOLUME, guess = { it.copy(volume = v) }) { it.copy(level = v) } } }
     }
 
     /** Stops the music at a time or after the song. Null turns that off. */
@@ -463,7 +466,7 @@ class Connect internal constructor(
     private fun show() {
         val t = if (remote != null) there else settling?.from
         _problem.value = note ?: if (remote != null) t?.state?.problem else ownProblem.value
-        _level.value = if (remote != null) t?.state?.volume else null
+        _level.value = if (remote != null) wished ?: t?.state?.volume else null
         _sleep.value = if (remote != null) t?.state?.sleep else timer.at.value
         if (t == null) { _now.value = own.now.value; return }
         val s = t.state; val before = _now.value

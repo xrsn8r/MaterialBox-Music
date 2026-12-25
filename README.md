@@ -15,6 +15,8 @@ A music player for Android and Windows, for the music in your own [TorBox](https
 - **Close at hand:** Liked Songs, up to four pinned playlists and the albums you played last are at the top of Home. Swipe a song right to queue it, or left to play it next.
 - **Endless queue:** when the queue is almost over, related songs from your own music and your addons join it. Turn it off in the player's menu or at the end of the queue.
 - **Listening history:** your most played songs, artists and albums of the week, the month, the year or all time. A song counts once you've heard half of it. It stays on your devices, and with syncing they count together. Turn it off under **Settings → Playback**.
+- **Even volume:** quiet and loud songs play about equally loud. The app uses what a file says about its loudness, or measures a song the first time it plays. An album keeps its own quiet and loud songs. Turn it off under **Settings → Playback**.
+- **Equalizer:** seven bands you can drag, and presets to start from. It's in the player's menu, and each device keeps its own.
 - **Sleep timer:** the music fades out after a set time, or stops at the end of the song. It's in the player's menu, and works for a device you control with Connect too.
 - **Liked Songs:** tap the star on the player, and the song goes into a playlist in your library.
 - **Keep it for good:** a switch puts your music into TorBox's Airlock by itself, so it isn't deleted after 30 days without use.

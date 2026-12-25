@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -100,7 +101,7 @@ fun SettingsScreen(padding: PaddingValues) {
             Group("Downloads and storage", Icons.Rounded.Download, saved.values.count { it.done }.let { if (it == 0) "Nothing downloaded yet" else "${songCount(it)} on this $thisDevice" }) { StorageSettings() },
         ))
         Section("Listening", listOf(
-            Group("Playback", Icons.Rounded.GraphicEq, "Endless queue, listening history") { PlaybackSettings() },
+            Group("Playback", Icons.Rounded.GraphicEq, "Even volume, equalizer, endless queue") { PlaybackSettings() },
             Group("Covers and lyrics", Icons.Rounded.Lyrics, "Where they come from, artist signatures") { DetailSettings() },
             Group("AI playlists", Icons.Rounded.AutoAwesome, if (prefs?.aiKey == null) "Not set up" else prefs?.aiModel?.name ?: "No model yet") { AiSetup() },
         ))
@@ -186,6 +187,16 @@ private fun TorBoxSettings() {
 private fun PlaybackSettings() {
     val container = LocalAppContainer.current
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
+    val equalizer by container.sound.equalizer.collectAsStateWithLifecycle()
+    var shaping by remember { mutableStateOf(false) }
+    if (shaping) EqualizerSheet { shaping = false }
+    Part("Sound")
+    Setting("Even volume", "Plays quiet and loud songs about equally loud. An album keeps its own quiet and loud songs", prefs?.evenVolume == true) { container.settings.setEvenVolume(it) }
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { shaping = true }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text("Equalizer", style = MaterialTheme.typography.bodyLarge); Note("${equalizer.label()} on this $thisDevice") }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Part("Queue and history")
     Setting("Endless queue", "Adds related songs when the queue is almost over. Deezer is asked which artists go together", prefs?.endless == true) { container.settings.setEndless(it) }
     if (prefs?.endless == true) Setting("Use songs from addons too", "Off, you only hear your own music. If an addon saves what you play to TorBox, the songs it adds end up there as well", prefs?.endlessAddons == true) { container.settings.setEndlessAddons(it) }
     if (prefs?.endless == true && prefs?.findCovers == false) Note("Looking things up is turned off under Covers and lyrics, so it only knows your own songs by the same artists.")

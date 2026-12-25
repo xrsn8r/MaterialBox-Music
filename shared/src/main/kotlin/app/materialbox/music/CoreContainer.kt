@@ -37,6 +37,7 @@ import app.materialbox.music.player.MusicPlayer
 import app.materialbox.music.player.Offline
 import app.materialbox.music.player.PlayerConnection
 import app.materialbox.music.player.SleepTimer
+import app.materialbox.music.player.Sound
 import app.materialbox.music.player.Volume
 import app.materialbox.music.sync.MusicSync
 import app.materialbox.music.sync.SyncedAddons
@@ -117,6 +118,8 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
     val playlists: Playlists = Playlists(File(files, "playlists.json"), scope, Spotify(http, services.spotify), { library.state.value.songs }) { query ->
         addons.installed.value.filter { it.on }.map { a -> scope.async { attempt { addons.search(a, query).songs } } }.awaitAll()
     }
+    /** How loud songs are played, and the equalizer. */
+    val sound: Sound by lazy { Sound(File(files, "loudness.json"), scope, settings, ::song) { own.now.value } }
     val history = History(File(files, "history"), scope, { settings.prefs.value?.history == true })
     val ai = OpenRouter(http, services.ai)
     val sync: MusicSync by lazy { MusicSync(http, File(files, "sync.json"), scope, "$deviceName · MB Music".take(40), listOf(SyncedLikes(liked), SyncedPlaylists(playlists), SyncedAddons(addons), SyncedHistory(history), SyncedSettings(settings))) }
@@ -180,6 +183,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
             }
         }
         starting = scope.launch {
+            sound.load()
             liked.load()
             library.load()
             addons.load()
@@ -216,6 +220,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
         library.clear()
         airlock.forget()
         discovery.clear()
+        sound.clear()
         withContext(Dispatchers.IO) { clearCache() }
     }
 

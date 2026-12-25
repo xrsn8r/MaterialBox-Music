@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.LinearGradientShader
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.DesktopComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -25,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.rightClick
@@ -33,6 +35,7 @@ import app.materialbox.music.connect.ConnectDevice
 import app.materialbox.music.connect.ConnectState
 import app.materialbox.music.data.ThemeMode
 import app.materialbox.music.player.NowPlaying
+import app.materialbox.music.player.Preset
 import app.materialbox.music.ui.AppRoot
 import app.materialbox.music.ui.BackActions
 import app.materialbox.music.ui.LocalAppContainer
@@ -134,6 +137,20 @@ class ScreensTest {
         assertTrue(runOnUiThread { back.back() }); waitForIdle()
         onNode(hasText("Library") and hasClickAction()).assertExists()
         onNode(hasText("Search") and hasClickAction()).tap(this); waitForIdle(); shot("search")
+    }
+
+    @Test fun theEqualizer() = shown { app, _ ->
+        app.pretendPlaying()
+        fun there(text: String) = waitUntil(text, 5_000) { onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
+        there("Rain on the Depot"); onAllNodesWithText("Rain on the Depot").onLast().tap(this); Thread.sleep(700); waitForIdle()
+        onNodeWithContentDescription("More").tap(this); there("Equalizer"); onNodeWithText("Equalizer").tap(this); there("More bass"); Thread.sleep(500); shot("equalizer-off")
+        onNodeWithText("More bass").tap(this); waitUntil("bass", 5_000) { app.sound.equalizer.value.preset == Preset.BASS }; Thread.sleep(700); waitForIdle(); shot("equalizer-bass")
+        // Pulled up with the mouse, half a decibel at a time.
+        onNodeWithContentDescription("2.5 kilohertz").performMouseInput { moveTo(center); press(); repeat(8) { moveBy(Offset(0f, -5f)) } }; waitForIdle(); Thread.sleep(300); shot("equalizer-drag")
+        onNodeWithContentDescription("2.5 kilohertz").performMouseInput { release() }
+        val e = app.sound.equalizer.value; assertTrue("$e", e.on && e.preset == null && e.gains[4] in 3f..7f); assertEquals(6f, e.gains[0], 0f)
+        onNodeWithContentDescription("60 hertz").performSemanticsAction(SemanticsActions.SetProgress) { it(-20f) }; assertEquals(-12f, app.sound.equalizer.value.gains[0], 0f)
+        waitUntil("saved", 5_000) { app.settings.prefs.value?.equalizer == app.sound.equalizer.value }
     }
 
     @Test fun theSleepTimerAndTheHistory() = shown { app, _ ->

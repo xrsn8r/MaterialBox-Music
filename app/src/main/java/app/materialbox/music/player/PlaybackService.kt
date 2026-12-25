@@ -1,6 +1,7 @@
 package app.materialbox.music.player
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -13,8 +14,14 @@ import androidx.media3.common.Timeline
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.metadata.id3.InternalFrame
+import androidx.media3.extractor.metadata.id3.TextInformationFrame
+import androidx.media3.extractor.metadata.vorbis.VorbisComment
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -37,7 +44,11 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         setMediaNotificationProvider(DefaultMediaNotificationProvider(this).apply { setSmallIcon(R.drawable.ic_notification) })
-        val player = ExoPlayer.Builder(this)
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
+                DefaultAudioSink.Builder(context).setAudioProcessorChain(SoundProcessor.Chain(container.sound)).build()
+        }
+        val player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(container.audio))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
@@ -90,7 +101,9 @@ class PlaybackService : MediaSessionService() {
             if (id == learned || player.duration <= 0) return
             val formats = player.currentTracks.groups.flatMap { g -> (0 until g.length).map(g::getTrackFormat) }.ifEmpty { return }
             learned = id
-            val read = readTags(formats.mapNotNull { it.metadata }, player.duration)
+            val found = formats.mapNotNull { it.metadata }
+            container.sound.learnTags(id, loudnessTags(found)::get)
+            val read = readTags(found, player.duration)
             container.scope.launch {
                 container.library.learn(id, read)
                 // The lock screen gets the real title and cover too. Replacing only these doesn't interrupt the song.
@@ -120,6 +133,17 @@ class PlaybackService : MediaSessionService() {
 
 @OptIn(UnstableApi::class)
 internal fun refused(e: HttpDataSource.InvalidResponseCodeException): String = Links.refusal(e.responseCode, torbox = e.dataSpec.uri.host.orEmpty().endsWith("torbox.app"))
+
+/** The tags that say how loud a song is, by their name in capitals. */
+@OptIn(UnstableApi::class)
+internal fun loudnessTags(found: List<androidx.media3.common.Metadata>): Map<String, String> = found.flatMap { m -> (0 until m.length()).map(m::get) }.mapNotNull { e ->
+    when (e) {
+        is VorbisComment -> e.key to e.value
+        is TextInformationFrame -> e.description?.let { it to (e.values.firstOrNull() ?: "") }
+        is InternalFrame -> e.description to e.text
+        else -> null
+    }
+}.associate { (k, v) -> k.uppercase() to v }.filterKeys { it.startsWith("REPLAYGAIN_") || it.startsWith("R128_") }
 
 @OptIn(UnstableApi::class)
 internal fun readTags(found: List<androidx.media3.common.Metadata>, durationMs: Long): ReadTags {

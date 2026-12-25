@@ -1,27 +1,25 @@
 package app.materialbox.music
 
-import kotlinx.coroutines.flow.first
-import androidx.compose.ui.test.onLast
-import app.materialbox.music.ui.LocalAskPasskey
 import android.app.Application
 import android.graphics.Bitmap
 import android.os.Looper
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -35,11 +33,12 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -54,22 +53,27 @@ import androidx.compose.ui.unit.dp
 import app.materialbox.music.connect.ConnectDevice
 import app.materialbox.music.connect.ConnectState
 import app.materialbox.music.data.SignInCode
+import app.materialbox.music.data.Song
 import app.materialbox.music.data.ThemeMode
 import app.materialbox.music.player.NowPlaying
-import app.materialbox.music.data.Song
+import app.materialbox.music.player.Preset
 import app.materialbox.music.ui.Actions
 import app.materialbox.music.ui.AppRoot
 import app.materialbox.music.ui.ArtistScreen
-import app.materialbox.music.ui.SongRow
-import app.materialbox.music.ui.LocalOpenArtist
 import app.materialbox.music.ui.FindLyrics
 import app.materialbox.music.ui.LocalAppContainer
+import app.materialbox.music.ui.LocalAskPasskey
+import app.materialbox.music.ui.LocalOpenArtist
 import app.materialbox.music.ui.LocalSheetBackdrop
 import app.materialbox.music.ui.MusicTheme
 import app.materialbox.music.ui.NowPlayingPage
 import app.materialbox.music.ui.SheetBackdrop
 import app.materialbox.music.ui.SignInPage
+import app.materialbox.music.ui.SongRow
 import app.materialbox.music.ui.rememberPlayerSheet
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -84,8 +88,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.ByteArrayOutputStream
-import java.io.File
 
 @OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -264,6 +266,20 @@ class ScreensTest {
         compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); open("Playback")
         compose.onNodeWithText("Clear history").performScrollTo().performClick(); shows("Clear your listening history?"); compose.onNodeWithText("Clear").performClick()
         until { compose.waitForIdle(); container.history.pages.value.isEmpty() }
+    }
+
+    @Test fun soundSettings() {
+        container.scope.launch { container.signIn("tok") }
+        show { AppRoot(signedIn = true) }; settle()
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); open("Playback"); shot("settings-sound")
+        compose.onNodeWithText("Even volume").performClick(); until { compose.waitForIdle(); container.settings.prefs.value?.evenVolume == false }
+        compose.onNodeWithText("Off on this phone").performClick(); compose.mainClock.advanceTimeBy(1_000); settle()
+        compose.onNodeWithText("Warm").performScrollTo().performClick(); until { compose.waitForIdle(); container.settings.prefs.value?.equalizer?.preset == Preset.WARM }
+        // Up with a finger, without the sheet coming along.
+        compose.onNodeWithContentDescription("400 hertz").performTouchInput { down(center); repeat(10) { moveBy(Offset(0f, 12f)) }; up() }; settle()
+        assertTrue("${container.sound.equalizer.value}", container.sound.equalizer.value.gains[2] < 0f); compose.onNodeWithText("Warm").assertIsDisplayed()
+        until { compose.waitForIdle(); container.settings.prefs.value?.equalizer?.preset == null }
+        compose.onNodeWithText("Your own on this phone").assertExists()
     }
 
     @Test fun theSleepTimer() {

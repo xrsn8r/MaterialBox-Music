@@ -10,6 +10,12 @@ import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
 import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.PlaybackService
 import app.materialbox.music.player.Repeat
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.time.Duration
+import kotlin.math.PI
+import kotlin.math.pow
+import kotlin.math.sin
 import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -26,7 +32,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowNetworkCapabilities
-import java.time.Duration
 
 /** The whole path of a song: a tap, the background service, TorBox's link, the file, and what's learned from it. */
 @RunWith(RobolectricTestRunner::class)
@@ -49,6 +54,8 @@ class PlaybackTest {
     @Volatile private var closedUpTo = 0
     @Volatile private var limit = false
     @Volatile private var holdMix = false
+    /** Uncompressed songs, which the player can really play here, one to an album. */
+    @Volatile private var tones: List<ByteArray>? = null
     private lateinit var box: FakeTorBox
     private val serviceController = Robolectric.buildService(PlaybackService::class.java)
     private val app get() = RuntimeEnvironment.getApplication() as App
@@ -57,6 +64,9 @@ class PlaybackTest {
     @Before fun start() {
         box = FakeTorBox { path, q, ex ->
             when {
+                path.endsWith("/mylist") && tones != null -> ok(tones!!.indices.joinToString(",", "[", "]") { """{"id":${it + 5},"name":"Ivy Lane - Tone $it","download_type":"torrent","created_at":"2026","cached":true,"files":[{"id":0,"name":"Ivy Lane - Tone $it/01 - Tone.wav","size":${tones!![it].size}}]}""" })
+                path.endsWith("/requestdl") && tones != null -> ok("\"${box.url}/tone/${q["torrent_id"]!!.toInt() - 5}\"")
+                path.startsWith("/tone/") -> 200 to tones!![path.last().digitToInt()]
                 path.endsWith("/mylist") -> ok("""[{"id":1,"name":"Ivy Lane - Night Bus","download_type":"torrent","created_at":"2026","cached":true,"files":[
                     {"id":0,"name":"Ivy Lane - Night Bus/01 - a.flac","size":${flac.size}},{"id":1,"name":"Ivy Lane - Night Bus/02 - b.flac","size":${flac.size}}]}]""")
                 path == "/shelf/manifest.json" -> 200 to """{"name":"Open Shelf","resources":["search","stream"]}"""
@@ -138,6 +148,25 @@ class PlaybackTest {
         until("next song") { container.player.now.value.index == 1 && container.player.now.value.playing }
         container.player.toggle()
         until("paused") { !container.player.now.value.playing }
+    }
+
+    private fun tone(db: Double): ByteArray {
+        val n = 44_100 * 2; val b = ByteBuffer.allocate(44 + n * 4).order(ByteOrder.LITTLE_ENDIAN)
+        b.put("RIFF".toByteArray()).putInt(36 + n * 4).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(2).putInt(44_100).putInt(44_100 * 4).putShort(4).putShort(16).put("data".toByteArray()).putInt(n * 4)
+        repeat(n) { val v = (10.0.pow(db / 20) * 32767 * sin(2 * PI * 1000 * it / 44_100)).toInt().toShort(); b.putShort(v); b.putShort(v) }
+        return b.array()
+    }
+
+    /** Through the real player, where one song follows another without a gap. */
+    @Test fun everySongGetsItsOwnLoudness() {
+        tones = listOf(tone(-20.0), tone(-8.0)); container.scope.launch { container.library.refresh() }
+        val ids = listOf("torrent:5:0", "torrent:6:0"); until("tones") { container.library.state.value.songs.keys == ids.toSet() }
+        assertFalse(container.sound.level(ids[0]).sure)
+        container.player.play(ids)
+        until("the first") { container.sound.level(ids[0]).sure }
+        until("the end") { container.sound.level(ids[1]).sure }
+        assertEquals(6f, container.sound.level(ids[0]).gain, 0.1f); assertEquals(-6f, container.sound.level(ids[1]).gain, 0.1f)
+        assertFalse(container.sound.level(ids[1]).measure)
     }
 
     @Test fun takesOverWhatPlayedElsewhere() {

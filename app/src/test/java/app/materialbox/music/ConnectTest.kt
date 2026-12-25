@@ -161,6 +161,8 @@ class ConnectTest {
         remote.toggle(); assertFalse(phone.now.playing); pass(); assertFalse(pc.own.now.value.playing); assertFalse(phone.now.playing); assertNull(phone.connect.problem.value)
         remote.toggle(); pass(); assertTrue(pc.own.now.value.playing)
         phone.connect.setLevel(0.2f); phone.connect.setLevel(0.3f); assertEquals(0.3f, phone.connect.level.value); pass(); assertEquals(0.3f, pc.volume.level.value)
+        // News from the other device just after the slider moved doesn't take it back.
+        pc.own.repeat(Repeat.ONE); pass(40); phone.connect.setLevel(0.6f); pass(60); assertEquals(Repeat.ONE, phone.now.repeat); assertEquals(0.6f, phone.connect.level.value); pass(); assertEquals(0.6f, pc.volume.level.value)
         // Songs that moved up meanwhile aren't mistaken for others.
         pc.own.remove(0); phone.connect.player.remove(0); pass(); assertEquals(listOf("n", "b", "c"), phone.now.queue)
         // A song that can't play says so everywhere.

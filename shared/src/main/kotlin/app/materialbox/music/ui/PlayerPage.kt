@@ -49,6 +49,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AllInclusive
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
@@ -164,12 +165,14 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
     LaunchedEffect(sheet.asked) { sheet.asked?.let { view = it; sheet.asked = null } }
     var finding by remember(song.id) { mutableStateOf(false) }
     var sleep by remember { mutableStateOf(false) }
+    var equalizer by remember { mutableStateOf(false) }
     OnBackSwipe(sheet.shown, { sheet.open.snapTo(1f - it * 0.25f) }, onCancel = { sheet.open() }) { sheet.close() }
     OnBack(sheet.shown && view != PlayerView.COVER) { view = PlayerView.COVER }
     LightStatusIcons(sheet)
     CompositionLocalProvider(LocalDarkTheme provides true, LocalPureBlack provides false) {
         ArtworkTheme(rememberArtworkSeed(cover) ?: 0xFF606070.toInt()) {
             if (sleep) SleepSheet { sleep = false }
+            if (equalizer) EqualizerSheet { equalizer = false }
             if (finding) FindLyricsSheet(song, now.durationMs.takeIf { it > 0 } ?: song.durationMs) { finding = false }
             CompositionLocalProvider(LocalContentColor provides Color.White) {
                 BoxWithConstraints(
@@ -179,7 +182,7 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                     val wide = maxWidth > maxHeight
                     Backdrop(cover)
                     val frame = Modifier.fillMaxSize().belowStatusBar().navigationBarsPadding()
-                    val title: @Composable (Modifier, Boolean) -> Unit = { m, large -> SongTitle(now, song, album, sheet, actions, large, { finding = true }, { sleep = true }, m) }
+                    val title: @Composable (Modifier, Boolean) -> Unit = { m, large -> SongTitle(now, song, album, sheet, actions, large, { finding = true }, { sleep = true }, { equalizer = true }, m) }
                     val body: @Composable (Modifier) -> Unit = { m -> Body(view, now, song, { finding = true }, m) }
                     if (wide) Row(frame.wrapContentWidth().widthIn(max = 1280.dp).padding(24.dp), horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
                         // There's no room for both, so lyrics and the queue take the cover's place.
@@ -300,7 +303,7 @@ private val TitleHeight = 88.dp
 private val SmallCover = 64.dp
 
 @Composable
-private fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: PlayerSheet, actions: Actions, large: Boolean, onFindLyrics: () -> Unit, onSleep: () -> Unit, modifier: Modifier) {
+private fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: PlayerSheet, actions: Actions, large: Boolean, onFindLyrics: () -> Unit, onSleep: () -> Unit, onEqualizer: () -> Unit, modifier: Modifier) {
     val container = LocalAppContainer.current
     val error by container.connect.problem.collectAsStateWithLifecycle()
     val artist = song.artist
@@ -323,7 +326,7 @@ private fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: PlayerS
             }
         }
         Row {
-            More(now, song, toArtist, album?.let { a -> { sheet.close(); actions.album(a) } }, onFindLyrics, onSleep)
+            More(now, song, toArtist, album?.let { a -> { sheet.close(); actions.album(a) } }, onFindLyrics, onSleep, onEqualizer)
             val liked = isLiked(song)
             Round(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Star", Modifier.semantics { stateDescription = if (liked) "On" else "Off" }) { container.liked.toggle(song) }
         }
@@ -337,7 +340,7 @@ private fun Round(icon: ImageVector, label: String, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun More(now: NowPlaying, song: Song, toArtist: (() -> Unit)?, toAlbum: (() -> Unit)?, onFindLyrics: () -> Unit, onSleep: () -> Unit) {
+private fun More(now: NowPlaying, song: Song, toArtist: (() -> Unit)?, toAlbum: (() -> Unit)?, onFindLyrics: () -> Unit, onSleep: () -> Unit, onEqualizer: () -> Unit) {
     val container = LocalAppContainer.current
     val player = container.player
     val offline = container.offline
@@ -355,6 +358,8 @@ private fun More(now: NowPlaying, song: Song, toArtist: (() -> Unit)?, toAlbum: 
             DropdownMenuItem({ Text("Endless queue") }, { setEndless(container, !endless) }, Modifier.semantics { stateDescription = if (endless) "On" else "Off" }, leadingIcon = { Icon(Icons.Rounded.AllInclusive, null) }, trailingIcon = { if (endless) Icon(Icons.Rounded.Check, null) })
             val sleeps = rememberSleep()
             DropdownMenuItem({ Text(sleeps ?: "Sleep timer") }, { open = false; onSleep() }, leadingIcon = { Icon(Icons.Rounded.Bedtime, null) })
+            val shaped = container.sound.equalizer.collectAsStateWithLifecycle().value.on
+            DropdownMenuItem({ Text("Equalizer") }, { open = false; onEqualizer() }, Modifier.semantics { stateDescription = if (shaped) "On" else "Off" }, leadingIcon = { Icon(Icons.Rounded.GraphicEq, null) }, trailingIcon = { if (shaped) Icon(Icons.Rounded.Check, null) })
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
             AddToPlaylistItem(song) { open = false }
             if (toAlbum != null) DropdownMenuItem({ Text("Go to album") }, { open = false; toAlbum() }, leadingIcon = { Icon(Icons.Rounded.Album, null) })
