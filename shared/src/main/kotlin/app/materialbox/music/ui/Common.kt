@@ -18,6 +18,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 
 /** True while the device saves power: blur, the ambient glow and idle animations stop. */
@@ -46,6 +48,10 @@ internal fun ColumnScope.PageHead(share: Float, cover: @Composable (Modifier) ->
 @Composable
 internal fun SideRow(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
     val state = rememberLazyListState()
+    // A list keeps what it shows in view when more comes before it. At its start it should show that instead.
+    // Only for new content, since asking lays the row out again.
+    val last = remember { arrayOfNulls<Any>(1) }
+    SideEffect { if (last[0] !== content) { if (last[0] != null && !state.canScrollBackward) state.requestScrollToItem(0); last[0] = content } }
     Sideways(state, modifier) { LazyRow(state = state, contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), content = content) }
 }
 
