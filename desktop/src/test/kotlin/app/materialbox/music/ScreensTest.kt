@@ -241,8 +241,9 @@ class ScreensTest {
     @Test fun theSleepTimerAndTheHistory() = shown { app, _ ->
         app.pretendPlaying(); runOnUiThread { app.library.state.value.albums.take(4).forEachIndexed { i, a -> repeat(4 - i) { a.songs.take(4).forEach { app.history.played(it, 204_000) } } } }
         fun texts() = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)).fetchSemanticsNodes().flatMap { it.config[SemanticsProperties.Text] }.map { it.text }
-        // It once failed on GitHub without a reason that could be found, so it says what was there instead.
-        fun there(text: String) = try { waitUntil(text, 15_000) { text in texts() } } catch (e: ComposeTimeoutException) { throw AssertionError("No “$text” in ${texts()}, ${app.history.pages.value.sumOf { it.plays.size }} plays", e) }
+        // It failed on GitHub twice: the page came without its songs. What the background was doing should tell why.
+        fun busy() = Thread.getAllStackTraces().filter { (t, at) -> "Dispatcher-worker" in t.name && at.any { "materialbox" in it.className } }.map { (t, at) -> "${t.name} ${at.take(12)}" }
+        fun there(text: String) = try { waitUntil(text, 15_000) { text in texts() } } catch (e: ComposeTimeoutException) { throw AssertionError("No “$text” in ${texts()}, ${app.history.pages.value.sumOf { it.plays.size }} plays, busy: ${busy()}", e) }
         waitUntil("the bar", 5_000) { onAllNodesWithText("Rain on the Depot").fetchSemanticsNodes().isNotEmpty() }
         onAllNodesWithText("Rain on the Depot").onLast().tap(this); Thread.sleep(700); waitForIdle()
         onNodeWithContentDescription("More").tap(this); there("Sleep timer"); Thread.sleep(300); shot("player-menu"); onNodeWithText("Sleep timer").tap(this); there("End of this song"); Thread.sleep(500); shot("sleep")
