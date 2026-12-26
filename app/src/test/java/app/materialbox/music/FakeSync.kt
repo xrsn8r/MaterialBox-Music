@@ -21,18 +21,20 @@ import java.util.concurrent.Executors
 /** The parts of the MaterialBox sync server this app uses, behaving the same. [CODE] signs in. */
 class FakeSync : AutoCloseable {
     private class Row(val record: JsonObject, val seq: Long)
-    private class Pair(val name: String, val key: String?) { var login: JsonObject? = null }
+    private class Waiting(val name: String, val key: String?) { var login: JsonObject? = null }
 
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     val url = "http://127.0.0.1:${server.address.port}"
     private val rows = LinkedHashMap<String, Row>()
-    private val pairs = HashMap<String, Pair>()
+    private val pairs = HashMap<String, Waiting>()
     private val tokens = HashSet<String>()
     private var offered: String? = null
     private var seq = 0L; private var made = 0
     @Volatile var tooOld = false
     @Volatile var slowMs = 0L
     @Volatile var syncs = 0
+    /** What it says about moving covers. Null like a server from before those. */
+    @Volatile var cover: Pair<Int, String>? = null
     @Volatile var profiles = """[{"id":"me","name":"Me","color":1,"createdAt":1}]"""
     /** Everything it was sent about music, as text. */
     val seenText = StringBuffer()
@@ -57,8 +59,8 @@ class FakeSync : AutoCloseable {
             "/api/auth" -> return x.reply(200, """{"passkeys":true,"password":false}""")
             "/api/passkeys/login/start" -> return x.reply(200, """{"id":"try","publicKey":{"challenge":"c"}}""")
             "/api/passkeys/login/finish" -> return if (body["credential"]?.jsonObject?.get("ok") != null) x.reply(200, login().toString()) else x.reply(400, """{"error":"That passkey didn't work"}""")
-            "/api/pair/start" -> { val code = "ABCD-EFG${pairs.size + 2}"; pairs[code] = Pair(field("deviceName")!!, field("key")); return x.reply(200, """{"code":"$code","secret":"$code","expiresInSeconds":600,"intervalSeconds":1}""") }
-            "/api/pair/claim" -> { val code = field("code")!!; if (offered != code || code in pairs) return x.reply(400, """{"error":"That code is wrong or has expired"}"""); pairs[code] = Pair(field("deviceName")!!, field("key")); return x.reply(200, """{"code":"$code","secret":"$code","expiresInSeconds":600,"intervalSeconds":1}""") }
+            "/api/pair/start" -> { val code = "ABCD-EFG${pairs.size + 2}"; pairs[code] = Waiting(field("deviceName")!!, field("key")); return x.reply(200, """{"code":"$code","secret":"$code","expiresInSeconds":600,"intervalSeconds":1}""") }
+            "/api/pair/claim" -> { val code = field("code")!!; if (offered != code || code in pairs) return x.reply(400, """{"error":"That code is wrong or has expired"}"""); pairs[code] = Waiting(field("deviceName")!!, field("key")); return x.reply(200, """{"code":"$code","secret":"$code","expiresInSeconds":600,"intervalSeconds":1}""") }
             "/api/pair/poll" -> { val p = pairs[field("secret")] ?: return x.reply(410, ""); val l = p.login ?: return x.reply(202, "{}"); pairs.remove(field("secret")); return x.reply(200, l.toString()) }
         }
         if (x.requestHeaders.getFirst("Authorization")?.removePrefix("Bearer ") !in tokens) return x.reply(401, "")
@@ -71,6 +73,7 @@ class FakeSync : AutoCloseable {
             path == "/api/pair/lookup" -> pairs[field("code")]?.let { p -> x.reply(200, buildJsonObject { put("deviceName", p.name); p.key?.let { put("key", it) } }.toString()) } ?: x.reply(404, """{"error":"No device is waiting with that code"}""")
             path == "/api/pair/approve" -> { pairs[field("code")]!!.login = login(field("box")); x.reply(204, "") }
             tooOld -> x.reply(404, "")
+            path == "/api/music/cover" -> { seenText.append(x.requestURI.query); cover?.let { (code, answer) -> x.reply(code, answer) } ?: x.reply(404, "") }
             path == "/api/music/sync" -> { seenText.append(text); x.reply(200, sync(body).toString()) }
             x.requestMethod == "DELETE" && path.startsWith("/api/music/") -> { rows.clear(); x.reply(204, "") }
             else -> x.reply(404, "")

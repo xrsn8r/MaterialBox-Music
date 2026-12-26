@@ -1,5 +1,6 @@
 package app.materialbox.music
 
+import app.materialbox.music.data.MovingCovers
 import app.materialbox.music.connect.Connect
 import app.materialbox.music.connect.Link
 import app.materialbox.music.data.Addition
@@ -121,6 +122,10 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
     /** Songs you've played, kept for a while. */
     abstract val cachedBytes: Long
     abstract fun clearCache()
+    /** Null where they can't be shown. */
+    open val moving: MovingCovers? = null
+    /** Whether something as large as a clip may be downloaded right now. */
+    open fun mayLoadClips(): Boolean = true
     /** Reads the start of a song for its tags, without playing it. */
     protected abstract suspend fun tagsOf(song: Song): ReadTags?
     /** Covers are often huge scans; this makes them as large as the player shows them. Null if it isn't a picture. */

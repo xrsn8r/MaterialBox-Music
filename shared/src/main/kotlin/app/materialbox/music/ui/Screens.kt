@@ -377,7 +377,7 @@ internal fun AlbumPage(album: Album, padding: PaddingValues, actions: Actions, o
                     CoverHaze(cover, 560.dp)
                     Column(Modifier.belowStatusBar().padding(horizontal = 16.dp, vertical = 16.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { BackButton(onBack); Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { EditAlbumButton(album); AddToPlaylistButton(album.songs) } }
-                        PageHead(0.68f, { Cover(album, it.onPlaced(LocalPageCover.current), MaterialTheme.shapes.extraLarge) }) { align ->
+                        PageHead(0.68f, { MovingCover(album, it.onPlaced(LocalPageCover.current), MaterialTheme.shapes.extraLarge) }) { align ->
                             Text(album.title, style = MaterialTheme.typography.headlineMedium, textAlign = align, maxLines = 3, overflow = TextOverflow.Ellipsis)
                             album.artist?.let { a ->
                                 Text(a, Modifier.padding(vertical = 4.dp).offset(x = if (align == TextAlign.Start) (-8).dp else 0.dp).clickableRow { actions.artist(a) }.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, textAlign = align)

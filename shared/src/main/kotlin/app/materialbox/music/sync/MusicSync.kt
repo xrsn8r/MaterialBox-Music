@@ -1,5 +1,7 @@
 package app.materialbox.music.sync
 
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import app.materialbox.music.data.FoundClips
 import app.materialbox.music.connect.Account
 import app.materialbox.music.data.attempt
 import app.materialbox.music.data.writeWhole
@@ -152,6 +154,21 @@ class MusicSync(http: OkHttpClient, private val file: File, private val scope: C
         job?.cancelAndJoin()
         attempt { authed("POST", "/api/logout") }
         lock.withLock { forget() }
+    }
+
+    /** An album's moving cover, if the server can look for them. Null when there's none. */
+    suspend fun movingCover(artist: String, album: String): FoundClips? {
+        val server = kept.server; val token = kept.token
+        if (server == null || token == null) throw SyncException("Sign in under Sync first: your sync server finds these covers.")
+        val url = "$server/api/music/cover".toHttpUrl().newBuilder().addQueryParameter("artist", artist).addQueryParameter("album", album).build()
+        val (code, text) = api.raw("GET", url.toString(), token)
+        return when (code) {
+            200 -> api.read(FoundClips.serializer(), text)
+            // An older server answers 404 without saying anything.
+            404 -> if ("error" in text) null else throw SyncException("Your sync server needs an update to 1.18.0 or later first.", code)
+            503 -> throw SyncException("The cover finder isn't turned on. The sync server's guide says how, under Moving covers.", code)
+            else -> throw api.refusal(code, text)
+        }
     }
 
     private suspend fun forget(error: String? = null) { keep(Kept(server = kept.server, version = VERSION)); _state.value = SyncState(server = kept.server, error = error) }

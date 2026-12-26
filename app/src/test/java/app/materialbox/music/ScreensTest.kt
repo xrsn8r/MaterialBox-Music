@@ -1,5 +1,21 @@
 package app.materialbox.music
 
+import org.junit.Assert.assertNull
+import kotlinx.coroutines.runBlocking
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.background
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.DisposableEffect
+import app.materialbox.music.ui.AlbumPage
+import app.materialbox.music.ui.LocalHidden
+import app.materialbox.music.ui.LocalClipPlayer
+import app.materialbox.music.ui.ClipPlayer
+import app.materialbox.music.data.CoverSearch
+import app.materialbox.music.data.Album
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assert
@@ -682,14 +698,14 @@ class ScreensTest {
     /** The TorBox sign-in and what's about this phone stay here; the rest reads back the same. */
     @Test fun onlySharedSettingsAreSynced() = kotlinx.coroutines.runBlocking {
         val s = container.settings
-        s.setToken("torbox-secret"); s.setAiKey("ai-key"); s.playedAlbum("Night Bus"); s.setCrossfade(4)
+        s.setToken("torbox-secret"); s.setAiKey("ai-key"); s.playedAlbum("Night Bus"); s.setCrossfade(4); s.setMovingCovers(true)
         val all = s.sharedValues()
-        assertTrue(all.toString(), "torbox-secret" !in all.toString() && "wifi_only" !in all && "ai-key" in all.toString())
+        assertTrue(all.toString(), "torbox-secret" !in all.toString() && "wifi_only" !in all && "moving_covers" !in all && "ai-key" in all.toString())
         assertTrue("Everything that's sent can be taken over", all.keys.all { it in app.materialbox.music.data.Settings.shared })
         s.setAiKey("another"); s.setCrossfade(9); s.takeOver(all + ("torbox_token" to kotlinx.serialization.json.JsonPrimitive("theirs")) + ("theme" to kotlinx.serialization.json.JsonPrimitive(3)))
         assertEquals(all, s.sharedValues()); until { s.prefs.value?.token == "torbox-secret" && s.prefs.value?.crossfade == 4 }
         s.takeOver(mapOf("crossfade" to kotlinx.serialization.json.JsonPrimitive(500))); until { s.prefs.value?.crossfade == 12 }; s.setCrossfade(0)
-        s.takeOver(mapOf("openrouter_key" to null)); assertTrue("openrouter_key" !in s.sharedValues())
+        s.takeOver(mapOf("openrouter_key" to null)); assertTrue("openrouter_key" !in s.sharedValues()); s.setMovingCovers(false)
     }
 
     /** Signs in with a passkey, picks a profile, adds a device, then meets music it has no key for. */
@@ -897,6 +913,69 @@ class ScreensTest {
 
     @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
     @Test fun nowPlayingSideways() = playing(ThemeMode.DARK, "playing-wide")
+
+    /** All tests share the settings, so each puts this back. */
+    private fun movingCovers(on: Boolean) { container.scope.launch { container.settings.setMovingCovers(on) }; until { container.settings.prefs.value?.movingCovers == on } }
+
+    /** Pretends that an album's clip was downloaded before. */
+    private fun clipFor(album: Album, tall: Boolean) {
+        val folder = File(RuntimeEnvironment.getApplication().cacheDir, "moving-covers").apply { mkdirs() }
+        val address = "https://mvod.itunes.apple.com/${album.title.length}.m3u8"
+        val name = java.security.MessageDigest.getInstance("SHA-256").digest(address.toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+        File(folder, "$name.mp4").writeText("clip")
+        val key = CoverSearch.plain(album.artist!!) + "/" + CoverSearch.plain(album.title)
+        File(folder, "answers.json").writeText("""{"$key":{"${if (tall) "tall" else "square"}":"$address","at":${System.currentTimeMillis()}}}""")
+        movingCovers(true)
+    }
+
+    /** Stands in for the video: stripes from edge to edge, and whether it's playing. */
+    private var clipPlays: Boolean? = null
+    private val stripes: ClipPlayer = { _, playing, modifier, onShown ->
+        LaunchedEffect(Unit) { onShown(true) }
+        DisposableEffect(playing) { clipPlays = playing; onDispose { clipPlays = null } }
+        Box(modifier.testTag("clip").background(Brush.verticalGradient(listOf(Color(0xFFE8B04A), Color(0xFFB4456A), Color(0xFF3C5AA6)))))
+    }
+
+    /** With a moving cover the picture fills the top of the page, and without one it's a rounded square. */
+    @Test fun movingCoverInThePlayer() {
+        container.scope.launch { container.signIn("tok") }
+        until { container.library.state.value.albums.size == names.size }
+        // Night Bus gets another title once its songs are read.
+        val (a, b) = container.library.state.value.albums.filter { it.id != "loose" && it.artist != null && it.title != "Night Bus" }.take(2)
+        clipFor(a, tall = true)
+        val songs = listOf(a, b).map { it.songs.first() }
+        var now by mutableStateOf(NowPlaying(songs.map { it.id }, 0, durationMs = 224_000, playing = true))
+        show { val sheet = rememberPlayerSheet(); LaunchedEffect(Unit) { sheet.open.snapTo(1f) }
+            CompositionLocalProvider(LocalClipPlayer provides stripes) { Box { NowPlayingPage(now, songs[now.index], sheet, 2673f, Actions({}, {}, { _, _, _ -> })) } } }
+        fun look(ms: Long) = repeat((ms / 100).toInt()) { compose.mainClock.advanceTimeBy(100); Thread.sleep(15); shadowOf(Looper.getMainLooper()).idle() }
+        until { look(100); clipPlays == true }
+        look(3_000); shot("moving-player")
+        val clip = compose.onNodeWithTag("clip").fetchSemanticsNode(); val page = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode()
+        assertEquals("From edge to edge", page.size.width, clip.size.width); assertEquals("From the very top", 0f, clip.positionInRoot.y, 1f)
+        now = now.copy(playing = false); until { look(100); clipPlays == false }; now = now.copy(playing = true)
+        compose.onNodeWithText("Lyrics").performClick(); until { look(100); clipPlays == null }; look(1_500); shot("moving-player-lyrics")
+        compose.onNodeWithText("Lyrics").performClick(); until { look(100); clipPlays == true }
+        compose.mainClock.autoAdvance = false
+        now = now.copy(index = 1); look(400); shot("moving-player-between"); until { look(100); clipPlays == null }; look(1_500); shot("moving-player-still"); movingCovers(false)
+    }
+
+    @Test fun movingCoversSayWhatTheyNeed() {
+        movingCovers(false)
+        show { AppRoot(signedIn = true) }; signIn()
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); open("Covers and lyrics")
+        compose.onNodeWithText("Moving covers").performScrollTo().performClick(); shows("Sign in under Sync first: your sync server finds these covers."); shot("settings-moving"); movingCovers(false)
+    }
+
+    @Test fun movingCoverOnTheAlbumPage() {
+        container.scope.launch { container.signIn("tok") }
+        until { container.library.state.value.albums.size == names.size }
+        val album = container.library.state.value.albums.first { it.id != "loose" && it.artist != null && it.title != "Night Bus" }; clipFor(album, tall = false)
+        var hidden by mutableStateOf(false)
+        show { CompositionLocalProvider(LocalClipPlayer provides stripes, LocalHidden provides hidden) { AlbumPage(album, PaddingValues(), Actions({}, {}, { _, _, _ -> })) {} } }
+        until { compose.waitForIdle(); clipPlays == true }; settle(); compose.mainClock.advanceTimeBy(1_000); shot("moving-album")
+        hidden = true; compose.waitForIdle(); assertEquals("Rests under the player", false, clipPlays)
+        movingCovers(false); until { compose.waitForIdle(); clipPlays == null }
+    }
 
     /** The blur behind the controls changes from one cover to the next without going dark in between. */
     @Test fun changingSongsNeverGoesBlack() {

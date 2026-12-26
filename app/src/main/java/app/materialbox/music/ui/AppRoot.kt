@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.runtime.derivedStateOf
@@ -95,7 +96,8 @@ private fun Player() {
     AskToNotify()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = constraints.maxHeight.toFloat()
-        AppPages(app, padding, Modifier.hazeSource(haze).nestedScroll(shrink))
+        val hidden by remember { derivedStateOf { sheet.open.value > 0.99f } }
+        CompositionLocalProvider(LocalHidden provides hidden) { AppPages(app, padding, Modifier.hazeSource(haze).nestedScroll(shrink)) }
         // Nothing is behind the status bar while a page is at its top, so the background goes all the way up.
         val main = destination.tab()
         val clear by remember(main) { derivedStateOf { main != null && app.scrolls.of(main) == 0f } }

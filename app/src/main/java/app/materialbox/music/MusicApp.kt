@@ -1,5 +1,6 @@
 package app.materialbox.music
 
+import app.materialbox.music.data.MovingCovers
 import app.materialbox.music.connect.Connect
 import app.materialbox.music.player.MediaVolume
 import android.app.Application
@@ -62,8 +63,11 @@ class AppContainer(private val app: Application, services: Services = Services()
 
     /** Songs you've played stay on the phone, up to this much, so hearing one again costs no data. */
     private val cache by lazy { SimpleCache(File(app.cacheDir, "audio"), LeastRecentlyUsedCacheEvictor(CACHE_BYTES), database) }
-    override val cachedBytes: Long get() = cache.cacheSpace
-    override fun clearCache() { cache.keys.toList().forEach(cache::removeResource) }
+    override val cachedBytes: Long get() = cache.cacheSpace + moving.bytes
+    override fun clearCache() { cache.keys.toList().forEach(cache::removeResource); moving.clear() }
+
+    override val moving: MovingCovers = MovingCovers(http, File(app.cacheDir, "moving-covers")) { artist, album -> sync.movingCover(artist, album) }
+    override fun mayLoadClips() = online() && (settings.prefs.value?.wifiOnly == false || !app.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered)
 
     private fun streaming() = CacheDataSource.Factory().setCache(cache)
         .setUpstreamDataSourceFactory(TorBoxSource.Factory(OkHttpDataSource.Factory(http), links))

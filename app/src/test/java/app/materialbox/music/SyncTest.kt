@@ -99,6 +99,19 @@ class SyncTest {
         assertEquals(phone.sync.state.value.key, pc.sync.state.value.key)
     }
 
+    @Test fun asksTheServerForMovingCovers() = runBlocking {
+        assumeTrue(real == null)
+        val phone = Phone().start()
+        suspend fun trouble() = runCatching { phone.sync.movingCover("Ivy Lane", "Harbour & Co") }.exceptionOrNull()?.message.orEmpty()
+        assertTrue("Sign in" in trouble()); phone.signIn()
+        assertTrue("An older server", "update" in trouble())
+        fake.cover = 503 to """{"error":"x"}"""; assertTrue("turned on" in trouble())
+        fake.cover = 502 to """{"error":"The cover finder isn't answering right now"}"""; assertEquals("The cover finder isn't answering right now", trouble())
+        fake.cover = 404 to """{"error":"No moving cover"}"""; assertNull(phone.sync.movingCover("Ivy Lane", "Harbour & Co"))
+        fake.cover = 200 to """{"url":"https://mvod.itunes.apple.com/a.m3u8","artist":"Ivy Lane","album":"Harbour & Co"}"""
+        assertEquals("https://mvod.itunes.apple.com/a.m3u8", phone.sync.movingCover("Ivy Lane", "Harbour & Co")!!.url); assertTrue("Harbour & Co" in fake.seenText)
+    }
+
     @Test fun keysLockAndAreTypedLoosely() {
         val key = SyncKey.new(); val sealed = key.seal("Harbour", "liked")
         assertEquals("Harbour", key.open(sealed, "liked"))

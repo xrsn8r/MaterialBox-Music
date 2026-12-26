@@ -263,6 +263,13 @@ private fun DetailSettings() {
     val container = LocalAppContainer.current
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
     Setting("Look up covers and names", "Asks Deezer about music without a cover or artist. Artist pages get their photos, songs and similar artists from there too, and Home its new releases", prefs?.findCovers == true) { container.settings.setFindCovers(it); if (it) container.library.forgetMissingCovers() }
+    container.moving?.let { moving ->
+        val problem by moving.problem.collectAsStateWithLifecycle()
+        // So what it says is still true.
+        LaunchedEffect(prefs?.movingCovers) { if (prefs?.movingCovers == true) moving.check() }
+        Setting("Moving covers", "Some albums have a short clip as their cover. It plays on the album's page and in the player, but not in Battery Saver. Your sync server finds them, so it can see which albums you open. About 7 MB each, kept for next time", prefs?.movingCovers == true) { container.settings.setMovingCovers(it) }
+        problem?.takeIf { prefs?.movingCovers == true }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+    }
     Setting("Artist signatures", "Asks artistsignature.velixir.run about artists whose page you open. They're collected by volunteers and not checked", prefs?.signatures == true) { container.settings.setSignatures(it) }
     Part("Lyrics")
     Note("Looked up when you open them in the player, and only shown when they fit the song.")
@@ -297,7 +304,7 @@ private fun StorageSettings() {
     Part("Downloads")
     Note(if (done == 0) "Songs and albums you download play without internet." else "${songCount(done)}, using ${fileSize(downloaded)}.")
     DownloadFolder()
-    if (isPhone) Setting("Only on Wi-Fi", "Downloads wait until you're on Wi-Fi", prefs?.wifiOnly == true) { container.settings.setWifiOnly(it) }
+    if (isPhone) Setting("Only on Wi-Fi", "Downloads and moving covers wait until you're on Wi-Fi", prefs?.wifiOnly == true) { container.settings.setWifiOnly(it) }
     if (saved.isNotEmpty()) FilledTonalButton({ removeAll = true }) { Text("Remove all downloads") }
     Part("Played songs")
     Note("They're kept for a while, so playing them again uses no data. Using ${fileSize(cached)} of up to 2 GB.")

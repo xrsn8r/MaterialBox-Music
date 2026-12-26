@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.Json
 
-data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false, val aiKey: String? = null, val aiModel: AiModel? = null, /** Lyrics collections that aren't asked. */ val lyricsOff: Set<String> = emptySet(), val signatures: Boolean = true, val endless: Boolean = true, /** It may use songs from addons too. */ val endlessAddons: Boolean = true, val history: Boolean = true, val evenVolume: Boolean = true, val equalizer: Equalizer = Equalizer(), /** In seconds, 0 is off. */ val crossfade: Int = 0, val brainzToken: String? = null, /** Whose it is. */ val brainzUser: String? = null)
+data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false, val aiKey: String? = null, val aiModel: AiModel? = null, /** Lyrics collections that aren't asked. */ val lyricsOff: Set<String> = emptySet(), val signatures: Boolean = true, val endless: Boolean = true, /** It may use songs from addons too. */ val endlessAddons: Boolean = true, val history: Boolean = true, val evenVolume: Boolean = true, val equalizer: Equalizer = Equalizer(), /** In seconds, 0 is off. */ val crossfade: Int = 0, val brainzToken: String? = null, /** Whose it is. */ val brainzUser: String? = null, val movingCovers: Boolean = false)
 
 /** Everything the app remembers besides the library. It isn't backed up anywhere, so the sign-in never leaves the device. */
 class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope) {
@@ -32,6 +32,7 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
     private val black = booleanPreferencesKey("pure_black")
     private val wifi = booleanPreferencesKey("wifi_only")
     private val covers = booleanPreferencesKey("find_covers")
+    private val moving = booleanPreferencesKey("moving_covers")
     private val airlock = booleanPreferencesKey("airlock")
     private val aiKey = stringPreferencesKey(AI_KEY)
     private val aiModel = stringPreferencesKey("openrouter_model")
@@ -59,7 +60,7 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
             p[recent]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty(), p[wifi] ?: true, p[covers] ?: true, p[airlock] ?: false, p[aiKey],
             p[aiModel]?.let { runCatching { json.decodeFromString(AiModel.serializer(), it) }.getOrNull() }, p[lyricsOff].orEmpty(), p[signatures] ?: true, p[endless] ?: true, p[endlessAddons] ?: true, p[history] ?: true, p[evenVolume] ?: true,
             p[equalizer]?.let { runCatching { json.decodeFromString(Equalizer.serializer(), it).sane() }.getOrNull() } ?: Equalizer(),
-            (p[crossfade] ?: 0).coerceIn(0, Crossfade.MOST), p[brainzToken], p[brainzUser],
+            (p[crossfade] ?: 0).coerceIn(0, Crossfade.MOST), p[brainzToken], p[brainzUser], p[moving] ?: false,
         )
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -112,6 +113,8 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
     suspend fun setWifiOnly(value: Boolean) { store.edit { it[wifi] = value } }
     suspend fun setLyricsFrom(collection: String, on: Boolean) { store.edit { it[lyricsOff] = it[lyricsOff].orEmpty().let { o -> if (on) o - collection else o + collection } } }
     suspend fun setSignatures(value: Boolean) { store.edit { it[signatures] = value } }
+    /** Only for this device: one can show them while another keeps still covers. */
+    suspend fun setMovingCovers(value: Boolean) { store.edit { it[moving] = value } }
     suspend fun setHistory(value: Boolean) { store.edit { it[history] = value } }
     suspend fun setEvenVolume(value: Boolean) { store.edit { it[evenVolume] = value } }
     /** Only for this device, because every speaker and headphone needs something else. */
