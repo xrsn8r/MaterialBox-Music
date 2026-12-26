@@ -51,6 +51,7 @@ import app.materialbox.music.player.Links
 import app.materialbox.music.player.MusicPlayer
 import app.materialbox.music.player.Offline
 import app.materialbox.music.player.PlayerConnection
+import app.materialbox.music.player.Repeat
 import app.materialbox.music.player.SleepTimer
 import app.materialbox.music.player.Sound
 import app.materialbox.music.player.Volume
@@ -94,6 +95,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -201,6 +203,16 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
         search = { if (settings.prefs.value?.endlessAddons == true && addons.installed.value.any { it.on }) ::findSong else null },
         reachable = ::reachable,
         add = { song, queue -> addons.remember(listOf(song)); own.extend(song.id, queue) }) }
+    /** Plays songs that go with this one. If it's playing already it goes on, and only what came after it makes way. */
+    fun startRadio(song: Song) {
+        addons.remember(listOf(song)); endless.radio.value = null
+        if (own.now.value.songId == song.id) { own.only(); if (!own.now.value.wanted) own.toggle() } else own.play(listOf(song.id))
+        own.repeat(Repeat.OFF)
+        scope.launch {
+            withTimeoutOrNull(10_000) { own.now.first { it.queue.firstOrNull() == song.id && it.added.containsAll(it.queue.drop(1)) } }?.let { endless.radio.value = Endless.Radio(song.id, it.number) }
+        }
+    }
+
     /** Why the current song isn't playing, in words for the screen. */
     val playbackError = MutableStateFlow<String?>(null)
     /** Ids of songs that were passed over because they aren't there any more. */

@@ -38,7 +38,6 @@ import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
@@ -119,7 +118,7 @@ private fun Pinnable(p: Playlist, content: @Composable (hold: () -> Unit) -> Uni
     var open by remember { mutableStateOf(false) }
     Box(Modifier.onMenuClick { open = true }) {
         content { open = true }
-        DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) { PinItem(p) { open = false } }
+        GlassMenu(open, { open = false }) { PinItem(p) { open = false } }
     }
 }
 
@@ -296,7 +295,7 @@ private fun PlaylistMenu(p: Playlist, onEdit: () -> Unit, onGone: () -> Unit) = 
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
     FilledTonalIconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "Playlist options") }
-    DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) {
+    GlassMenu(open, { open = false }) {
         PinItem(p) { open = false }
         if (p.entries.isNotEmpty()) DropdownMenuItem({ Text("Edit songs") }, { open = false; onEdit() }, leadingIcon = { Icon(Icons.Rounded.SwapVert, null) })
         DropdownMenuItem({ Text("Rename") }, { open = false; renaming = true }, leadingIcon = { Icon(Icons.Rounded.Edit, null) })

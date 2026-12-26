@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -27,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeInput
+import dev.chrisbanes.haze.HazeSourceSelection
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.blur.materials.HazeMaterials
@@ -37,15 +40,17 @@ import dev.chrisbanes.haze.hazeSource
 class SheetBackdrop {
     internal val haze = HazeState()
     internal var sheets by mutableIntStateOf(0)
+    /** Sheets and menus are in windows of their own, so the page they belong to is behind them too. */
+    internal val all = HazeInput.Sources(haze, HazeSourceSelection.All)
 }
 
 val LocalSheetBackdrop = staticCompositionLocalOf<SheetBackdrop?> { null }
 
-/** Marks the app's content as what shows through open sheets. */
+/** Marks the app's content as what shows through open sheets and menus. A higher [layer] is in front of a lower one. */
 @Composable
-fun Modifier.sheetBackdrop(): Modifier {
+fun Modifier.sheetBackdrop(layer: Float = 0f, always: Boolean = false): Modifier {
     val backdrop = LocalSheetBackdrop.current ?: return this
-    return if (backdrop.sheets > 0) hazeSource(backdrop.haze) else this
+    return if (always || backdrop.sheets > 0) hazeSource(backdrop.haze, layer) else this
 }
 
 /**
@@ -82,7 +87,7 @@ fun GlassSheet(
             Box(
                 Modifier.matchParentSize().taller()
                     .then(
-                        if (backdrop != null) Modifier.hazeBlur(HazeInput.Sources(backdrop.haze), HazeMaterials.regular(tint))
+                        if (backdrop != null) Modifier.hazeBlur(backdrop.all, HazeMaterials.regular(tint))
                         else Modifier.background(tint),
                     )
                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape),
@@ -93,6 +98,25 @@ fun GlassSheet(
             }
         }
     }
+}
+
+/** A menu of the same glass, solid in the same places. */
+@Composable
+internal fun GlassMenu(open: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    val backdrop = LocalSheetBackdrop.current?.takeIf { canBlur && !LocalPowerSave.current }
+    if (backdrop != null && open) DisposableEffect(backdrop) {
+        backdrop.sheets++
+        onDispose { backdrop.sheets-- }
+    }
+    val tint = glassTint(); val shape = MaterialTheme.shapes.large
+    DropdownMenu(
+        open, onDismiss,
+        if (backdrop != null) Modifier.hazeBlur(backdrop.all, HazeMaterials.thin(tint)) else Modifier,
+        shape = shape, containerColor = if (backdrop != null) Color.Transparent else tint,
+        // A shadow would show through the glass.
+        tonalElevation = 0.dp, shadowElevation = if (backdrop != null) 0.dp else 3.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)), content = content,
+    )
 }
 
 /** Runs on past the bottom edge, which opening sheets lift for a moment as they settle. */

@@ -116,6 +116,20 @@ class LyricsTest {
         assertEquals(listOf(62_345L, 62_300L, 3_723_000L, null), listOf("1:02.345", "62.3s", "01:02:03", "soon").map(Ttml::ms))
     }
 
+    @Test fun twoSingersAtOnce() {
+        val l = Ttml.read("""<tt xmlns:ttm="m"><head><metadata><ttm:agent type="person" xml:id="v1"/><ttm:agent type="person" xml:id="v2"/><ttm:agent type="group" xml:id="v9"/></metadata></head><body>
+            <p begin="1" end="2" ttm:agent="v9">All</p><p begin="2" end="9" ttm:agent="v1"><span begin="2" end="3">Hold </span><span begin="7" end="9">on</span></p>
+            <p begin="4" end="6" ttm:agent="v2">Over it</p><p begin="15" end="17.1" ttm:agent="v1">Later</p><p begin="17" end="18" ttm:agent="v1">Last</p></body></tt>""")!!
+        assertEquals("The pause begins once both are done", listOf("All" to 1_000L, "Hold on" to 2_000L, "Over it" to 4_000L, "" to 9_000L, "Later" to 15_000L, "Last" to 17_000L), l.lines.map { it.text to it.ms })
+        assertEquals("Whoever begins is on the left, and so is everyone together", listOf("Over it"), l.lines.filter { it.guest }.map { it.text }); assertTrue(l.duet)
+        fun at(ms: Long) = l.singing(ms, 200).map { l.lines[it].text }
+        assertEquals(listOf("Hold on"), at(3_000)); assertEquals(listOf("Hold on", "Over it"), at(5_000)); assertEquals(listOf("Hold on", "Over it"), at(8_700))
+        assertEquals("A little too long isn't together", listOf("Last"), at(17_050)); assertEquals(emptyList<String>(), at(0))
+        assertEquals("Its words keep their time", listOf(2_000L..3_000L, 7_000L..9_000L), l.lines[1].sungAt(l.until(1)))
+        assertTrue("Still followed under another line", l.sungAround(8_000))
+        assertFalse(Lyrics.timed("[00:01.00] One\n[00:02.00] Two")!!.duet)
+    }
+
     @Test fun wordsWithoutAnEnd() {
         fun line(vararg w: LyricWord) = LyricLine(w[0].ms, w.joinToString("") { it.text }, w.toList())
         assertEquals("Until the next, but not through a long pause", listOf(0L..500L, 500L..1_700L, 5_000L..5_450L), line(LyricWord(0, "a "), LyricWord(500, "b "), LyricWord(5_000, "light")).sungAt(9_000))
@@ -129,11 +143,11 @@ class LyricsTest {
         val f = finder(both = true) { p, _ -> asked++; when { !up -> 500 to "no"; p.startsWith("/unison/") -> 200 to """{"success":true,"data":[${unison("Rain", 240, "Nobody told the harbour lights").replace("begin='1.0'", "begin='1.0' end='1.1'")}]}"""; else -> 404 to "{}" } }
         suspend fun ends() = f.find("Ivy Lane", "Rain", "A", 240_000).lyrics!!.lines.first { it.words.isNotEmpty() }.words.first().end
         assertEquals(1_100L, ends())
-        val file = dir.listFiles()!!.single(); val old = file.readText().replace("\"rules\":3", "\"rules\":2").replace(",\"end\":1100", ""); assertTrue(old != file.readText()); file.writeText(old)
+        val file = dir.listFiles()!!.single(); val old = file.readText().replace("\"rules\":4", "\"rules\":3").replace(",\"end\":1100", ""); assertTrue(old != file.readText()); file.writeText(old)
         up = false; assertNull("Without a connection they're still shown", ends())
         up = true; assertEquals(1_100L, ends()); val n = asked; ends(); assertEquals("Only once", n, asked)
         // Those that only have times for lines have nothing to gain.
-        file.writeText("""{"lyrics":{"lines":[{"ms":1000,"text":"Rain"}],"timed":true},"at":1,"rules":2}"""); f.find("Ivy Lane", "Rain", "A", 240_000); assertEquals(n, asked)
+        file.writeText("""{"lyrics":{"lines":[{"ms":1000,"text":"Rain"}],"timed":true},"at":1,"rules":3}"""); f.find("Ivy Lane", "Rain", "A", 240_000); assertEquals(n, asked)
     }
 
     private fun unison(title: String, seconds: Int, words: String, last: Int = 3, score: Int = 1) =

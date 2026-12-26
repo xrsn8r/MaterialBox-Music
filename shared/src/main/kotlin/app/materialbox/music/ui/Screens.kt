@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -247,7 +246,7 @@ private fun AddButton(actions: Actions) = FilledTonalIconButton(actions.add) { I
 private fun OrderButton(order: Order, onPick: (Order) -> Unit) = Box {
     var open by remember { mutableStateOf(false) }
     TextButton({ open = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort by", Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(order.label) }
-    DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) { Order.entries.forEach { o -> DropdownMenuItem({ Text(o.label) }, { open = false; onPick(o) }, trailingIcon = { if (o == order) Icon(Icons.Rounded.Check, null) }) } }
+    GlassMenu(open, { open = false }) { Order.entries.forEach { o -> DropdownMenuItem({ Text(o.label) }, { open = false; onPick(o) }, trailingIcon = { if (o == order) Icon(Icons.Rounded.Check, null) }) } }
 }
 
 @Composable

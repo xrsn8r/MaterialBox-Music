@@ -35,27 +35,34 @@ class Endless(
 ) {
     enum class State { IDLE, LOOKING, NOTHING }
 
+    /** A station: the queue with this [number] goes on with songs that go with [song], even when queues otherwise end. */
+    data class Radio(val song: String, val number: Int)
+    val radio = MutableStateFlow<Radio?>(null)
+
     private val _state = MutableStateFlow(State.IDLE)
     val state: StateFlow<State> = _state
 
     /** Songs that were looked for already, so none is searched for twice. */
     private val tried = HashSet<String>()
 
-    suspend fun run() = combine(now, on) { n, on -> n.number.takeIf { on && n.wanted && n.repeat == Repeat.OFF && n.songId != null } }.distinctUntilChanged().collectLatest { queue ->
+    suspend fun run() = combine(now, on, radio) { n, on, r ->
+        val station = r?.takeIf { it.number == n.number }
+        (n.number to station).takeIf { (on || station != null) && n.wanted && n.repeat == Repeat.OFF && n.songId != null }
+    }.distinctUntilChanged().collectLatest { which ->
         _state.value = State.IDLE
-        if (queue == null) return@collectLatest
+        val (queue, station) = which ?: return@collectLatest
         var inVain = 0
         while (inVain < 5) {
             now.first { it.left < LOW }
             _state.value = State.LOOKING
-            if (fill(queue) > 0) { inVain = 0; _state.value = State.IDLE } else { _state.value = State.NOTHING; inVain++; delay(pauseMs * inVain) }
+            if (fill(queue, station) > 0) { inVain = 0; _state.value = State.IDLE } else { _state.value = State.NOTHING; inVain++; delay(pauseMs * inVain) }
         }
     }
 
     /** Adds each song as soon as it's found, since the last one may be ending. Returns how many. */
-    private suspend fun fill(queue: Int): Int {
+    private suspend fun fill(queue: Int, station: Radio?): Int {
         val n = now.value; val library = library()
-        val chosen = n.queue.filter { it !in n.added }.ifEmpty { n.queue }.mapNotNull(known)
+        val chosen = station?.let { known(it.song) }?.let(::listOf) ?: n.queue.filter { it !in n.added }.ifEmpty { n.queue }.mapNotNull(known)
         fun by(song: Song) = library.artistOf(song)
         // An artist with many songs in the queue is likelier to be picked.
         val seeds = (listOfNotNull(chosen.firstOrNull { it.id == n.songId }) + chosen.shuffled()).mapNotNull(::by).distinctBy(CoverSearch::plain).take(SEEDS)

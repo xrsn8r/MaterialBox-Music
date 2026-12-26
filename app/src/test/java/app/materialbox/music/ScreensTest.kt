@@ -2,6 +2,8 @@ package app.materialbox.music
 
 import org.junit.Assert.assertNull
 import kotlinx.coroutines.runBlocking
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.swipe
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
@@ -156,6 +158,10 @@ class ScreensTest {
             path == "/artist/5/albums" -> 200 to """{"data":[${listOf("Paper Boats" to "album", "Lantern Season" to "album", "Quiet Rooms" to "album", "Undertow" to "album", "Harbour" to "single", "Kite Weather" to "ep").mapIndexed { i, (t, k) -> """{"title":"$t","release_date":"${2024 - i}-01-01","record_type":"$k","md5_image":"a","cover_big":"${self()}/cdn/${i % 4 + 2}/50"}""" }.joinToString(",")}]}"""
             path == "/artist/5/top" -> 200 to """{"data":[${listOf("Rain on the Depot", "Harbour", "Yellow Coat", "Kite Weather", "Window Seat", "Undertow").mapIndexed { i, t -> """{"title":"$t","duration":${200 + i * 9},"album":{"title":"${if (i % 2 == 0) "Paper Boats" else "Lantern Season"}","md5_image":"a","cover_medium":"${self()}/cdn/${i % 4 + 2}/50"}}""" }.joinToString(",")}]}"""
             path == "/artist/5/related" -> 200 to """{"data":[${listOf("Wren Hollow", "Saltwind", "Moss & Ferry", "Kestrel").mapIndexed { i, n -> """{"name":"$n","picture_medium":"${self()}/cdn/${i + 2}/50"}""" }.joinToString(",")}]}"""
+            path == "/unison/lyrics/search" && duet -> 200 to """{"success":true,"data":[{"id":1,"song":"${q["song"]}","artist":"${q["artist"]}","format":"ttml","syncType":"richsync","effectiveScore":1,"lyrics":"<tt><body dur='224s'>${words.withIndex().joinToString("") { (i, l) ->
+                // The fifth goes on while the sixth is sung.
+                val pace = if (i == 4) 1.1 else 0.4; val all = l.split(" ")
+                "<p begin='${8 + i * 5}' end='${8 + i * 5 + all.size * pace}' ttm:agent='v${i % 2 + 1}'>" + all.withIndex().joinToString(" ") { (n, w) -> "<span begin='${8 + i * 5 + n * pace}' end='${8 + i * 5 + (n + 1) * pace}'>$w</span>" } + "</p>" }}</body></tt>"}]}"""
             path == "/unison/lyrics/search" && byWord && q["song"] != "Last Stop" -> 200 to """{"success":true,"data":[{"id":1,"song":"${q["song"]}","artist":"${q["artist"]}","format":"ttml","syncType":"richsync","effectiveScore":1,"lyrics":"<tt><body dur='224s'>${words.withIndex().joinToString("") { (i, l) -> "<p begin='${8 + i * 5}'>" + l.split(" ").withIndex().joinToString(" ") { (n, w) -> "<span begin='${8 + i * 5 + n * 0.4}'>$w</span>" } + "</p>" }}</body></tt>"}]}"""
             path == "/sign/v1/signatures" -> 200 to """{"artist":{"name":"${q["artist"]}"},"signatures":[{"asset":{"url":"${self()}/sign/${if (q["artist"] == "Nobody Special") "Nobody_Special_signature.svg" else "The%20Meadowlarks.png"}"}}]}"""
             path.startsWith("/sign/The") -> 200 to scribble
@@ -187,6 +193,8 @@ class ScreensTest {
     private var newOnes = false
     private val heard = java.util.concurrent.CopyOnWriteArrayList<String>()
     private fun new(title: String, daysAgo: Long, kind: String, cover: Int) = """{"title":"$title","release_date":"${java.time.LocalDate.now().minusDays(daysAgo)}","record_type":"$kind","md5_image":"a","cover_big":"${self()}/cdn/$cover/50"}"""
+    /** Whether it has a song for two. */
+    @Volatile private var duet = false
     /** Whether the second lyrics collection has times for every word. */
     private var byWord = false
 
@@ -955,6 +963,12 @@ class ScreensTest {
         val clip = compose.onNodeWithTag("clip").fetchSemanticsNode(); val page = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode()
         assertEquals("From edge to edge", page.size.width, clip.size.width); assertEquals("From the very top", 0f, clip.positionInRoot.y, 1f)
         now = now.copy(playing = false); until { look(100); clipPlays == false }; now = now.copy(playing = true)
+        for (still in listOf(PlayerStyle.SPOTIFY, PlayerStyle.TIDAL)) {
+            container.scope.launch { container.settings.setPlayerStyle(still) }; until { look(100); container.settings.prefs.value?.playerStyle == still && clipPlays == null }
+            look(1_000); assertNull("$still keeps still", clipPlays)
+        }
+        container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.APPLE) }; until { look(100); clipPlays == true }
+        container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.MB) }; until { look(100); container.settings.prefs.value?.playerStyle == PlayerStyle.MB && clipPlays == true }
         compose.onNodeWithText("Lyrics").performClick(); until { look(100); clipPlays == null }; look(1_500); shot("moving-player-lyrics")
         compose.onNodeWithText("Lyrics").performClick(); until { look(100); clipPlays == true }
         compose.mainClock.autoAdvance = false
@@ -1037,14 +1051,67 @@ class ScreensTest {
         until { compose.mainClock.advanceTimeBy(100); container.library.coverFile(album.id).exists() }
         for (s in PlayerStyle.entries) {
             style(s); look(); shot("$prefix-${s.name.lowercase()}")
-            for (label in listOf("Previous", "Pause", "Next", "Position", "Star", "More", "Lyrics", "Queue", "Connect", "Close player")) assertTrue("$s has $label", has(label))
+            // There the lyrics are on a card below the rest.
+            val card = s == PlayerStyle.SPOTIFY && prefix == "style"
+            if (card) { assertFalse(has("Lyrics")); compose.onNodeWithText("Show lyrics").performScrollTo(); look(); shot("style-spotify-card") }
+            for (label in listOf("Previous", "Pause", "Next", "Position", "Star", "More", if (card) "Show lyrics" else "Lyrics", "Queue", "Connect", "Close player")) assertTrue("$s has $label", has(label))
             compose.onNodeWithContentDescription("Position").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(0.13f) }
-            compose.onNode(hasContentDescription("Lyrics") or hasText("Lyrics")).performClick()
+            if (card) compose.onNodeWithText("Show lyrics").performScrollTo().performClick() else compose.onNode(hasContentDescription("Lyrics") or hasText("Lyrics")).performClick()
             until { compose.mainClock.advanceTimeBy(100); compose.onAllNodesWithText("And the rain came down on the depot").fetchSemanticsNodes().isNotEmpty() }
             look(); shot("$prefix-${s.name.lowercase()}-lyrics")
-            compose.onNode(hasContentDescription("Lyrics") or hasText("Lyrics")).performClick(); look()
+            if (card) { assertFalse("The card is gone while they're open", has("Show lyrics")); compose.onNode(SemanticsMatcher("the small cover") { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)?.label == "Show the cover" }).performClick(); look() }
+            else compose.onNode(hasContentDescription("Lyrics") or hasText("Lyrics")).performClick(); look()
         }
         style(PlayerStyle.MB)
+    }
+
+    @Test fun theLyricsCardAndTheSheet() {
+        container.scope.launch { container.signIn("tok"); container.settings.setPlayerStyle(PlayerStyle.SPOTIFY) }
+        until { container.library.state.value.albums.size == names.size && container.settings.prefs.value?.playerStyle == PlayerStyle.SPOTIFY }
+        val album = container.library.state.value.albums[1]
+        container.own.pretend(NowPlaying(album.songs.map { it.id }, 1, durationMs = 224_000, playing = true), positionMs = 29_000)
+        lateinit var sheet: app.materialbox.music.ui.PlayerSheet
+        show(ThemeMode.DARK) {
+            sheet = rememberPlayerSheet(); LaunchedEffect(Unit) { sheet.open.snapTo(1f) }
+            val now by container.player.now.collectAsState()
+            Box(Modifier.testTag("page")) { NowPlayingPage(now, container.library.state.collectAsState().value.songs.getValue(now.queue[now.index]), sheet, 2673f, Actions({}, {}, { _, _, _ -> })) }
+        }
+        fun look() = repeat(8) { compose.mainClock.advanceTimeBy(300); Thread.sleep(30); shadowOf(Looper.getMainLooper()).idle() }
+        until { look(); compose.onAllNodesWithText("Show lyrics").fetchSemanticsNodes().isNotEmpty() }
+        fun card() = compose.onNodeWithText("Lyrics preview").fetchSemanticsNode().positionInRoot.y
+        look(); val before = card()
+        assertTrue("Its top can be seen", before < compose.onNodeWithTag("page").fetchSemanticsNode().size.height)
+        compose.onNodeWithTag("page").performTouchInput { swipe(center, center.copy(y = 200f), 300) }; look()
+        assertTrue("$before ${card()}", card() < before - 300); assertEquals(1f, sheet.open.value)
+        // Back to the top first, and only then does it close.
+        compose.onNodeWithTag("page").performTouchInput { swipe(center.copy(y = 300f), center.copy(y = height - 300f), 1_500) }; look()
+        compose.onNodeWithTag("page").performTouchInput { swipe(center.copy(y = 300f), center.copy(y = height - 100f), 200) }; look()
+        assertEquals(0f, sheet.open.value)
+        container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.MB) }; until { container.settings.prefs.value?.playerStyle == PlayerStyle.MB }
+    }
+
+    @Test fun twoSingersAreBothInTheLight() {
+        duet = true
+        container.scope.launch { container.signIn("tok") }
+        until { container.library.state.value.albums.size == names.size }
+        val album = container.library.state.value.albums[1]
+        container.own.pretend(NowPlaying(album.songs.map { it.id }, 1, durationMs = 224_000, playing = true), positionMs = 34_000)
+        show(ThemeMode.DARK) {
+            val sheet = rememberPlayerSheet(); LaunchedEffect(Unit) { sheet.open.snapTo(1f) }
+            val now by container.player.now.collectAsState()
+            Box { NowPlayingPage(now, container.library.state.collectAsState().value.songs.getValue(now.queue[now.index]), sheet, 2673f, Actions({}, {}, { _, _, _ -> })) }
+        }
+        fun look(ms: Long) { repeat((ms / 100).toInt()) { compose.mainClock.advanceTimeBy(100); Thread.sleep(15); shadowOf(android.os.Looper.getMainLooper()).idle() } }
+        fun lit(line: String) = compose.onNodeWithText(line).fetchSemanticsNode().config[SemanticsProperties.Selected]
+        look(500); compose.onNodeWithText("Lyrics").performClick()
+        until { look(100); compose.onAllNodesWithText(words[5]).fetchSemanticsNodes().isNotEmpty() }
+        look(2_000); shot("duet")
+        assertTrue(lit(words[4])); assertTrue(lit(words[5])); assertFalse(lit(words[6]))
+        fun box(line: String) = compose.onNodeWithText(line).fetchSemanticsNode().boundsInRoot
+        assertTrue("The guest is further to the right", box(words[5]).left > box(words[4]).left && box(words[5]).right > box(words[4]).right)
+        container.own.pretend(container.own.now.value, positionMs = 39_000)
+        // Those that are over may have moved out of sight.
+        until { look(100); lit(words[6]) && listOf(words[4], words[5]).none { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() && lit(it) } }
     }
 
     @Test fun solidColoursSuitWhiteText() {

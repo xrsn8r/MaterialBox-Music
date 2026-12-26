@@ -288,9 +288,11 @@ private fun LookSettings() {
         ThemeMode.entries.forEach { m -> FilterChip(prefs?.theme == m, { container.scope.launch { container.settings.setTheme(m) } }, { Text(m.label) }, shape = CircleShape) }
     }
     Setting("Pure black", "In dark mode", prefs?.pureBlack == true) { container.settings.setPureBlack(it) }
-    Text("Player style", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge)
-    Note("For the full player on this device")
-    StylePicker(prefs?.playerStyle) { container.scope.launch { container.settings.setPlayerStyle(it) } }
+    if (isPhone) {
+        Text("Player style", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge)
+        Note("For the full player on this device")
+        StylePicker(prefs?.playerStyle) { container.scope.launch { container.settings.setPlayerStyle(it) } }
+    }
     WidgetSetting()
 }
 

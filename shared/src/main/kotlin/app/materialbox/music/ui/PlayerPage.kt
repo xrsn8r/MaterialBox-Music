@@ -27,10 +27,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,9 +44,11 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
@@ -64,6 +70,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
@@ -71,7 +78,6 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -148,6 +154,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
@@ -191,7 +198,7 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
     OnBack(sheet.shown && view != PlayerView.COVER) { view = PlayerView.COVER }
     LightStatusIcons(sheet)
     val prefs by LocalAppContainer.current.settings.prefs.collectAsStateWithLifecycle()
-    val style = prefs?.playerStyle ?: PlayerStyle.MB
+    val style = prefs?.playerStyle?.takeIf { isPhone } ?: PlayerStyle.MB
     val seed = rememberArtworkSeed(cover) ?: 0xFF606070.toInt()
     CompositionLocalProvider(LocalDarkTheme provides true, LocalPureBlack provides false) {
         ArtworkTheme(seed) {
@@ -201,11 +208,11 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
             CompositionLocalProvider(LocalContentColor provides Color.White, LocalPlayerStyle provides style) {
                 BoxWithConstraints(
                     // It covers the app, so taps must not reach what's underneath.
-                    Modifier.fillMaxSize().graphicsLayer { translationY = (1f - sheet.open.value) * size.height }.pointerInput(Unit) {}.dragsSheet(sheet, height),
+                    Modifier.fillMaxSize().graphicsLayer { translationY = (1f - sheet.open.value) * size.height }.sheetBackdrop(1f, always = true).pointerInput(Unit) {}.dragsSheet(sheet, height),
                 ) {
                     val wide = maxWidth > maxHeight
                     var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
-                    Box(Modifier.fillMaxSize().onPlaced { page = it }) { if (style.header) SolidBackdrop(seed) else Backdrop(cover) }
+                    Box(Modifier.fillMaxSize()) { if (style.header) SolidBackdrop(seed) else Backdrop(cover) }
                     val frame = Modifier.fillMaxSize().belowStatusBar().navigationBarsPadding()
                     val title: @Composable (Modifier, Boolean) -> Unit = { m, large -> SongTitle(now, song, album, sheet, actions, large, wide, { finding = true }, { sleep = true }, { equalizer = true }, m) }
                     val swipe = rememberSongSwipe(song)
@@ -215,7 +222,7 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                         // There's no room for both, so lyrics and the queue take the cover's place.
                         Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged { swipe.width = it.width.toFloat() }.clipToBounds().changesSongs(swipe, now, view == PlayerView.COVER), contentAlignment = Alignment.Center) {
                             if (view == PlayerView.COVER) swipe.places.forEach { p ->
-                                key(p.key) { MovingCover(state.album(p.song.albumId), Modifier.graphicsLayer { translationX = swipe.offset(p); alpha = swipe.near(p) }.sizeIn(maxWidth = 620.dp, maxHeight = 620.dp), if (style == PlayerStyle.MB) MaterialTheme.shapes.large else RoundedCornerShape(style.corner), p.song, now.playing) }
+                                key(p.key) { WideCover(style.moves, state.album(p.song.albumId), Modifier.graphicsLayer { translationX = swipe.offset(p); alpha = swipe.near(p) }.sizeIn(maxWidth = 620.dp, maxHeight = 620.dp), if (style == PlayerStyle.MB) MaterialTheme.shapes.large else RoundedCornerShape(style.corner), p.song, now.playing) }
                             } else body(Modifier.fillMaxSize())
                         }
                         Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -226,7 +233,21 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                             // Next to the middle of the cover, where there's room for that.
                             Spacer(Modifier.weight(1f))
                         }
-                    } else Column(frame.padding(bottom = 24.dp)) {
+                    } else {
+                    // The Spotify style has a card with the lyrics below everything else, of which the top can be seen.
+                    val scrolls = style == PlayerStyle.SPOTIFY
+                    val answer = if (scrolls && sheet.shown) rememberLyrics(now, song, rememberArtist(song)) else null
+                    val words = answer?.getOrNull()?.lyrics?.takeIf { !it.instrumental }
+                    // The card stays while the next song's words are looked up, so the page doesn't jump.
+                    var card by remember { mutableStateOf(false) }
+                    LaunchedEffect(answer) { if (answer != null) card = words != null }
+                    val peek by animateFloatAsState(if (scrolls && card && view == PlayerView.COVER) 1f else 0f, spring(stiffness = Spring.StiffnessMediumLow), label = "peek")
+                    val scroll = rememberScrollState()
+                    LaunchedEffect(view, song.id) { if (view != PlayerView.COVER) scroll.scrollTo(0) else scroll.animateScrollTo(0) }
+                    val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    val room = maxHeight
+                    Column(if (scrolls) Modifier.fillMaxSize().pullsSheet(sheet, height) { view == PlayerView.COVER }.verticalScroll(scroll, enabled = view == PlayerView.COVER) else Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxWidth().height(room - (inset + 72.dp) * peek).onPlaced { page = it }.belowStatusBar().padding(bottom = lerp(inset + 24.dp, 12.dp, peek))) {
                         // Above the cover, which can reach up behind them.
                         Box(Modifier.zIndex(1f)) {
                             if (style != PlayerStyle.SPOTIFY) Grabber(sheet)
@@ -243,11 +264,18 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                             }
                         }) { view = it }
                     }
+                    if (peek > 0f) LyricsCard(now, words, seed, Modifier.padding(start = 16.dp, end = 16.dp, bottom = inset + 24.dp).graphicsLayer { alpha = peek }) { view = PlayerView.LYRICS }
+                    }
+                    }
                 }
             }
         }
     }
 }
+
+@Composable
+private fun WideCover(moves: Boolean, album: Album?, modifier: Modifier, shape: Shape, song: Song, playing: Boolean) =
+    if (moves) MovingCover(album, modifier, shape, song, playing) else Cover(album, modifier.aspectRatio(1f), shape, song)
 
 /** Almost black, with the blurred cover glowing in from the edges. */
 @Composable
@@ -343,7 +371,7 @@ private fun Stage(
         // The next cover fades in over the last one, inside the same frame. One that was swiped in is there already.
         val shown = remember(picture, album?.id) { album to place.song }
         val here = place.song.id == song.id
-        val clip = rememberClip(album, place.song, tall = true, wanted = here)
+        val clip = rememberClip(album, place.song, tall = true, wanted = here && style.moves).takeIf { style.moves }
         var broken by remember(clip) { mutableStateOf(false) }
         var started by remember(clip) { mutableStateOf(false) }
         // It keeps playing while it's swiped away.
@@ -457,7 +485,7 @@ private fun More(now: NowPlaying, song: Song, toArtist: (() -> Unit)?, toAlbum: 
     var open by remember { mutableStateOf(false) }
     Box {
         Round(Icons.Rounded.MoreHoriz, "More") { open = true }
-        DropdownMenu(open, { open = false }, shape = MaterialTheme.shapes.large) {
+        GlassMenu(open, { open = false }) {
             // These two stay open, so you can see what you've set.
             DropdownMenuItem({ Text("Shuffle") }, { player.shuffle(!now.shuffle) }, Modifier.semantics { stateDescription = if (now.shuffle) "On" else "Off" }, leadingIcon = { Icon(Icons.Rounded.Shuffle, null) }, trailingIcon = { if (now.shuffle) Icon(Icons.Rounded.Check, null) })
             val repeat = when (now.repeat) { Repeat.ONE -> "Repeat this song"; Repeat.ALL -> "Repeat the queue"; else -> "Repeat" }
@@ -470,6 +498,7 @@ private fun More(now: NowPlaying, song: Song, toArtist: (() -> Unit)?, toAlbum: 
             val shaped = container.sound.equalizer.collectAsStateWithLifecycle().value.on
             DropdownMenuItem({ Text("Equalizer") }, { open = false; onEqualizer() }, Modifier.semantics { stateDescription = if (shaped) "On" else "Off" }, leadingIcon = { Icon(Icons.Rounded.GraphicEq, null) }, trailingIcon = { if (shaped) Icon(Icons.Rounded.Check, null) })
             HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            if (toArtist != null) StartRadioItem(song) { open = false }
             AddToPlaylistItem(song) { open = false }
             EditDetailsItem(song) { open = false }
             if (toAlbum != null) DropdownMenuItem({ Text("Go to album") }, { open = false; toAlbum() }, leadingIcon = { Icon(Icons.Rounded.Album, null) })
@@ -492,7 +521,7 @@ private fun Body(view: PlayerView, now: NowPlaying, song: Song, onFindLyrics: ()
 }
 
 /** Lists run out softly at the top and bottom, as there's nothing for them to disappear behind. */
-private fun Modifier.fadedEdges() = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+internal fun Modifier.fadedEdges() = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
     drawContent()
     val edge = 28.dp.toPx()
     drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, edge), size = size.copy(height = edge), blendMode = BlendMode.DstIn)
@@ -709,7 +738,16 @@ private fun Queue(now: NowPlaying) {
 }
 
 /** Turning it on also stops repeating, since a queue that starts over never needs more songs. */
+/** Not while another device plays: that one looks for its own songs. */
+@Composable
+internal fun StartRadioItem(song: Song, close: () -> Unit) {
+    if (rememberElsewhere() != null) return
+    val container = LocalAppContainer.current; val say = rememberToast()
+    DropdownMenuItem({ Text("Start radio") }, { close(); container.startRadio(song); say("Radio: songs that go with ${song.title}") }, leadingIcon = { Icon(Icons.Rounded.Radio, null) })
+}
+
 private fun setEndless(container: AppContainer, on: Boolean) {
+    if (!on) container.endless.radio.value = null
     container.scope.launch { container.settings.setEndless(on) }
     if (on) container.player.repeat(Repeat.OFF)
 }
@@ -719,19 +757,22 @@ private fun EndlessRow(now: NowPlaying) {
     val container = LocalAppContainer.current
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
     val state by container.endless.state.collectAsStateWithLifecycle()
-    val on = prefs?.endless == true
+    val radio = container.endless.radio.collectAsStateWithLifecycle().value?.takeIf { it.number == now.number && rememberElsewhere() == null }
+    val on = prefs?.endless == true || radio != null
+    val from = radio?.song?.let(rememberSongs())?.title
     Row(
         Modifier.fillMaxWidth().padding(top = 8.dp).toggleable(on, role = Role.Switch) { setEndless(container, it) }.padding(start = 28.dp, end = 28.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.AllInclusive, null, tint = Soft) }
+        Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) { Icon(if (radio != null) Icons.Rounded.Radio else Icons.Rounded.AllInclusive, null, tint = Soft) }
         Column(Modifier.weight(1f)) {
-            Text("Endless queue", style = MaterialTheme.typography.bodyLarge)
+            Text(if (radio != null) "Radio" else "Endless queue", style = MaterialTheme.typography.bodyLarge)
             Text(when {
                 !on -> "The music stops after the last song"
                 now.repeat != Repeat.OFF -> "Waits while repeat is on"
                 state == Endless.State.LOOKING -> "Looking for related songs…"
                 state == Endless.State.NOTHING -> "No related songs found so far"
+                from != null -> "Songs that go with $from"
                 else -> "Related songs join before the last one ends"
             }, style = MaterialTheme.typography.bodyMedium, color = Soft)
         }

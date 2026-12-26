@@ -21,8 +21,12 @@ data class LyricWord(val ms: Long, val text: String, val end: Long? = null)
 
 /** A line of a song. An empty [text] is a stretch without words. [words] together are the line, when their times are known. */
 @Serializable
-data class LyricLine(val ms: Long, val text: String, val words: List<LyricWord> = emptyList()) {
-    /** From when to when each of the [words] is sung, one after the other. [until] is when the next line begins. */
+data class LyricLine(
+    val ms: Long, val text: String, val words: List<LyricWord> = emptyList(),
+    /** When it's over, which can be after the next line has begun. */ val end: Long? = null,
+    /** Sung by someone other than the main singer. */ val guest: Boolean = false,
+) {
+    /** From when to when each of the [words] is sung, one after the other. [until] is when the last one has to be over. */
     fun sungAt(until: Long): List<LongRange> {
         var before = 0L
         return words.mapIndexed { i, w ->
@@ -43,11 +47,21 @@ data class Lyrics(val lines: List<LyricLine>, /** Whether the lines know when th
     /** The line being sung at [ms], or -1 before the first. */
     fun at(ms: Long) = lines.indexOfLast { it.ms <= ms }
 
-    /** Whether a word is sung about now. */
-    fun sungAround(ms: Long): Boolean {
-        val i = at(ms + 300); val words = lines.getOrNull(i)?.takeIf { it.words.isNotEmpty() }?.sungAt(lines.getOrNull(i + 1)?.ms ?: Long.MAX_VALUE) ?: return false
-        return ms < words.last().last + 700
+    /** Whether more than one singer takes turns. */
+    val duet get() = lines.any { it.guest }
+
+    /** When line [i] is over: at the next one, unless it's known to go on. */
+    fun until(i: Int) = maxOf(lines.getOrNull(i + 1)?.ms ?: Long.MAX_VALUE, lines[i].end ?: 0)
+
+    /** The lines being sung at [ms]: the newest, which counts from [early] before it begins, and those before it that still go on. */
+    fun singing(ms: Long, early: Long): List<Int> {
+        val newest = at(ms + early); if (newest < 0) return emptyList()
+        // Singers often run a little into the next line. That isn't singing together.
+        return (maxOf(0, newest - TOGETHER) until newest).filter { i -> lines[i].end.let { it != null && it > ms && it - lines[i + 1].ms >= OVERLAP_MS } } + newest
     }
+
+    /** Whether a word is sung about now. */
+    fun sungAround(ms: Long) = singing(ms, 300).any { i -> lines[i].words.isNotEmpty() && ms < lines[i].sungAt(until(i)).last().last + 700 }
 
     companion object {
         private val TIME = Regex("""\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
@@ -56,6 +70,9 @@ data class Lyrics(val lines: List<LyricLine>, /** Whether the lines know when th
         private val SPACES = Regex("""\s+""")
         /** Shorter pauses than this aren't worth showing. */
         private const val BREAK_MS = 4_000L
+        private const val OVERLAP_MS = 300L
+        /** More lines than this are never sung over another one. */
+        private const val TOGETHER = 6
 
         /** Reads the LRC format: "[01:23.45] words". Null when no line has a time. */
         fun timed(lrc: String): Lyrics? {
@@ -153,7 +170,7 @@ class LyricsFinder(
         if (kept != null && (kept.chosen || upToDate && (kept.lyrics != null || now() - kept.at < TRY_AGAIN_MS && kept.asked.containsAll(on.map { it.name })))) return@withContext FoundLyrics(kept.lyrics, kept.unsure)
         if (on.isEmpty()) return@withContext FoundLyrics(null)
         val song = LyricsQuery(main(artist), title, album, durationMs / 1000.0)
-        // What's kept is still right, only without the ends of the words.
+        // What's kept is still right, only without everything that's known by now.
         val answers = try { everyone(on) { it.find(song) } } catch (e: IOException) { return@withContext kept?.takeIf { it.rules == RULES - 1 }?.lyrics?.let { FoundLyrics(it) } ?: throw e }
         val found = judge(answers.flatMap { it.getOrDefault(emptyList()) }.filter { it.isOf(song) }, song.seconds)
         // Without the length less can be ruled out, so it's looked at again once that's known. The same goes when one of them didn't answer.
@@ -213,8 +230,8 @@ class LyricsFinder(
         const val PATIENCE_MS = 12_000L
         const val LOOSE_SECONDS = 10.0
         const val SAME_WORDS = 0.7
-        /** Goes up when the rules change, so older finds are looked at again. Since 3, words know when they end. */
-        const val RULES = 3
+        /** Goes up when the rules change, so older finds are looked at again. Since 4, lines know when they end and who sings them. */
+        const val RULES = 4
         val SILENT = Lyrics(emptyList(), timed = false, instrumental = true)
         val GUESTS = Regex("""\s+(?:feat\.?|ft\.?|featuring)\s.*$|\s*;.*$""", RegexOption.IGNORE_CASE)
         fun hash(s: String) = MessageDigest.getInstance("SHA-256").digest(s.lowercase().toByteArray()).joinToString("") { "%02x".format(it) }.take(32)

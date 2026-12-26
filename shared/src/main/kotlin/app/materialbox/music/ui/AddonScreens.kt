@@ -20,7 +20,6 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
@@ -150,7 +149,7 @@ fun AddonSettings() {
                 Box {
                     var menu by remember { mutableStateOf(false) }
                     IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More for ${a.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.large) {
+                    GlassMenu(menu, { menu = false }) {
                         DropdownMenuItem({ Text("Copy link") }, { menu = false; copy(a.manifest) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) })
                         DropdownMenuItem({ Text("Remove") }, { menu = false; removing = a }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
                     }

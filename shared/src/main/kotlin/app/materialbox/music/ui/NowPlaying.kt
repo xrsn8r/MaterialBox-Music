@@ -21,10 +21,16 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -57,6 +63,30 @@ fun rememberPlayerSheet(): PlayerSheet { val scope = rememberCoroutineScope(); r
 internal fun Modifier.dragsSheet(sheet: PlayerSheet, height: Float) = draggable(
     rememberDraggableState { sheet.drag(-it / height) }, Orientation.Vertical, onDragStopped = { v -> sheet.settle(-v / height) },
 )
+
+/** For a page that scrolls: pulled further down at its top, it moves the sheet instead. */
+@Composable
+internal fun Modifier.pullsSheet(sheet: PlayerSheet, height: Float, on: () -> Boolean): Modifier {
+    val wanted by rememberUpdatedState(on)
+    return nestedScroll(remember(sheet, height) {
+        object : NestedScrollConnection {
+            private var pulling = false
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (!pulling || available.y >= 0) return Offset.Zero
+                if (sheet.open.value >= 1f) { pulling = false; return Offset.Zero }
+                sheet.drag(-available.y / height); return available.copy(x = 0f)
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (!isPhone || !wanted() || source != NestedScrollSource.UserInput || available.y <= 0) return Offset.Zero
+                pulling = true; sheet.drag(-available.y / height); return available.copy(x = 0f)
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (!pulling) return Velocity.Zero
+                pulling = false; sheet.settle(-available.y / height); return available
+            }
+        }
+    })
+}
 
 /** Finds a song by its id, wherever it's from. */
 @Composable

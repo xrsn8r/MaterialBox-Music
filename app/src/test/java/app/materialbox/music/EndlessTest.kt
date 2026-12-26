@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,6 +70,19 @@ class EndlessTest {
         now.value = queue("torrent:Ivy Lane:Harbour").copy(queue = listOf("torrent:Ivy Lane:Harbour", "torrent:Moss:Fern"), index = 1, added = setOf("torrent:Moss:Fern"), left = 0)
         now.first { it.added.size > 1 }
         assertEquals("Not from what joined by itself", setOf("Ivy Lane"), asked.toSet())
+    }
+
+    @Test fun aStationFollowsItsSong() = whileRunning {
+        mixes = { by -> if (by == "Ivy Lane") mix("Dune" to "Saltwind", "Tide" to "Wren", "Wick" to "Kestrel") else mix("Noise" to "Loud Band") }
+        on.value = false
+        now.value = queue("torrent:Ivy Lane:Harbour"); delay(50); assertTrue("Off, so nothing joins", asked.isEmpty())
+        endless.radio.value = Endless.Radio("torrent:Ivy Lane:Harbour", now.value.number)
+        now.first { it.added.size >= 3 }
+        // A song you add yourself doesn't change what the station is about.
+        now.value = count(now.value.copy(queue = now.value.queue + "torrent:Moss:Fern", index = now.value.queue.size)); withTimeoutOrNull(300) { now.first { it.added.size > 9 } }
+        assertEquals(setOf("Ivy Lane"), asked.toSet())
+        // Another queue isn't the station any more.
+        val n = asked.size; now.value = queue("torrent:Moss:Fern"); delay(80); assertEquals(n, asked.size)
     }
 
     @Test fun staysAwayWhenItIsNotWanted() = whileRunning {

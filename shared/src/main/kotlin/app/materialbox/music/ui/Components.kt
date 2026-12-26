@@ -35,7 +35,6 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
@@ -187,7 +186,7 @@ fun SongRow(
         if (song.durationMs > 0) Text(time(song.durationMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Options for ${song.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            DropdownMenu(menu, { menu = false }, shape = MaterialTheme.shapes.large) {
+            GlassMenu(menu, { menu = false }) {
                 val liked = isLiked(song)
                 DropdownMenuItem({ Text(if (liked) "Remove star" else "Add star") }, { menu = false; stars.toggle(song) }, leadingIcon = { Icon(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, null) })
                 AddToPlaylistItem(song) { menu = false }
@@ -196,9 +195,10 @@ fun SongRow(
                 val openArtist = LocalOpenArtist.current
                 val by = remember(song) { container.library.state.value.artistOf(song) }
                 val toArtist: @Composable () -> Unit = { if (openArtist != null && by != null) DropdownMenuItem({ Text("Go to artist") }, { menu = false; openArtist(by) }, leadingIcon = { Icon(Icons.Rounded.Person, null) }) }
-                if (!playable) { toArtist(); return@DropdownMenu }
+                if (!playable) { toArtist(); return@GlassMenu }
                 DropdownMenuItem({ Text("Play next") }, { menu = false; next() }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null) })
                 DropdownMenuItem({ Text("Add to queue") }, { menu = false; queue() }, leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistAdd, null) })
+                if (by != null) StartRadioItem(song) { menu = false }
                 if (saved == null || saved.failed) DropdownMenuItem({ Text(if (saved == null) "Download" else "Try download again") }, { menu = false; container.download(listOf(song)) }, leadingIcon = { Icon(Icons.Rounded.Download, null) })
                 else DropdownMenuItem({ Text(if (saved.done) "Remove download" else "Cancel download") }, { menu = false; offline.remove(listOf(song.id)) }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
                 if (onAlbum != null) DropdownMenuItem({ Text("Go to album") }, { menu = false; onAlbum() }, leadingIcon = { Icon(Icons.Rounded.Album, null) })

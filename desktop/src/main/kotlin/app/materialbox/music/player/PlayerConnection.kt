@@ -154,6 +154,12 @@ class PlayerConnection(
         if (phase == Phase.ENDED && wanted) { index = this.queue.lastIndex; open(play = true) } else changed()
     }
 
+    override fun only() {
+        val item = queue.getOrNull(index) ?: return
+        added = emptySet(); order = null; queue = listOf(item); index = 0
+        changed()
+    }
+
     override fun remove(index: Int) {
         if (index !in queue.indices) return
         val current = index == this.index

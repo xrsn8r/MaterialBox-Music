@@ -217,11 +217,13 @@ class ScreensTest {
         app.corrections.fix(app.corrections.all.value.albums.values.single().copy(title = null, cover = null)); waitUntil("as it was", 5_000) { app.library.state.value.album(album.id)?.title == "Small Weather" }
     }
 
-    @Test fun playerStyles() = shown { app, _ ->
+    /** The other styles are for the phone. */
+    @Test fun thePlayerHasOneStyle() = shown { app, _ ->
         app.pretendPlaying(); waitUntil("the bar", 5_000) { onAllNodesWithText("Rain on the Depot").fetchSemanticsNodes().isNotEmpty() }
         onAllNodesWithText("Rain on the Depot").onLast().tap(this); Thread.sleep(700); waitForIdle()
-        for (s in PlayerStyle.entries.reversed()) {
+        for (s in listOf(PlayerStyle.SPOTIFY, PlayerStyle.MB)) {
             runBlocking { app.settings.setPlayerStyle(s) }; waitUntil("$s", 5_000) { app.settings.prefs.value?.playerStyle == s }; Thread.sleep(900); waitForIdle(); shot("style-${s.name.lowercase()}")
+            assertEquals(0, onAllNodesWithText("Now playing").fetchSemanticsNodes().size)
             assertTrue("$s", onAllNodesWithContentDescription("Volume").fetchSemanticsNodes().isNotEmpty() && onAllNodesWithContentDescription("More").fetchSemanticsNodes().isNotEmpty())
         }
     }

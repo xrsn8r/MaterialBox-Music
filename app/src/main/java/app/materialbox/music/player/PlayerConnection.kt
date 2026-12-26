@@ -120,6 +120,12 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
     override fun remove(index: Int) = with { it.removeMediaItem(index) }
 
     override fun pause() = with { it.pause() }
+    override fun only() = with { c ->
+        if (c.mediaItemCount == 0) return@with
+        added = emptySet(); c.shuffleModeEnabled = false
+        val at = c.currentMediaItemIndex
+        c.removeMediaItems(at + 1, c.mediaItemCount); c.removeMediaItems(0, at)
+    }
     // Ears hear less of a difference while it's loud.
     override fun fade(to: Float) { controller?.let { val v = to.coerceIn(0f, 1f); it.volume = v * v } }
     override fun toggle() = with { c ->

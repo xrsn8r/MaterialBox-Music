@@ -81,10 +81,19 @@ internal val PlayerStyle.side: Dp get() = when (this) { PlayerStyle.MB -> 22.dp;
 /** These have a bar at the top, and the song menu outside the title. */
 internal val PlayerStyle.header get() = this == PlayerStyle.SPOTIFY || this == PlayerStyle.TIDAL
 
+/** Whether covers can come to life in it. */
+internal val PlayerStyle.moves get() = this == PlayerStyle.MB || this == PlayerStyle.APPLE
+
 /** The cover's colour, dark enough for white text. */
 internal fun solid(seed: Int): Color {
     val color = Color(seed)
     return (0..20).asSequence().map { lerp(color, Color.Black, it / 20f) }.first { it.luminance() <= 0.11f }
+}
+
+/** The cover's colour, halfway between light and dark, so both white and black text can be read on it. */
+internal fun medium(seed: Int): Color {
+    val color = Color(seed); val light = color.luminance() < 0.17f
+    return (0..40).asSequence().map { lerp(color, if (light) Color.White else Color.Black, it / 40f) }.firstOrNull { it.luminance() in 0.15f..0.21f } ?: Color(0xFF747474)
 }
 
 @Composable
@@ -201,7 +210,9 @@ internal fun ViewRow(view: PlayerView, now: NowPlaying, menu: (@Composable () ->
                 part(PlayerView.CONNECT)
                 if (elsewhere != null) Text(elsewhere.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge, color = lit(), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.weight(1f))
-                part(PlayerView.LYRICS); part(PlayerView.QUEUE)
+                // Where there's a menu the page scrolls, down to a card with the lyrics.
+                if (menu == null) part(PlayerView.LYRICS)
+                part(PlayerView.QUEUE)
             }
         }
     }
@@ -274,7 +285,7 @@ private fun DrawScope.sketch(style: PlayerStyle, seed: Color) {
         when (style) {
             PlayerStyle.TIDAL -> { dot(0.12f, 0.925f, 0.055f, tile); box(0.7f, 0.903f, 0.24f, 0.044f, tile) }
             PlayerStyle.APPLE -> { box(edge, 0.875f, wide, 0.014f, soft); for (x in listOf(0.22f, 0.5f, 0.78f)) dot(x, 0.94f, 0.03f, soft) }
-            else -> for (x in listOf(0.12f, 0.75f, 0.88f)) dot(x, 0.925f, 0.028f, soft)
+            else -> { dot(0.12f, 0.885f, 0.028f, soft); dot(0.88f, 0.885f, 0.028f, soft); box(edge * 0.6f, 0.94f, 1 - edge * 1.2f, 0.2f, seed, 0.05f) }
         }
     }
 }

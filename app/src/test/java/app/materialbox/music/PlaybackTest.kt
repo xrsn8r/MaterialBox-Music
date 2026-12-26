@@ -164,6 +164,22 @@ class PlaybackTest {
         container.player.play(songs.take(1)); until("another queue") { container.player.now.value.let { it.queue.size == 1 && it.added.isEmpty() } }
     }
 
+    @Test fun aRadioStartsFromTheSongThatPlays() {
+        container.scope.launch { container.addons.install("${box.url}/shelf/manifest.json") }
+        until("addon") { container.addons.installed.value.isNotEmpty() }
+        endless(false)
+        container.player.play(songs, 0, shuffle = true)
+        until("plays") { container.player.now.value.let { it.playing && it.durationMs > 0 && it.queue.size == 2 } }
+        val song = container.song(container.player.now.value.songId!!)!!; val loads = box.asked.size
+        container.startRadio(song)
+        until("only that one") { container.player.now.value.queue.first() == song.id && songs.first { it != song.id } !in container.player.now.value.queue.drop(1).filter { it !in container.player.now.value.added } }
+        until("others join") { container.player.now.value.added.isNotEmpty() }
+        assertTrue("Not in shuffled order", !container.player.now.value.shuffle); assertTrue("$loads", loads > 0)
+        container.player.play(songs.take(1)); until("another queue") { container.player.now.value.let { it.queue.size == 1 && it.added.isEmpty() } }
+        repeat(20) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20)); Thread.sleep(10) }
+        assertTrue("The station is over", container.player.now.value.added.isEmpty())
+    }
+
     // The settings are shared by all tests, so an app that goes on listening to them would get in the way of the next one.
     @After fun stop() { serviceController.destroy(); container.scope.cancel(); box.close() }
 

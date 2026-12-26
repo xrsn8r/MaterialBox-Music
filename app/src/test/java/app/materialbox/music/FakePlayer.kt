@@ -23,6 +23,7 @@ internal class FakePlayer(private val time: () -> Long) : OwnPlayer {
     override fun seekTo(ms: Long) { jumps++; set(now.value, ms) }
     override fun shuffle(on: Boolean) = set(now.value.copy(shuffle = on, order = if (on) PlayOrder.startingWith(now.value.index, now.value.queue.size).order else null))
     override fun repeat(to: Int) = set(now.value.copy(repeat = to))
+    override fun only() = now.value.let { n -> set(n.copy(queue = listOfNotNull(n.songId), index = 0, shuffle = false, order = null)) }
     override fun pause() = set(now.value.copy(playing = false))
     val loudness = ArrayList<Float>()
     override fun fade(to: Float) { loudness += to }

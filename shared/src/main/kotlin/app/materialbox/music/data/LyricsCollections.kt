@@ -117,7 +117,15 @@ object Ttml {
         runCatching { SAXParserFactory.newInstance().newSAXParser().parse(InputSource(StringReader(text)), found) }.getOrElse { return null }
         // The format says when a line ends instead of marking the pauses.
         val sorted = found.lines.sortedBy { it.first.ms }
-        val withPauses = sorted.flatMapIndexed { i, (line, end) -> val next = sorted.getOrNull(i + 1)?.first; if (next != null && end > line.ms && end < next.ms) listOf(line, LyricLine(end, "")) else listOf(line) }
+        // The one who begins is the main singer. What everyone sings together belongs to them too.
+        val main = sorted.firstNotNullOfOrNull { (_, who) -> who?.takeIf { it !in found.groups } }
+        var over = 0L
+        val withPauses = sorted.flatMapIndexed { i, (l, who) ->
+            val line = l.copy(guest = main != null && who != null && who != main && who !in found.groups)
+            over = maxOf(over, l.end ?: 0)
+            val next = sorted.getOrNull(i + 1)?.first
+            if (next != null && over > l.ms && over < next.ms) listOf(line, LyricLine(over, "")) else listOf(line)
+        }
         return Lyrics.arranged(withPauses)
     }
 
@@ -132,10 +140,13 @@ object Ttml {
     }
 
     private class Reader : DefaultHandler() {
-        /** Each line and when it ends. */
-        val lines = ArrayList<Pair<LyricLine, Long>>()
+        /** Each line and who sings it. */
+        val lines = ArrayList<Pair<LyricLine, String?>>()
+        /** The names that stand for several singers at once. */
+        val groups = HashSet<String>()
         private var start: Long? = null
-        private var end = 0L
+        private var end: Long? = null
+        private var who: String? = null
         private val text = StringBuilder()
         private val words = ArrayList<LyricWord>()
         private var allTimed = true
@@ -146,7 +157,8 @@ object Ttml {
 
         override fun startElement(uri: String?, local: String?, name: String, a: Attributes) {
             when (name.substringAfter(':')) {
-                "p" -> { start = ms(a.getValue("begin")); end = ms(a.getValue("end")) ?: 0; text.clear(); words.clear(); allTimed = true; spans.clear(); behind = 0 }
+                "agent" -> if (a.getValue("type") == "group") a.getValue("xml:id")?.let(groups::add)
+                "p" -> { start = ms(a.getValue("begin")); end = ms(a.getValue("end")); who = a.getValue("ttm:agent"); text.clear(); words.clear(); allTimed = true; spans.clear(); behind = 0 }
                 "span" -> {
                     if (behind > 0 || a.getValue("ttm:role") == "x-bg") behind++
                     spans += ms(a.getValue("begin"))
@@ -172,7 +184,7 @@ object Ttml {
                     val at = start ?: return
                     val line = text.toString().replace(Regex("""\s+"""), " ").trim()
                     // Background voices alone aren't a line.
-                    if (line.isNotEmpty()) lines += LyricLine(at, line, with(Lyrics.Companion) { if (allTimed && words.size > 1) words.toList().tidy() else emptyList() }) to end
+                    if (line.isNotEmpty()) lines += LyricLine(at, line, with(Lyrics.Companion) { if (allTimed && words.size > 1) words.toList().tidy() else emptyList() }, end?.takeIf { it > at }) to who
                     start = null
                 }
             }
