@@ -94,6 +94,7 @@ private fun Player() {
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val padding = PaddingValues(bottom = inset + 32.dp + (if (showBar) NavBarControlHeight else 0.dp) + (if (song != null) NavBarControlHeight + 12.dp else 0.dp))
     AskToNotify()
+    SkippedNotice()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = constraints.maxHeight.toFloat()
         val hidden by remember { derivedStateOf { sheet.open.value > 0.99f } }

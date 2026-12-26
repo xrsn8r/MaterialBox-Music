@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.navigation.NavBackStackEntry
 import androidx.compose.animation.fadeIn
@@ -60,6 +61,13 @@ import app.materialbox.music.AppContainer
 @Serializable internal data class ArtistRoute(val name: String)
 @Serializable internal data class DecadeRoute(val from: Int)
 @Serializable internal data class AddonAlbumRoute(val addon: String, val kind: String, val id: String, val title: String, val artist: String? = null, val year: Int = 0, val cover: String? = null)
+
+/** Says which song was passed over because it isn't there any more. */
+@Composable
+internal fun SkippedNotice() {
+    val container = LocalAppContainer.current; val toast = rememberToast()
+    LaunchedEffect(container) { container.skipped.collect { toast("Skipped ${container.song(it)?.title ?: "a song"}: it isn't available any more") } }
+}
 
 /** The app's pages and the ways between them. What's around them, such as the tabs, differs per platform. */
 @Stable

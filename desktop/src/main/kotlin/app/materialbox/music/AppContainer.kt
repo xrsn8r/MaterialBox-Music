@@ -13,6 +13,7 @@ import app.materialbox.music.data.writeWhole
 import app.materialbox.music.player.Offline
 import app.materialbox.music.player.PlayerConnection
 import app.materialbox.music.player.Refused
+import app.materialbox.music.player.gone
 import app.materialbox.music.player.SongCache
 import app.materialbox.music.player.SongServer
 import app.materialbox.music.player.SongSource
@@ -64,7 +65,8 @@ class AppContainer(private val dir: File = home(), services: Services = Services
     override val own: PlayerConnection = PlayerConnection(scope, File(dir, "queue.json"), server::url, ::song, sound, { crossfade }, desk.value.volume,
         // Its tags are read once it's all here, so nothing is loaded twice.
         onLoaded = { if (server.local(it) != null) learn(it) }, onTags = sound::learnTags,
-        onProblem = { id, reason -> playbackError.value = if (reason == null) null else problem(id, reason) }, options = playerOptions)
+        onProblem = { id, reason -> playbackError.value = if (reason == null) null else problem(id, reason) }, options = playerOptions,
+        gone = { id -> server.problem(id)?.let(::gone) == true }, onSkipped = { skipped.tryEmit(it) })
     override val volume = own.loudness
     override val kind get() = Connect.DESKTOP
     override val updates = Updates(http, scope)

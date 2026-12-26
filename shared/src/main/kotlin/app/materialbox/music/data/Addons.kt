@@ -34,7 +34,8 @@ data class Addon(val key: String, val name: String, val manifest: String, val de
     val host: String get() = manifest.toHttpUrlOrNull()?.host.orEmpty()
 }
 
-class AddonException(message: String) : IOException(message)
+/** [gone]: the addon answered, and it doesn't have the song. */
+class AddonException(message: String, val gone: Boolean = false) : IOException(message)
 
 /** What an addon found, or what's in one of its albums. */
 data class AddonPage(val songs: List<Song> = emptyList(), val albums: List<AddonAlbum> = emptyList()) {
@@ -201,7 +202,7 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         val direct = _songs.value[songId]?.streamUrl
         if (!fresh && direct != null) return AddonStream(direct, emptyMap(), now() + GOOD_FOR_MS)
         val s = askNow(address(addon, "stream", unpack(id)).build()) as? JsonObject ?: throw AddonException(ODD)
-        val url = web(s.text("url")) ?: throw AddonException("\"${addon.name}\" doesn't have this song right now.")
+        val url = web(s.text("url")) ?: throw AddonException("\"${addon.name}\" doesn't have this song right now.", gone = true)
         if (s.text("decryptionKey", "decryption_key") != null) throw AddonException("This song is copy-protected.")
         if (s.text("manifest").let { it != null && it != "none" }) throw AddonException("\"${addon.name}\" sent a kind of stream this app can't play.")
         val headers = (s["headers"] as? JsonObject).orEmpty().mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }
@@ -247,7 +248,7 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
     private fun askNow(url: HttpUrl): Any? {
         val text = try {
             http.newCall(Request.Builder().url(url).header("Accept", "application/json").build()).execute().use { a ->
-                if (a.code == 404) throw AddonException("The addon at ${url.host} doesn't have this.")
+                if (a.code == 404) throw AddonException("The addon at ${url.host} doesn't have this.", gone = true)
                 if (a.code == 429) throw AddonException("The addon at ${url.host} is getting too many requests. Try again in a minute.")
                 if (!a.isSuccessful) throw AddonException("The addon at ${url.host} isn't working right now (error ${a.code}).")
                 val source = a.body.source()

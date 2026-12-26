@@ -11,6 +11,7 @@ import java.net.UnixDomainSocketAddress
 import java.nio.channels.Channels
 import java.nio.channels.SocketChannel
 import kotlin.math.pow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -36,6 +37,8 @@ class PlayerTest {
     @Volatile private var limit = false
     @Volatile private var broken = false
     @Volatile private var cutOnce = false
+    /** Files that aren't there any more. */
+    @Volatile private var missing = emptySet<String>()
     private val fromCdn get() = box.asked.count { "/cdn/" in it }
     private lateinit var box: FakeTorBox
     private lateinit var app: AppContainer
@@ -52,6 +55,7 @@ class PlayerTest {
                 path.startsWith("/cdn/") -> {
                     val from = ex.requestHeaders.getFirst("Range")?.substringAfter("bytes=")?.substringBefore('-')?.toInt() ?: 0
                     when {
+                        path.substringAfterLast('/') in missing -> 404 to "gone"
                         broken -> 200 to ByteArray(5000) { 7 }
                         path.split('/')[2].toInt() <= closedUpTo -> 403 to "closed"
                         from >= flac.size -> 416 to ""
@@ -272,6 +276,29 @@ class PlayerTest {
         main { player.play(listOf(ids[0])) }
         until("the end", 12) { !now.playing && !now.loading && player.positionMs >= 3900 }
         assertArrayEquals(flac, File(dir, "audio").listFiles()!!.single().readBytes())
+    }
+
+    @Test fun aSongThatIsGoneIsSkipped() = runBlocking {
+        val skipped = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val listening = app.scope.launch { app.skipped.collect { skipped += it } }
+        // Once as the first song, and once when mpv goes on to it by itself.
+        missing = setOf("0")
+        main { player.play(ids) }
+        until("the second song") { now.songId == ids[1] && now.playing && player.positionMs > 100 }
+        assertEquals(listOf(ids[0]), skipped.toList()); assertNull(app.playbackError.value)
+        main { player.stop(); app.clearCache() }
+        missing = setOf("1"); skipped.clear()
+        main { player.play(ids) }
+        until("the third song") { now.songId == ids[2] && now.playing && player.positionMs > 100 }
+        assertEquals(listOf(ids[1]), skipped.toList())
+
+        // Everything is gone: it stops, and says why.
+        main { player.stop(); app.clearCache() }
+        missing = setOf("0", "1", "2"); skipped.clear()
+        main { player.play(ids) }
+        until("the reason") { app.playbackError.value?.contains("404") == true && !now.playing && !now.loading }
+        assertEquals(ids.take(2), skipped.toList())
+        listening.cancel()
     }
 
     @Test fun problemsAreExplained() = runBlocking {

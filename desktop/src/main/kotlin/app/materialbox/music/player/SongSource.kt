@@ -11,6 +11,9 @@ import java.io.IOException
 /** Whoever has the file wouldn't hand it over. */
 class Refused(val code: Int, val torbox: Boolean) : IOException(Links.refusal(code, torbox))
 
+/** Whether the song isn't there any more. */
+internal fun gone(e: IOException) = e is Refused && Links.gone(e.code) || Links.gone(e)
+
 /** Opens songs on the internet, from TorBox or the addon they came from. The same steps as TorBoxSource and AddonSource on the phone. */
 class SongSource(private val http: OkHttpClient, private val links: Links, private val addons: Addons) {
     /** The answer for the song from byte [from] on. The caller closes it. */
@@ -36,9 +39,10 @@ class SongSource(private val http: OkHttpClient, private val links: Links, priva
     private fun addon(id: String, position: Long): Response {
         fun attempt(from: String, fresh: Boolean) = addons.stream(from, fresh).let { get(it.url, it.headers, position, torbox = false) }.also { addons.opened.tryEmit(Unit) }
         val from = addons.standIn(id) ?: id
-        val broken = try { return attempt(from, false) } catch (e: Refused) { if (e.code == 416) throw e else e }
+        var broken: IOException = try { return attempt(from, false) } catch (e: Refused) { if (e.code == 416) throw e else e }
+            catch (e: AddonException) { if (e.gone) e else throw e }
         // The link may just be old. Failing that, the song may well be there a second time, on another album.
-        try { return attempt(from, true) } catch (_: Refused) {} catch (_: AddonException) {}
+        try { return attempt(from, true) } catch (e: IOException) { if (gone(e)) broken = e else if (e !is Refused && e !is AddonException) throw e }
         // Halfway through a song another copy won't do: it isn't the same file.
         if (position > 0) throw broken
         for (other in listOf(id) + addons.others(id)) if (other != from) try {

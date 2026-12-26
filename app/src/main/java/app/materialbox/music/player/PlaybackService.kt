@@ -22,6 +22,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.extractor.metadata.id3.InternalFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.extractor.metadata.vorbis.VorbisComment
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -53,7 +55,10 @@ class PlaybackService : MediaSessionService() {
                 BlendProcessor.Sink(DefaultAudioSink.Builder(context).setAudioProcessorChain(SoundProcessor.Chain(container.sound, blend)).build(), blend)
         }
         val player = ExoPlayer.Builder(this, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(container.audio))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(container.audio).setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
+                // Asking again for a song that's gone only takes time.
+                override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo) = if (gone(info.exception)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+            }))
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
@@ -140,11 +145,13 @@ class PlaybackService : MediaSessionService() {
     /** Passes on what the playing song says about itself, and what went wrong. */
     private inner class Learning(private val player: ExoPlayer) : Player.Listener {
         private var learned: String? = null
+        /** Songs passed over in a row, so a queue where everything is gone comes to an end. */
+        private var skips = 0
 
         override fun onTracksChanged(tracks: Tracks) = learn()
         override fun onPlaybackStateChanged(state: Int) = learn()
         override fun onTimelineChanged(timeline: Timeline, reason: Int) = learn()
-        override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) container.playbackError.value = null }
+        override fun onIsPlayingChanged(isPlaying: Boolean) { if (isPlaying) { container.playbackError.value = null; skips = 0 } }
 
         private fun learn() {
             val id = player.currentMediaItem?.mediaId ?: return
@@ -170,6 +177,11 @@ class PlaybackService : MediaSessionService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (gone(error) && player.playWhenReady && player.hasNextMediaItem() && skips++ < player.mediaItemCount) {
+                player.currentMediaItem?.let { container.skipped.tryEmit(it.mediaId) }
+                player.seekToNextMediaItem(); player.prepare()
+                return
+            }
             val said = generateSequence<Throwable>(error) { it.cause }.firstOrNull { it is TorBoxException || it is AddonException }
             val answer = generateSequence<Throwable>(error) { it.cause }.firstNotNullOfOrNull { it as? HttpDataSource.InvalidResponseCodeException }
             container.playbackError.value = said?.message ?: answer?.let(::refused) ?: when (error.errorCode) {

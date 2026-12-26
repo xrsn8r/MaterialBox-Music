@@ -75,6 +75,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -202,6 +203,8 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
         add = { song, queue -> addons.remember(listOf(song)); own.extend(song.id, queue) }) }
     /** Why the current song isn't playing, in words for the screen. */
     val playbackError = MutableStateFlow<String?>(null)
+    /** Ids of songs that were passed over because they aren't there any more. */
+    val skipped = MutableSharedFlow<String>(extraBufferCapacity = 8)
 
     /** A song by its id, from the library or an addon. */
     fun song(id: String): Song? = library.state.value.songs[id] ?: addons.songs.value[id] ?: connect.songs.value[id]

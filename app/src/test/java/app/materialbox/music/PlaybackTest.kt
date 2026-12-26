@@ -86,6 +86,8 @@ class PlaybackTest {
     @Volatile private var closedUpTo = 0
     @Volatile private var limit = false
     @Volatile private var holdMix = false
+    /** Files in the first album that aren't there any more. */
+    @Volatile private var missing = emptySet<String>()
     /** How many answers in a hundred are slow or fail, to see what the player makes of it. */
     @Volatile private var badly = 0
     private val trouble = java.util.Random()
@@ -117,7 +119,8 @@ class PlaybackTest {
                 path.endsWith("/requestdl") -> if (limit) no(429, "DAILY_BANDWIDTH_LIMIT_EXCEEDED") else ok("\"${box.url}/cdn/${++linksGiven}/${q["file_id"]}\"")
                 path.startsWith("/cdn/") -> {
                     ex.requestHeaders.getFirst("X-Shelf")?.let { shelfHeader = it }
-                    if (path.split('/')[2].toInt() <= closedUpTo) 403 to "closed"
+                    if (path.substringAfterLast('/') in missing) 404 to "gone"
+                    else if (path.split('/')[2].toInt() <= closedUpTo) 403 to "closed"
                     else {
                         val from = ex.requestHeaders.getFirst("Range")?.substringAfter("bytes=")?.substringBefore('-')?.toInt() ?: 0
                         if (from > 0) ex.responseHeaders.add("Content-Range", "bytes $from-${flac.size - 1}/${flac.size}")
@@ -383,6 +386,23 @@ class PlaybackTest {
         assertEquals("Borrowed", container.addons.songs.value.getValue(id).title)
         container.player.play(listOf(id))
         until("playing offline") { container.player.now.value.playing }
+    }
+
+    @Test fun aSongThatIsGoneIsSkipped() {
+        val skipped = java.util.concurrent.CopyOnWriteArrayList<String>()
+        container.scope.launch { container.skipped.collect { skipped += it } }
+        missing = setOf("0")
+        container.player.play(songs)
+        until("the next song") { container.player.now.value.songId == songs[1] && container.player.now.value.playing }
+        assertEquals(listOf(songs[0]), skipped.toList()); assertEquals(null, container.playbackError.value)
+
+        // Nothing left to go on with, even when the queue starts over.
+        container.player.toggle(); until("paused") { !container.player.now.value.playing }; container.clearCache()
+        missing = setOf("0", "1"); skipped.clear()
+        container.player.play(songs)
+        until("the reason") { container.playbackError.value != null }
+        assertTrue(container.playbackError.value, container.playbackError.value!!.endsWith("over (error 404)."))
+        assertEquals(listOf(songs[0]), skipped.toList()); assertFalse(container.player.now.value.playing)
     }
 
     @Test fun saysWhyItCannotPlay() {

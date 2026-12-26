@@ -1,5 +1,7 @@
 package app.materialbox.music.player
 
+import app.materialbox.music.data.TorBoxException
+import app.materialbox.music.data.AddonException
 import app.materialbox.music.data.FileRef
 import app.materialbox.music.data.TorBox
 import kotlinx.serialization.Serializable
@@ -85,6 +87,11 @@ class Links(private val torbox: TorBox, private val now: () -> Long = System::cu
 
         /** Answers after which a fresh link is worth a try. */
         fun refused(code: Int) = code in setOf(401, 403, 404, 410) || code >= 500
+
+        /** Answers that mean the song isn't there any more, so waiting or trying again won't help. */
+        fun gone(code: Int) = code == 404 || code == 410
+        /** The same for what TorBox or an addon said. */
+        fun gone(e: Throwable) = e is AddonException && e.gone || e is TorBoxException && gone(e.status)
 
         /** In words: the connection is fine, but whoever has the file won't hand it over. */
         fun refusal(code: Int, torbox: Boolean): String {

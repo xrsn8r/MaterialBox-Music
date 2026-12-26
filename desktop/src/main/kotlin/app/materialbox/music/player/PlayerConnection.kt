@@ -55,6 +55,9 @@ class PlayerConnection(
     /** The song couldn't be played: its id and mpv's reason. Null when all is well again. */
     private val onProblem: (id: String?, reason: String?) -> Unit,
     private val options: List<String> = emptyList(),
+    /** Whether the song isn't there any more. */
+    private val gone: (String) -> Boolean = { false },
+    private val onSkipped: (String) -> Unit = {},
 ) : OwnPlayer {
     private class Item(val id: String) { /** What mpv was told to do to its sound. */ var tune: Tune? = null }
     private enum class Phase { IDLE, LOADING, READY, ENDED }
@@ -416,7 +419,7 @@ class PlayerConnection(
 
     private fun loaded() {
         if (phase != Phase.LOADING) return
-        phase = Phase.READY; at(heardMs)
+        phase = Phase.READY; skips = 0; at(heardMs)
         surround()
         show(); lookAhead()
         queue.getOrNull(index)?.let { onLoaded(it.id); measure(it) }
@@ -453,7 +456,12 @@ class PlayerConnection(
         if (following != null) { index = following; open(play = wanted) } else { measured(); phase = Phase.ENDED; if (durationMs > 0) at(durationMs); show(); save() }
     }
 
+    /** Songs passed over in a row, so a queue where everything is gone comes to an end. */
+    private var skips = 0
+
     private fun broke(reason: String) {
+        val id = queue.getOrNull(index)?.id; val next = neighbour(1, repeat == Repeat.ALL)
+        if (id != null && next != null && wanted && gone(id) && skips++ < queue.size) { onSkipped(id); index = next; return open(play = true) }
         alone()
         at(positionMs); phase = Phase.IDLE; wanted = false; stalled = false
         onProblem(queue.getOrNull(index)?.id, reason)

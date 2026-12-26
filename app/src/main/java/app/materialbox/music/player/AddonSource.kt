@@ -10,6 +10,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.TransferListener
 import app.materialbox.music.data.AddonException
 import app.materialbox.music.data.Addons
+import java.io.IOException
 
 /** An addon song's lasting address, "addon://KEY/ID". */
 fun addonUri(id: String): Uri = "addon://${id.removePrefix(Addons.PREFIX).replace(':', '/')}".toUri()
@@ -34,10 +35,11 @@ class AddonSource(private val upstream: DataSource, private val others: DataSour
         fun attempt(from: String, fresh: Boolean) = addons.stream(from, fresh).let { s -> upstream.open(spec.buildUpon().setUri(s.url).setHttpRequestHeaders(spec.httpRequestHeaders + s.headers).build()) }
             .also { addons.opened.tryEmit(Unit) }
         val from = addons.standIn(id) ?: id
-        val broken = try { return attempt(from, false) } catch (e: HttpDataSource.InvalidResponseCodeException) { if (e.responseCode == 416) throw e else e }
+        var broken: IOException = try { return attempt(from, false) } catch (e: HttpDataSource.InvalidResponseCodeException) { if (e.responseCode == 416) throw e else e }
+            catch (e: AddonException) { if (e.gone) e else throw e }
         upstream.close()
         // The link may just be old. Failing that, the song may well be there a second time, on another album.
-        try { return attempt(from, true) } catch (_: HttpDataSource.InvalidResponseCodeException) { upstream.close() } catch (_: AddonException) { upstream.close() }
+        try { return attempt(from, true) } catch (e: IOException) { upstream.close(); if (gone(e)) broken = e else if (e !is AddonException && e !is HttpDataSource.InvalidResponseCodeException) throw e }
         // Halfway through a song another copy won't do: it isn't the same file.
         if (spec.position > 0) throw broken
         for (other in listOf(id) + addons.others(id)) if (other != from) try {
@@ -52,3 +54,7 @@ class AddonSource(private val upstream: DataSource, private val others: DataSour
     override fun close() { uri = null; val o = open; open = null; o?.close() }
     override fun addTransferListener(listener: TransferListener) { upstream.addTransferListener(listener); others.addTransferListener(listener) }
 }
+
+/** Whether the song isn't there any more. */
+@OptIn(UnstableApi::class)
+internal fun gone(e: Throwable) = generateSequence(e) { it.cause }.any { it is HttpDataSource.InvalidResponseCodeException && Links.gone(it.responseCode) || Links.gone(it) }

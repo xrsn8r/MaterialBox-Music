@@ -121,6 +121,7 @@ private fun Player(sheet: PlayerSheet, shortcuts: Shortcuts) {
     val song = now.songId?.let(rememberSongs())
     LaunchedEffect(now.songId, library.loaded) { if (now.songId == null) sheet.close() }
     val haze = rememberHazeState()
+    SkippedNotice()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = constraints.maxHeight.toFloat()
         val roomy = maxWidth >= 1000.dp
