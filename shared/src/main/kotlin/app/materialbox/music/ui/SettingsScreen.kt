@@ -1,5 +1,13 @@
 package app.materialbox.music.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -144,10 +152,16 @@ private fun Section(title: String, groups: List<Group>) {
 private fun Folder(group: Group, shape: Shape) {
     var open by rememberSaveable { mutableStateOf(false) }
     val turn by animateFloatAsState(if (open) 180f else 0f, label = "arrow")
-    Surface(Modifier.fillMaxWidth(), shape = shape, color = seeThrough()) {
+    val view = remember { BringIntoViewRequester() }; val scope = rememberCoroutineScope(); var size by remember { mutableStateOf(IntSize.Zero) }
+    val under = with(LocalDensity.current) { 160.dp.toPx() }
+    Surface(Modifier.fillMaxWidth().bringIntoViewRequester(view).onSizeChanged { size = it }, shape = shape, color = seeThrough()) {
         Column {
             Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Close" else "Open") { open = !open }.heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+                Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Close" else "Open") {
+                    open = !open
+                    // Once it's open. The small player and the bar cover the bottom of the page.
+                    if (open) scope.launch { delay(350); view.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + under)) }
+                }.heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Icon(group.icon, null, tint = if (open || group.alert) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)

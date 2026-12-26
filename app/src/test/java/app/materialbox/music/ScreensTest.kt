@@ -228,6 +228,10 @@ class ScreensTest {
         listOf("Refresh library", "Endless queue", "LRCLIB", "Pure black", "Only on Wi-Fi", "Check for updates").forEach { assertTrue(it, compose.onAllNodesWithText(it).fetchSemanticsNodes().isEmpty()) }
         open("Playback"); compose.onNodeWithText("Endless queue").assertExists(); compose.onNodeWithText("Listening history").performScrollTo().assertIsDisplayed(); shot("settings-playback")
         open("Playback"); assertTrue(compose.onAllNodesWithText("Endless queue").fetchSemanticsNodes().isEmpty())
+        // Opening one that's low on the page brings what's in it up, above the bar.
+        compose.onNode(hasText("Appearance") and hasClickAction()).performScrollTo(); settle(); val before = compose.onNode(hasText("Appearance") and hasClickAction()).fetchSemanticsNode().boundsInRoot.top
+        compose.onNode(hasText("Appearance") and hasClickAction()).performClick(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("settings-into-view")
+        val after = compose.onNode(hasText("Appearance") and hasClickAction()).fetchSemanticsNode().boundsInRoot.top; assertTrue("$before $after", after < before - 100); compose.onNodeWithText("Pure black").assertIsDisplayed(); open("Appearance")
         open("Covers and lyrics"); compose.onNodeWithText("Unison").performScrollTo(); settle(); shot("settings-lyrics"); open("Covers and lyrics")
         open("Downloads and storage"); compose.onNodeWithText("Only on Wi-Fi").performScrollTo(); settle(); shot("settings-storage"); open("Downloads and storage")
         open("Appearance"); compose.onNodeWithText("Pure black").performScrollTo().performClick(); until { compose.waitForIdle(); container.settings.prefs.value?.pureBlack == true }; settle(); shot("settings-look")
