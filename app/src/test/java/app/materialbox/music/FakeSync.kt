@@ -18,7 +18,7 @@ import kotlinx.serialization.json.put
 import java.net.InetSocketAddress
 import java.util.concurrent.Executors
 
-/** The parts of the MaterialBox sync server this app uses, behaving the same. Its password is [PASSWORD]. */
+/** The parts of the MaterialBox sync server this app uses, behaving the same. [CODE] signs in. */
 class FakeSync : AutoCloseable {
     private class Row(val record: JsonObject, val seq: Long)
     private class Pair(val name: String, val key: String?) { var login: JsonObject? = null }
@@ -53,8 +53,8 @@ class FakeSync : AutoCloseable {
         val body = if (text.isEmpty()) JsonObject(emptyMap()) else Json.parseToJsonElement(text).jsonObject
         fun field(name: String) = body[name]?.jsonPrimitive?.contentOrNull
         when (path) {
-            "/api/login" -> return x.reply(200, login().toString())
-            "/api/auth" -> return x.reply(200, """{"passkeys":true,"password":true}""")
+            "/api/recovery" -> return x.reply(200, login().toString())
+            "/api/auth" -> return x.reply(200, """{"passkeys":true,"password":false}""")
             "/api/passkeys/login/start" -> return x.reply(200, """{"id":"try","publicKey":{"challenge":"c"}}""")
             "/api/passkeys/login/finish" -> return if (body["credential"]?.jsonObject?.get("ok") != null) x.reply(200, login().toString()) else x.reply(400, """{"error":"That passkey didn't work"}""")
             "/api/pair/start" -> { val code = "ABCD-EFG${pairs.size + 2}"; pairs[code] = Pair(field("deviceName")!!, field("key")); return x.reply(200, """{"code":"$code","secret":"$code","expiresInSeconds":600,"intervalSeconds":1}""") }
@@ -91,5 +91,5 @@ class FakeSync : AutoCloseable {
     private fun HttpExchange.reply(code: Int, text: String) { val b = text.toByteArray(); sendResponseHeaders(code, if (b.isEmpty()) -1 else b.size.toLong()); if (b.isNotEmpty()) responseBody.write(b); close() }
     override fun close() = server.stop(0)
 
-    companion object { const val PASSWORD = "a pretend password"; private const val PAGE = 20 }
+    companion object { const val CODE = "ABCD-EFGH-JKMN-PQRS"; private const val PAGE = 20 }
 }

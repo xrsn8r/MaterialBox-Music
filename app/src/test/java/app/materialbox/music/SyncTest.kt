@@ -45,10 +45,13 @@ import org.junit.Test
 
 class SyncTest {
     /** With MB_SYNC_SERVER set to the start script of a built MaterialBox server, each test runs against a fresh one instead. */
+    private val serverData = Files.createTempDirectory("server").toString()
     private val real: Process? = System.getenv("MB_SYNC_SERVER")?.let { script ->
         ProcessBuilder(script).redirectErrorStream(true).redirectOutput(File.createTempFile("server", ".log"))
-            .apply { environment() += mapOf("MB_PASSWORD" to FakeSync.PASSWORD, "MB_PORT" to "$PORT", "MB_DATA" to Files.createTempDirectory("server").toString()) }.start()
+            .apply { environment() += mapOf("MB_PORT" to "$PORT", "MB_DATA" to serverData) }.start()
     }
+    /** Signs in once, as if someone ran the command on the server. */
+    private fun ownersCode() = if (real == null) FakeSync.CODE else ProcessBuilder(System.getenv("MB_SYNC_SERVER"), "code").redirectError(File.createTempFile("code", ".log")).apply { environment() += mapOf("MB_DATA" to serverData) }.start().inputStream.bufferedReader().readText().trim()
     private val fake = FakeSync()
     private val url = if (real != null) "http://127.0.0.1:$PORT" else fake.url
     private val http = OkHttpClient()
@@ -82,7 +85,7 @@ class SyncTest {
     /** The web page can approve a device too, but knows nothing about keys. */
     private fun approveFromTheWeb(code: String) {
         fun post(path: String, body: String, token: String = "") = http.newCall(okhttp3.Request.Builder().url(url + path).header("Authorization", "Bearer $token").method("POST", body.toRequestBody("application/json".toMediaType())).build()).execute().use { it.body.string() }
-        val token = Regex("\"token\":\"([^\"]+)").find(post("/api/login", """{"password":"${FakeSync.PASSWORD}"}"""))!!.groupValues[1]
+        val token = Regex("\"token\":\"([^\"]+)").find(post("/api/recovery", """{"code":"${ownersCode()}"}"""))!!.groupValues[1]
         post("/api/pair/approve", """{"code":"$code"}""", token)
     }
 

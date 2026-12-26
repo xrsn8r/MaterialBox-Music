@@ -88,7 +88,7 @@ class MusicSync(http: OkHttpClient, private val file: File, private val scope: C
         kept = new; publish()
     }
 
-    // Signing in. The password isn't offered: it's on its way out.
+    // Signing in.
 
     /** [ask] shows the phone's own prompt: it gets the server's options and returns the answer, both as JSON. */
     suspend fun signInWithPasskey(address: String, ask: suspend (String) -> String) {

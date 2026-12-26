@@ -35,9 +35,11 @@ class ConnectRealTest {
     @After fun end() { apps.forEach { it.close() }; server?.destroy(); server?.waitFor(); if (::box.isInitialized) box.close() }
 
     private suspend fun startServer() {
-        server = ProcessBuilder(script).redirectErrorStream(true).redirectOutput(File.createTempFile("server", ".log")).apply { environment() += mapOf("MB_PASSWORD" to "correct horse battery", "MB_PORT" to "18766", "MB_DATA" to data) }.start()
+        server = ProcessBuilder(script).redirectErrorStream(true).redirectOutput(File.createTempFile("server", ".log")).apply { environment() += mapOf("MB_PORT" to "18766", "MB_DATA" to data) }.start()
         repeat(200) { if (runCatching { http.newCall(Request.Builder().url("$url/api/health").build()).execute().use { it.isSuccessful } }.getOrDefault(false)) return; delay(100) }
     }
+    /** Signs in once, as if someone ran the command on the server. */
+    private fun ownersCode() = ProcessBuilder(script, "code").redirectError(ProcessBuilder.Redirect.DISCARD).apply { environment() += mapOf("MB_DATA" to data) }.start().inputStream.bufferedReader().readText().trim()
     private fun post(path: String, body: String, token: String = "") = http.newCall(Request.Builder().url(url + path).header("Authorization", "Bearer $token").post(body.toRequestBody("application/json".toMediaType())).build()).execute().use { it.body.string() }
     private suspend fun <T> main(block: suspend () -> T): T = withContext(Dispatchers.Main) { block() }
     private suspend fun until(what: String, seconds: Int = 10, check: () -> Boolean) { repeat(seconds * 50) { if (main { check() }) return; delay(20) }; throw AssertionError("Timed out: $what. " + apps.joinToString { "${it.connect.state.value} ${it.own.now.value} ${it.connect.player.now.value} ${it.connect.problem.value}" }) }
@@ -51,7 +53,7 @@ class ConnectRealTest {
         val code = if (offer != null) app.sync.claimCode(url, offer.code) else app.sync.startCode(url)
         val done = app.scope.async { app.sync.awaitCode(code) }
         if (offer != null) by.sync.approve(offer.code, by.sync.awaitTyped(offer)!!)
-        else post("/api/pair/approve", """{"code":"${code.code}"}""", Regex("\"token\":\"([^\"]+)").find(post("/api/login", """{"password":"correct horse battery"}"""))!!.groupValues[1])
+        else post("/api/pair/approve", """{"code":"${code.code}"}""", Regex("\"token\":\"([^\"]+)").find(post("/api/recovery", """{"code":"${ownersCode()}"}"""))!!.groupValues[1])
         done.await(); app.sync.syncNow()
         until("connected") { app.connect.state.value.status == Status.ONLINE && app.connect.state.value.devices.isNotEmpty() }
         return app

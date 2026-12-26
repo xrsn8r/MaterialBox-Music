@@ -20,7 +20,7 @@ import java.io.IOException
 @Serializable internal data class SyncBody(val profile: String, val since: Long, val changes: List<Remote>)
 @Serializable internal data class SyncReply(val seq: Long, val changes: List<Remote>, val more: Boolean)
 @Serializable internal data class LoginReply(val token: String, val profiles: List<Profile>, val box: String? = null)
-@Serializable internal data class Ways(val passkeys: Boolean, val password: Boolean)
+@Serializable internal data class Ways(val passkeys: Boolean)
 @Serializable internal data class PasskeyStart(val id: String, val publicKey: JsonObject)
 @Serializable internal data class PasskeyAnswer(val id: String, val credential: JsonObject, val deviceName: String, val web: Boolean)
 @Serializable internal data class PairStart(val deviceName: String, val key: String)
