@@ -30,5 +30,6 @@ internal fun Modifier.frosted(hazeState: HazeState, shape: Shape = CircleShape):
     val base = clip(shape)
     val filled = if (canBlur && !LocalPowerSave.current) base.hazeBlur(HazeInput.Sources(hazeState), HazeMaterials.thin(tint))
     else base.background(tint.copy(alpha = 0.94f))
-    return filled.border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape)
+    // A thin light edge, so it stands out from what's behind it.
+    return filled.border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f), shape)
 }
