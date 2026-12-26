@@ -25,6 +25,8 @@ import java.io.IOException
 @Serializable internal data class PasskeyAnswer(val id: String, val credential: JsonObject, val deviceName: String, val web: Boolean)
 @Serializable internal data class PairStart(val deviceName: String, val key: String)
 @Serializable internal data class PairCode(val code: String, val secret: String, val expiresInSeconds: Long, val intervalSeconds: Int)
+@Serializable internal data class PairOffer(val direct: Boolean)
+@Serializable internal data class PairClaim(val code: String, val deviceName: String, val key: String)
 @Serializable internal data class PairSecret(val secret: String)
 @Serializable internal data class PairApprove(val code: String, val box: String? = null)
 @Serializable data class Waiting(val deviceName: String, val key: String? = null)

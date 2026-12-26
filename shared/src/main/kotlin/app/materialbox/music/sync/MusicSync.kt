@@ -106,6 +106,14 @@ class MusicSync(http: OkHttpClient, private val file: File, private val scope: C
         return SignInCode(server, c.code, c.secret, now() + c.expiresInSeconds * 1000, c.intervalSeconds * 1000L, handover)
     }
 
+    /** Uses the code [typed] from the phone that shows it. Its answer, with the key to the music, comes with [awaitCode]. */
+    suspend fun claimCode(address: String, typed: String): SignInCode {
+        val server = SyncServer.address(address); val handover = Handover()
+        val c = try { api.read(PairCode.serializer(), api.call("POST", "$server/api/pair/claim", body = api.body(PairClaim.serializer(), PairClaim(typed, deviceName, handover.publicKey)))) } catch (e: SyncException) { throw tooOld(e) }
+        return SignInCode(server, c.code, c.secret, now() + 60_000, c.intervalSeconds * 1000L, handover)
+    }
+    private fun tooOld(e: SyncException) = if (e.code == 404) SyncException("Update your sync server first, then try again.") else e
+
     /** Returns once [code] was approved. Carries on through lost connections. */
     suspend fun awaitCode(code: SignInCode) {
         while (now() < code.until) {
@@ -151,6 +159,22 @@ class MusicSync(http: OkHttpClient, private val file: File, private val scope: C
     // Other devices
 
     suspend fun waiting(code: String): Waiting = api.read(Waiting.serializer(), authed("POST", "/api/pair/lookup", api.body(PairApprove.serializer(), PairApprove(code))))
+
+    /** A code for a new device to type. It isn't enough by itself: this device then has to [approve], because only it can hand over the key. */
+    suspend fun offerCode(): SignInCode {
+        val c = try { api.read(PairCode.serializer(), authed("POST", "/api/pair/offer", api.body(PairOffer.serializer(), PairOffer(direct = false)))) } catch (e: SyncException) { throw tooOld(e) }
+        return SignInCode(kept.server!!, c.code, c.secret, now() + c.expiresInSeconds * 1000, c.intervalSeconds * 1000L, Handover())
+    }
+
+    /** Who typed the offered [code], or null once it has expired. */
+    suspend fun awaitTyped(code: SignInCode): Waiting? {
+        while (now() < code.until) {
+            delay(code.every)
+            val (status, text) = attempt { api.raw("POST", "${code.server}/api/pair/offered", kept.token, api.body(PairSecret.serializer(), PairSecret(code.secret))) }.getOrNull() ?: continue
+            when (status) { 200 -> return api.read(Waiting.serializer(), text); 202, 429 -> continue; 410 -> return null; else -> throw api.refusal(status, text) }
+        }
+        return null
+    }
 
     /** Signs the waiting device in and hands it the key. False when it has to be given the key by hand. */
     suspend fun approve(code: String, device: Waiting): Boolean {

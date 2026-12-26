@@ -86,6 +86,16 @@ class SyncTest {
         post("/api/pair/approve", """{"code":"$code"}""", token)
     }
 
+    /** The phone shows a code, the PC types it, and gets the key without anyone typing that. */
+    @Test fun aCodeFromThePhoneBringsTheKeyAlong() = runBlocking {
+        val phone = Phone().start(); phone.signIn(); phone.sync.sync()
+        val pc = Phone().start(); val code = phone.sync.offerCode()
+        assertTrue("wrong" in runCatching { pc.sync.claimCode(url, "AAAA-AAAA") }.exceptionOrNull()!!.message!!)
+        val claimed = pc.sync.claimCode(url, code.code); val done = scope.async { pc.sync.awaitCode(claimed) }
+        assertTrue(phone.sync.approve(code.code, phone.sync.awaitTyped(code)!!)); done.await()
+        assertEquals(phone.sync.state.value.key, pc.sync.state.value.key)
+    }
+
     @Test fun keysLockAndAreTypedLoosely() {
         val key = SyncKey.new(); val sealed = key.seal("Harbour", "liked")
         assertEquals("Harbour", key.open(sealed, "liked"))

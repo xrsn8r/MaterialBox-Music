@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -95,7 +96,13 @@ private fun SignIn(state: SyncState) {
     var waiting by remember { mutableStateOf<Job?>(null) }
     Quiet("Keeps your liked songs, playlists, addons and settings the same on all your devices, through your MaterialBox server. Everything is locked on this $thisDevice first, so the server can't read it.")
     val c = code
-    if (c == null) {
+    if (!isPhone) {
+        var typed by rememberSaveable { mutableStateOf("") }
+        Quiet("On your phone, open Settings \u2192 Sync \u2192 Add a device in MB Music, and enter the code it shows. Keep it open until this $thisDevice is signed in.")
+        Field(address, { address = it }, "Your server's address", KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false), hint = "sync.example.com")
+        Field(typed, { v -> typed = v.uppercase().filter { it.isLetterOrDigit() || it == '-' }.take(9); doing.problem = null }, "Code", capitals, hint = "ABCD-EFGH", wrong = doing.problem != null)
+        Button({ doing { sync.awaitCode(sync.claimCode(address, typed)) } }, enabled = address.isNotBlank() && typed.count(Char::isLetterOrDigit) == 8 && !doing.busy) { Text(if (doing.busy) "Signing in\u2026" else "Sign in") }
+    } else if (c == null) {
         Field(address, { address = it }, "Your server's address", KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false), hint = "sync.example.com")
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
             if (ask != null) Button({ doing { sync.signInWithPasskey(address, ask) } }, enabled = address.isNotBlank() && !doing.busy) { Text(if (doing.busy) "Signing in…" else "Use a passkey") }
@@ -202,9 +209,43 @@ private fun Synced(state: SyncState) {
     )
 }
 
-/** Approves the code a new device shows. The device's name is looked up first, so nothing else gets in by mistake. */
+/** Shows a code to type on a new device, which then gets the key to the music as well. */
 @Composable
 private fun AddDevice(onDone: () -> Unit) {
+    val sync = LocalAppContainer.current.sync
+    var typing by remember { mutableStateOf(false) }
+    if (typing) { ApproveDevice(onDone); return }
+    val server = remember { sync.state.value.server?.substringAfter("://").orEmpty() }
+    var code by remember { mutableStateOf<String?>(null) }; var problem by remember { mutableStateOf<String?>(null) }
+    var added by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
+    LaunchedEffect(Unit) {
+        // A new code replaces one that expired.
+        while (added == null && problem == null) attempt {
+            val c = sync.offerCode(); code = c.code
+            sync.awaitTyped(c)?.let { added = it.deviceName to sync.approve(c.code, it) }
+        }.onFailure { problem = it.message ?: "Something went wrong." }
+    }
+    val done = added
+    if (done != null) {
+        Text("${done.first} is signed in", style = MaterialTheme.typography.titleMedium)
+        Quiet(if (done.second) "Your music shows up there in a moment." else "If it asks for your sync key, you find it here with Sync key.")
+        FilledTonalButton(onDone) { Text("Done") }
+        return
+    }
+    if (problem == null) {
+        Quiet("On the new device, enter $server and this code. Keep it open here until that's done.")
+        SelectionContainer { Text(code ?: "\u2026", style = MaterialTheme.typography.displaySmall, fontFamily = FontFamily.Monospace) }
+        Quiet("It works once, for five minutes. Only type it on a device you own.")
+    } else Problem(problem)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilledTonalButton({ typing = true }) { Text("The other one shows a code") }
+        TextButton(onDone) { Text("Cancel") }
+    }
+}
+
+/** Approves the code a new device shows. The device's name is looked up first, so nothing else gets in by mistake. */
+@Composable
+private fun ApproveDevice(onDone: () -> Unit) {
     val sync = LocalAppContainer.current.sync; val doing = rememberDoing()
     var code by remember { mutableStateOf("") }; var found by remember { mutableStateOf<Waiting?>(null) }; var byHand by remember { mutableStateOf(false) }
     val device = found

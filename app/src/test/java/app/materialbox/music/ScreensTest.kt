@@ -706,7 +706,7 @@ class ScreensTest {
 
         // Another device asks to be let in, and gets the key with it.
         val waiting = kotlinx.coroutines.runBlocking { container.sync.startCode(server.url) }
-        tap("Add a device"); compose.onNodeWithText("Code").performScrollTo().performTextInput(waiting.code); tap("Next")
+        tap("Add a device"); there("WXYZ-234"); compose.onNodeWithText("The other one shows a code").performScrollTo(); settle(); shot("sync-offer"); tap("The other one shows a code"); compose.onNodeWithText("Code").performScrollTo().performTextInput(waiting.code); tap("Next")
         there("Only add devices you own."); settle(); shot("sync-add"); tap("Add")
         until { compose.waitForIdle(); compose.onAllNodesWithText("Only add devices you own.", substring = true).fetchSemanticsNodes().isEmpty() }
         tap("Sync key"); there(key); settle(); shot("sync-key"); compose.onNodeWithText("Done").performClick(); compose.waitForIdle()

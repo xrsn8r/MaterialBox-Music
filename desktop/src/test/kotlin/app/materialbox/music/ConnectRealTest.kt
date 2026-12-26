@@ -46,8 +46,11 @@ class ConnectRealTest {
         val app = AppContainer(Files.createTempDirectory("mbm").toFile(), Services(box.url, box.url, box.url, box.url, box.url), playerOptions = listOf("--ao=null")).also { apps += it }
         main { app.signIn("tok"); app.settings.setFindCovers(false); app.settings.setEndless(false) }
         until("the library") { app.library.state.value.songs.size == 3 }
-        val code = app.sync.startCode(url); val done = app.scope.async { app.sync.awaitCode(code) }
-        if (by != null) by.sync.approve(code.code, by.sync.waiting(code.code))
+        // The first shows a code, which is typed on the second.
+        val offer = by?.sync?.offerCode()
+        val code = if (offer != null) app.sync.claimCode(url, offer.code) else app.sync.startCode(url)
+        val done = app.scope.async { app.sync.awaitCode(code) }
+        if (offer != null) by.sync.approve(offer.code, by.sync.awaitTyped(offer)!!)
         else post("/api/pair/approve", """{"code":"${code.code}"}""", Regex("\"token\":\"([^\"]+)").find(post("/api/login", """{"password":"correct horse battery"}"""))!!.groupValues[1])
         done.await(); app.sync.syncNow()
         until("connected") { app.connect.state.value.status == Status.ONLINE && app.connect.state.value.devices.isNotEmpty() }
