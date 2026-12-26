@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
@@ -79,6 +80,7 @@ import app.materialbox.music.connect.ConnectDevice
 import app.materialbox.music.connect.ConnectState
 import app.materialbox.music.data.SignInCode
 import app.materialbox.music.data.Song
+import app.materialbox.music.data.PlayerStyle
 import app.materialbox.music.data.ThemeMode
 import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.Preset
@@ -698,14 +700,14 @@ class ScreensTest {
     /** The TorBox sign-in and what's about this phone stay here; the rest reads back the same. */
     @Test fun onlySharedSettingsAreSynced() = kotlinx.coroutines.runBlocking {
         val s = container.settings
-        s.setToken("torbox-secret"); s.setAiKey("ai-key"); s.playedAlbum("Night Bus"); s.setCrossfade(4); s.setMovingCovers(true)
+        s.setToken("torbox-secret"); s.setAiKey("ai-key"); s.playedAlbum("Night Bus"); s.setCrossfade(4); s.setMovingCovers(true); s.setPlayerStyle(PlayerStyle.TIDAL)
         val all = s.sharedValues()
-        assertTrue(all.toString(), "torbox-secret" !in all.toString() && "wifi_only" !in all && "moving_covers" !in all && "ai-key" in all.toString())
+        assertTrue(all.toString(), "torbox-secret" !in all.toString() && "wifi_only" !in all && "player_style" !in all && "moving_covers" !in all && "ai-key" in all.toString())
         assertTrue("Everything that's sent can be taken over", all.keys.all { it in app.materialbox.music.data.Settings.shared })
         s.setAiKey("another"); s.setCrossfade(9); s.takeOver(all + ("torbox_token" to kotlinx.serialization.json.JsonPrimitive("theirs")) + ("theme" to kotlinx.serialization.json.JsonPrimitive(3)))
         assertEquals(all, s.sharedValues()); until { s.prefs.value?.token == "torbox-secret" && s.prefs.value?.crossfade == 4 }
         s.takeOver(mapOf("crossfade" to kotlinx.serialization.json.JsonPrimitive(500))); until { s.prefs.value?.crossfade == 12 }; s.setCrossfade(0)
-        s.takeOver(mapOf("openrouter_key" to null)); assertTrue("openrouter_key" !in s.sharedValues()); s.setMovingCovers(false)
+        s.takeOver(mapOf("openrouter_key" to null)); assertTrue("openrouter_key" !in s.sharedValues()); s.setMovingCovers(false); s.setPlayerStyle(PlayerStyle.MB)
     }
 
     /** Signs in with a passkey, picks a profile, adds a device, then meets music it has no key for. */
@@ -1001,6 +1003,56 @@ class ScreensTest {
             before = after
         }
         assertEquals(emptyList<String>(), seen)
+    }
+
+    /** The other player styles have the same controls, lyrics and queue in other places. */
+    @Test fun playerStyles() = styles("style")
+    @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
+    @Test fun playerStylesSideways() = styles("wide")
+
+    @Test fun choosingAPlayerStyle() {
+        show { AppRoot(signedIn = true) }; signIn()
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle()
+        // Not with a finger: the bar at the bottom can be over it.
+        compose.onNode(hasText("Appearance") and hasClickAction()).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick) { it() }; compose.mainClock.advanceTimeBy(1_500); settle()
+        compose.onNodeWithText("Tidal").performScrollTo().performClick(); until { compose.waitForIdle(); container.settings.prefs.value?.playerStyle == PlayerStyle.TIDAL }
+        compose.waitForIdle(); compose.onNodeWithText("Tidal").assertIsSelected(); shot("settings-styles")
+        compose.onNodeWithText("MB Music").performClick(); until { container.settings.prefs.value?.playerStyle == PlayerStyle.MB }
+    }
+
+    private fun styles(prefix: String) {
+        container.scope.launch { container.signIn("tok") }
+        until { container.library.state.value.albums.size == names.size }
+        val album = container.library.state.value.albums[1]
+        container.own.pretend(NowPlaying(album.songs.map { it.id }, 1, durationMs = 224_000, playing = true, shuffle = true), positionMs = 29_000)
+        fun style(s: PlayerStyle) { container.scope.launch { container.settings.setPlayerStyle(s) }; until { container.settings.prefs.value?.playerStyle == s } }
+        style(PlayerStyle.MB)
+        show {
+            val sheet = rememberPlayerSheet(); LaunchedEffect(Unit) { sheet.open.snapTo(1f) }
+            val now by container.player.now.collectAsState()
+            Box { NowPlayingPage(now, container.library.state.collectAsState().value.songs.getValue(now.queue[now.index]), sheet, 2673f, Actions({}, {}, { _, _, _ -> })) }
+        }
+        fun look() = repeat(8) { compose.mainClock.advanceTimeBy(300); Thread.sleep(40); shadowOf(Looper.getMainLooper()).idle() }
+        fun has(label: String) = compose.onAllNodes(hasContentDescription(label) or hasText(label)).fetchSemanticsNodes().isNotEmpty()
+        until { compose.mainClock.advanceTimeBy(100); container.library.coverFile(album.id).exists() }
+        for (s in PlayerStyle.entries) {
+            style(s); look(); shot("$prefix-${s.name.lowercase()}")
+            for (label in listOf("Previous", "Pause", "Next", "Position", "Star", "More", "Lyrics", "Queue", "Connect", "Close player")) assertTrue("$s has $label", has(label))
+            compose.onNodeWithContentDescription("Position").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(0.13f) }
+            compose.onNode(hasContentDescription("Lyrics") or hasText("Lyrics")).performClick()
+            until { compose.mainClock.advanceTimeBy(100); compose.onAllNodesWithText("And the rain came down on the depot").fetchSemanticsNodes().isNotEmpty() }
+            look(); shot("$prefix-${s.name.lowercase()}-lyrics")
+            compose.onNode(hasContentDescription("Lyrics") or hasText("Lyrics")).performClick(); look()
+        }
+        style(PlayerStyle.MB)
+    }
+
+    @Test fun solidColoursSuitWhiteText() {
+        for (c in listOf(0xFFFFFFFF, 0xFFFFEE00, 0xFF00FF66, 0xFF1144AA, 0xFF000000)) {
+            val l = app.materialbox.music.ui.solid(c.toInt()).let { 0.2126 * Math.pow(it.red.toDouble(), 2.2) + 0.7152 * Math.pow(it.green.toDouble(), 2.2) + 0.0722 * Math.pow(it.blue.toDouble(), 2.2) }
+            assertTrue("$c", 1.05 / (l + 0.05) >= 4.5)
+        }
+        assertEquals("PG", app.materialbox.music.ui.initials("Paper Garden Club")); assertEquals("M", app.materialbox.music.ui.initials("Marlow"))
     }
 
     private fun playing(mode: ThemeMode, name: String) {

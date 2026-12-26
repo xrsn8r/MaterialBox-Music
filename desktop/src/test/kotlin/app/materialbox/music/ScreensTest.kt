@@ -1,5 +1,6 @@
 package app.materialbox.music
 
+import app.materialbox.music.data.PlayerStyle
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
 import androidx.compose.ui.test.SemanticsMatcher
@@ -214,6 +215,15 @@ class ScreensTest {
         assertTrue(app.library.keyOf(app.library.state.value.album(album.id)!!).startsWith("http")); Thread.sleep(700); shot("edited-album")
         onNodeWithContentDescription("Options for Harbour").tap(this); there("Edit details"); onNodeWithText("Edit details").tap(this); there("Edit song"); Thread.sleep(500); shot("edit-song")
         app.corrections.fix(app.corrections.all.value.albums.values.single().copy(title = null, cover = null)); waitUntil("as it was", 5_000) { app.library.state.value.album(album.id)?.title == "Small Weather" }
+    }
+
+    @Test fun playerStyles() = shown { app, _ ->
+        app.pretendPlaying(); waitUntil("the bar", 5_000) { onAllNodesWithText("Rain on the Depot").fetchSemanticsNodes().isNotEmpty() }
+        onAllNodesWithText("Rain on the Depot").onLast().tap(this); Thread.sleep(700); waitForIdle()
+        for (s in PlayerStyle.entries.reversed()) {
+            runBlocking { app.settings.setPlayerStyle(s) }; waitUntil("$s", 5_000) { app.settings.prefs.value?.playerStyle == s }; Thread.sleep(900); waitForIdle(); shot("style-${s.name.lowercase()}")
+            assertTrue("$s", onAllNodesWithContentDescription("Volume").fetchSemanticsNodes().isNotEmpty() && onAllNodesWithContentDescription("More").fetchSemanticsNodes().isNotEmpty())
+        }
     }
 
     @Test fun pullingTheCoverAside() = shown(840, 1000) { app, _ ->
