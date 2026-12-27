@@ -474,6 +474,8 @@ class ScreensTest {
         until { compose.waitForIdle(); compose.onAllNodesWithText("Night Bus (Remastered)").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Artists").performClick(); compose.waitForIdle(); shot("artists")
         compose.onNodeWithText("Ivy Lane").performClick(); compose.waitForIdle(); shows("Small Weather"); shot("artist")
+        // On a slow computer the list before it can still be on its way out, with the same names on it.
+        until { compose.mainClock.advanceTimeBy(100); compose.waitForIdle(); compose.onAllNodesWithText("Night Bus (Remastered)").fetchSemanticsNodes().size == 1 }
         compose.onNodeWithText("Night Bus (Remastered)").performClick(); compose.waitForIdle(); settle()
         compose.onNodeWithText("Harbour").assertExists(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("album")
     }
