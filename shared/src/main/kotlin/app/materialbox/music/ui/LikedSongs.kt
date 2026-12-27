@@ -2,20 +2,21 @@ package app.materialbox.music.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -40,11 +41,15 @@ fun isLiked(song: Song): Boolean {
 }
 
 @Composable
-internal fun LikedCover(size: Dp, shape: Shape) = Box(
-    Modifier.size(size).clip(shape).background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.tertiaryContainer))),
-    contentAlignment = Alignment.Center,
-) { Icon(Icons.Rounded.Star, null, Modifier.size(size / 2), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+internal fun LikedCover(size: Dp, shape: Shape) = LikedCover(Modifier.size(size), shape, size / 2)
 
+@Composable
+private fun LikedCover(modifier: Modifier, shape: Shape, star: Dp) = Box(
+    modifier.clip(shape).background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.tertiaryContainer))),
+    contentAlignment = Alignment.Center,
+) { Icon(Icons.Rounded.Star, null, Modifier.size(star), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LikedScreen(padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
     val actions = remember(actions) { actions.from(Pick.LIKED) }
@@ -55,27 +60,27 @@ fun LikedScreen(padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
     val saved by container.offline.songs.collectAsStateWithLifecycle()
     val songs = remember(liked, state.songs, addons, saved) { liked.now(state.songs, addons, saved.filterValues { it.done }.keys) }
     val playable = songs.filter { it.second }.map { it.first }
-    LazyColumn(Modifier.fillMaxSize().belowStatusBar(), contentPadding = padding) {
-        item("title") { ScreenTitle("Liked Songs", Modifier.padding(horizontal = 16.dp), onBack) }
-        if (songs.isEmpty()) item("none") { Message("No liked songs yet", "Tap the star on the player, and the song goes here.") }
-        if (playable.isNotEmpty()) item("play") {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                Text(songCount(songs.size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Spacer(Modifier.height(12.dp))
-                PlayButtons(playable, actions)
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-        items(songs, key = { it.first.id }) { (song, there) ->
-            KeptSongRow(song, there, state.album(song.albumId), playable, actions)
-        }
+    val covers = rememberCoversOf(remember(songs) { songs.map { it.first } }, state)
+    CoverPage(
+        covers, padding, onBack, 0.56f, { HeadHaze(covers, if (isPhone) 480.dp else 372.dp) },
+        art = { m, shape -> if (covers.isEmpty()) LikedCover(m.aspectRatio(1f), shape, 104.dp) else MixCard(covers, m.aspectRatio(1f), shape) { Badge(Icons.Rounded.Star, MaterialShapes.Cookie9Sided.toShape(), 104.dp, Modifier.align(Alignment.Center)) } },
+        buttons = {},
+        head = { align ->
+            PageTitle("Liked Songs", align)
+            if (songs.isEmpty()) Message("No liked songs yet", "Tap the star on the player, and the song goes here.")
+            else Text(songsAndLength(songs.map { it.first }), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.height(16.dp))
+            if (playable.isNotEmpty()) PageButtons(playable, actions)
+        },
+    ) {
+        itemsIndexed(songs, key = { _, s -> s.first.id }) { i, (song, there) -> KeptSongRow(song, there, state.album(song.albumId), playable, actions, Modifier.cardPart(i, songs.size)) }
     }
 }
 
 /** A song from a list that was kept, which may be gone by now. [there] says whether it can be played. */
 @Composable
-internal fun KeptSongRow(song: Song, there: Boolean, album: Album?, playable: List<Song>, actions: Actions, more: @Composable (close: () -> Unit) -> Unit = {}) = SongRow(
-    song, { if (there) actions.play(playable, playable.indexOf(song), false) }, Modifier.alpha(if (there) 1f else 0.5f),
+internal fun KeptSongRow(song: Song, there: Boolean, album: Album?, playable: List<Song>, actions: Actions, modifier: Modifier = Modifier, more: @Composable (close: () -> Unit) -> Unit = {}) = SongRow(
+    song, { if (there) actions.play(playable, playable.indexOf(song), false) }, modifier.alpha(if (there) 1f else 0.5f),
     subtitle = if (there) song.artist else if (song.fromAddon) "Its addon is off or removed" else "Not in your TorBox any more",
-    onAlbum = album?.let { { actions.album(it) } }, playable = there, more = more,
+    onAlbum = album?.let { { actions.album(it) } }, inset = 12.dp, playable = there, more = more,
 ) { Cover(album, Modifier.size(48.dp), MaterialTheme.shapes.small, song) }

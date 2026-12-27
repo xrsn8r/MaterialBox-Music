@@ -479,7 +479,9 @@ class ScreensTest {
         compose.onNodeWithText("Artists").performClick(); compose.waitForIdle(); shot("artists")
         compose.onNodeWithText("Ivy Lane").performClick(); compose.waitForIdle(); shows("Small Weather"); shot("artist")
         // On a slow computer the list before it can still be on its way out, with the same names on it.
-        until { compose.mainClock.advanceTimeBy(100); compose.waitForIdle(); compose.onAllNodesWithText("Night Bus (Remastered)").fetchSemanticsNodes().size == 1 }
+        runCatching { until { compose.mainClock.advanceTimeBy(100); compose.waitForIdle(); compose.onAllNodesWithText("Night Bus (Remastered)").fetchSemanticsNodes().size == 1 } }.onFailure {
+            shot("stuck"); throw AssertionError("STUCK " + compose.onAllNodesWithText("Night Bus (Remastered)").fetchSemanticsNodes().map { n -> n.boundsInRoot } + " albums " + container.library.state.value.albums.map { a -> a.title + "/" + a.artist }, it)
+        }
         compose.onNodeWithText("Night Bus (Remastered)").performClick(); compose.waitForIdle(); settle()
         compose.onNodeWithText("Harbour").assertExists(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("album")
     }
@@ -503,6 +505,19 @@ class ScreensTest {
         // This album isn't found, so it's a search.
         assertEquals("https://music.apple.com/search?term=The%20Meadowlarks%20Paper%20Boats", sent().getStringExtra(android.content.Intent.EXTRA_TEXT))
         assertEquals("No exact match, so this link opens a search", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun playlistPagesAreTheColourOfTheirCovers() {
+        var id by mutableStateOf("")
+        show { if (id.isNotEmpty()) androidx.compose.runtime.key(id) { app.materialbox.music.ui.PlaylistScreen(id, PaddingValues(), Actions({}, {}, { _, _, _ -> }), {}) } }
+        container.scope.launch { container.signIn("tok") }; until { container.library.state.value.albums.size == names.size }
+        val albums = container.library.state.value.albums
+        listOf("Four corners" to albums.take(4), "The other way round" to albums.drop(2).take(4), "Only one" to albums.takeLast(1)).forEachIndexed { i, (name, from) ->
+            val list = container.playlists.make(name, from.flatMap { it.songs.take(2) }); id = list
+            until { compose.waitForIdle(); compose.mainClock.advanceTimeBy(200); compose.onAllNodesWithText(name).fetchSemanticsNodes().isNotEmpty() }
+            settle(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("list-$i")
+            compose.onNodeWithText("${from.size * 2} songs", substring = true).assertIsDisplayed(); compose.onNodeWithContentDescription("Shuffle").assertIsDisplayed()
+        }
     }
 
     @Test fun albumPagesAreTheColourOfTheirCover() {

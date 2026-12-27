@@ -23,6 +23,9 @@ import com.materialkolor.hct.Hct
 import com.materialkolor.quantize.QuantizerCelebi
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 
 /** What a cover makes of its page: the [page]'s colour, and whether the cover is light at the top, below the clock. */
@@ -34,9 +37,23 @@ internal data class PageBar(val page: Color, val lightTop: Boolean, val clear: B
 /** The colour of a page that a cover flows into: the one most of the cover's edge has. */
 internal object PageTone {
     private val known = ConcurrentHashMap<String, CoverTone>()
-    fun known(url: String?) = url?.let(known::get)
+    private fun key(covers: List<String>) = covers.joinToString(" ")
+    fun known(covers: List<String>) = known[key(covers)]
 
-    suspend fun of(load: suspend (String, Int) -> Pixels?, url: String): CoverTone? = known[url] ?: load(url, 96)?.let { p -> withContext(Dispatchers.Default) { of(p)?.let { CoverTone(it, lightTop(p)) } } }?.also { known[url] = it }
+    /** Of one cover, or of the four in a collage. */
+    suspend fun of(load: suspend (String, Int) -> Pixels?, covers: List<String>): CoverTone? {
+        known(covers)?.let { return it }
+        val parts = coroutineScope { covers.map { async { attempt { load(it, 96) }.getOrNull() } }.awaitAll() }.filterNotNull()
+        if (parts.isEmpty()) return null
+        return withContext(Dispatchers.Default) { collage(parts).let { p -> of(p)?.let { CoverTone(it, lightTop(p)) } } }?.also { if (parts.size == covers.size) known[key(covers)] = it }
+    }
+
+    /** Pure: four covers as they are in a playlist's picture, or else only the first one. */
+    fun collage(parts: List<Pixels>): Pixels {
+        if (parts.size < 4) return parts.first()
+        val small = parts.map { it.scaled(QUARTER, QUARTER) }; val w = QUARTER * 2
+        return Pixels(IntArray(w * w) { i -> val x = i % w; val y = i / w; small[y / QUARTER * 2 + x / QUARTER].argb[y % QUARTER * QUARTER + x % QUARTER] }, w, w)
+    }
 
     /** Pure. */
     fun of(art: Pixels): Color? {
@@ -93,6 +110,7 @@ internal object PageTone {
     }
 
     private const val NEAR = 44
+    private const val QUARTER = 48
     private const val DARKEST = 35.0
     private const val MIDDLE = 57.0
     private const val LIGHTEST = 72.0
@@ -103,10 +121,10 @@ internal object PageTone {
 internal val LocalPageBar = staticCompositionLocalOf<MutableState<PageBar?>?> { null }
 
 @Composable
-internal fun rememberPageTone(url: String?): CoverTone? {
+internal fun rememberPageTone(covers: List<String>): CoverTone? {
     val context = LocalPlatformContext.current
     // Known ones are there from the first frame, so a page you've seen before doesn't change colour as it opens.
-    val tone by produceState(PageTone.known(url), url) { value = PageTone.known(url) ?: url?.let { attempt { PageTone.of({ u, s -> loadPixels(context, u, s) }, it) }.getOrNull() } }
+    val tone by produceState(PageTone.known(covers), covers) { value = PageTone.known(covers) ?: attempt { PageTone.of({ u, s -> loadPixels(context, u, s) }, covers) }.getOrNull() }
     return tone
 }
 

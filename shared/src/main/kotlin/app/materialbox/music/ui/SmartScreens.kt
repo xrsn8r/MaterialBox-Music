@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,9 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -71,13 +71,13 @@ internal fun rememberCoversOf(songs: List<Song>, state: LibraryState, most: Int 
 
 /** An icon in one of Material's shapes. */
 @Composable
-internal fun Badge(icon: ImageVector, shape: Shape, size: Dp) = Box(Modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+internal fun Badge(icon: ImageVector, shape: Shape, size: Dp, modifier: Modifier = Modifier) = Box(modifier.size(size).clip(shape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
     Icon(icon, null, Modifier.size(size * 0.46f))
 }
 
 /** A card in the colours of [covers]. */
 @Composable
-internal fun MixCard(covers: List<String>, modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.large, columns: Int = 2, content: @Composable () -> Unit) = Box(modifier.clip(shape)) {
+internal fun MixCard(covers: List<String>, modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.large, columns: Int = 2, content: @Composable BoxScope.() -> Unit) = Box(modifier.clip(shape)) {
     Haze(rememberMix(covers, columns, 2), Modifier.matchParentSize(), strength = 1.25f)
     content()
 }
@@ -87,7 +87,7 @@ private fun SmartCover(smart: Smart, songs: List<SmartSong>, state: LibraryState
     // Each starts with another cover, as they often hold the same music.
     MixCard(rememberCoversOf(songs.map { it.song }, state).let { all -> List(all.size) { all[(it + smart.ordinal) % all.size] } }, modifier, shape) {
         if (titled) CardText(smart.icon, smart.shape(), smart.title, null, badge)
-        else Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Badge(smart.icon, smart.shape(), badge) }
+        else Badge(smart.icon, smart.shape(), badge, Modifier.align(Alignment.Center))
     }
 
 @Composable
@@ -159,32 +159,25 @@ internal fun SmartScreen(smart: Smart, padding: PaddingValues, actions: Actions,
     val all = made?.lists?.get(smart) ?: return
     val songs = remember(all) { all.map { it.song } }
     val covers = rememberCoversOf(songs, state)
-    val page = MaterialTheme.colorScheme.background
-    ArtworkTheme(rememberArtworkSeed(covers.firstOrNull())) {
-        LazyColumn(Modifier.fillMaxSize().background(page), contentPadding = padding) {
-            item("head") {
-                Box {
-                    HeadHaze(covers, if (isPhone) 480.dp else 372.dp)
-                    Column(Modifier.belowStatusBar().padding(16.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { BackButton(onBack); if (songs.isNotEmpty()) AddToPlaylistButton(songs) }
-                        PageHead(0.56f, { SmartCover(smart, all, state, it.aspectRatio(1f), MaterialTheme.shapes.extraLarge, 104.dp, titled = false) }) { align ->
-                            Text(smart.title, style = MaterialTheme.typography.headlineMedium, textAlign = align)
-                            Text(smart.about, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = align)
-                            if (songs.isNotEmpty()) Text(songCount(songs.size), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            else Message("Nothing here yet", if (prefs?.history == false && smart != Smart.NEW) "It needs the listening history, which is off. Turn it on under Settings → Playback." else smart.later)
-                            Spacer(Modifier.height(20.dp))
-                            if (songs.isNotEmpty()) Row(Modifier.widthIn(max = 440.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { PlayButtons(songs, actions, Modifier.weight(1f)); DownloadButton(songs, Modifier.size(56.dp)) }
-                        }
-                    }
-                }
-            }
-            items(all, key = { it.song.id }) { s ->
-                val album = state.album(s.song.albumId)
-                SongRow(
-                    s.song, { actions.play(songs, songs.indexOf(s.song), false) }, Modifier.animateItem(), subtitle = listOfNotNull(s.song.artist, s.line(smart)).joinToString("  ·  "),
-                    onAlbum = album?.let { { actions.album(it) } },
-                ) { Cover(album, Modifier.size(48.dp), MaterialTheme.shapes.small, s.song) }
-            }
+    CoverPage(
+        covers, padding, onBack, 0.56f, { HeadHaze(covers, if (isPhone) 480.dp else 372.dp) },
+        art = { m, shape -> SmartCover(smart, all, state, m.aspectRatio(1f), shape, 104.dp, titled = false) },
+        buttons = { if (songs.isNotEmpty()) AddToPlaylistButton(songs) },
+        head = { align ->
+            PageTitle(smart.title, align)
+            Text(smart.about, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = align)
+            if (songs.isNotEmpty()) Text(songsAndLength(songs), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else Message("Nothing here yet", if (prefs?.history == false && smart != Smart.NEW) "It needs the listening history, which is off. Turn it on under Settings → Playback." else smart.later)
+            Spacer(Modifier.height(16.dp))
+            if (songs.isNotEmpty()) PageButtons(songs, actions)
+        },
+    ) {
+        itemsIndexed(all, key = { _, s -> s.song.id }) { i, s ->
+            val album = state.album(s.song.albumId)
+            SongRow(
+                s.song, { actions.play(songs, songs.indexOf(s.song), false) }, Modifier.animateItem().cardPart(i, all.size), subtitle = listOfNotNull(s.song.artist, s.line(smart)).joinToString("  ·  "),
+                onAlbum = album?.let { { actions.album(it) } }, inset = 12.dp,
+            ) { Cover(album, Modifier.size(48.dp), MaterialTheme.shapes.small, s.song) }
         }
     }
 }

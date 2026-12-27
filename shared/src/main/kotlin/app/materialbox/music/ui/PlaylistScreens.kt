@@ -18,9 +18,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
@@ -78,11 +78,14 @@ import app.materialbox.music.data.attempt
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
+/** The songs whose covers make its picture, when it has none of its own: four, or else one. */
+private fun Playlist.pictured(): List<Song> = if (cover != null) emptyList() else entries.mapNotNull { it.song }.distinctBy { it.albumId }.take(4).let { if (it.size == 4) it else it.take(1) }
+
 /** Its own picture, or else the covers of the first albums in it. */
 @Composable
 internal fun PlaylistCover(p: Playlist, modifier: Modifier, shape: Shape) = Box(modifier.clip(shape).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
     val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
-    val songs = remember(p.entries) { if (p.cover != null) emptyList() else p.entries.mapNotNull { it.song }.distinctBy { it.albumId }.take(4) }
+    val songs = remember(p.entries, p.cover) { p.pictured() }
     @Composable fun One(s: Song, m: Modifier) = Cover(state.album(s.albumId), m, RectangleShape, s)
     when {
         p.cover != null -> AsyncImage(p.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -195,33 +198,30 @@ internal fun PlaylistScreen(id: String, padding: PaddingValues, actions: Actions
     var editing by rememberSaveable { mutableStateOf(false) }
     if (editing) return EditSongs(p, padding) { editing = false }
 
-    val first = remember(p.entries) { p.entries.firstNotNullOfOrNull { it.song } }
-    val cover = p.cover ?: rememberCover(state.album(first?.albumId), first)
-
-    ArtworkTheme(rememberArtworkSeed(cover)) {
-        LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentPadding = padding) {
-            item("head") {
-                Box {
-                    CoverHaze(cover, 480.dp)
-                    Column(Modifier.belowStatusBar().padding(16.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { BackButton(onBack); PlaylistMenu(p, { editing = true }, onBack) }
-                        PageHead(0.56f, { PlaylistCover(p, it.aspectRatio(1f), MaterialTheme.shapes.extraLarge) }) { align ->
-                            Text(p.name, style = MaterialTheme.typography.headlineMedium, textAlign = align, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                            if (p.entries.isNotEmpty()) Text(songCount(p.entries.size), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            p.prompt?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = align, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-                            if (p.prompt != null && p.entries.isEmpty()) Message("None of its songs turned up", "Try describing it differently, or let it choose from your addons too.")
-                            if (p.prompt == null && p.entries.isEmpty()) Message("No songs in it yet", "Open the menu next to any song and choose \"Add to playlist\".")
-                            Spacer(Modifier.height(20.dp))
-                            if (playable.isNotEmpty()) Row(Modifier.widthIn(max = 440.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { PlayButtons(playable, actions, Modifier.weight(1f)); DownloadButton(playable, Modifier.size(56.dp)) }
-                        }
-                        Progress(p) { choosing = it }
-                    }
-                }
-            }
-            items(rows, key = { it.first.track }) { (e, found) ->
-                if (found == null) { Waiting(e) { choosing = e.track }; return@items }
+    val pictured = remember(p.entries, p.cover) { p.pictured() }
+    val covers = p.cover?.let(::listOf) ?: rememberCoversOf(pictured, state)
+    Box {
+        CoverPage(
+            covers, padding, onBack, 0.56f, { CoverHaze(covers.firstOrNull(), 480.dp) },
+            art = { m, shape -> PlaylistCover(p, m.aspectRatio(1f), shape) },
+            buttons = { PlaylistMenu(p, { editing = true }, onBack) },
+            head = { align ->
+                val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+                PageTitle(p.name, align)
+                if (p.entries.isNotEmpty()) Text(songsAndLength(rows.mapNotNull { it.second?.first }, rows.size), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
+                p.prompt?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = quiet, textAlign = align, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                if (p.prompt != null && p.entries.isEmpty()) Message("None of its songs turned up", "Try describing it differently, or let it choose from your addons too.")
+                if (p.prompt == null && p.entries.isEmpty()) Message("No songs in it yet", "Open the menu next to any song and choose \"Add to playlist\".")
+                Spacer(Modifier.height(16.dp))
+                if (playable.isNotEmpty()) PageButtons(playable, actions)
+                Progress(p) { choosing = it }
+            },
+        ) {
+            itemsIndexed(rows, key = { _, r -> r.first.track }) { i, (e, found) ->
+                val part = Modifier.cardPart(i, rows.size)
+                if (found == null) { Waiting(e, part) { choosing = e.track }; return@itemsIndexed }
                 val (song, there) = found
-                KeptSongRow(song, there, state.album(song.albumId), playable, actions) { close ->
+                KeptSongRow(song, there, state.album(song.albumId), playable, actions, part) { close ->
                     DropdownMenuItem({ Text("Choose another version") }, { close(); choosing = e.track }, leadingIcon = { Icon(Icons.Rounded.SwapHoriz, null) })
                     DropdownMenuItem({ Text("Remove from playlist") }, { close(); container.playlists.remove(p.id, e.track) }, leadingIcon = { Icon(Icons.Rounded.Close, null) })
                 }
@@ -260,8 +260,8 @@ private fun Progress(p: Playlist, onChoose: (String) -> Unit) {
 
 /** A song that hasn't been found yet, or that you have to pick. */
 @Composable
-private fun Waiting(e: Entry, onChoose: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clickable(enabled = e.unsure, onClick = onChoose).padding(horizontal = 16.dp).heightIn(min = 64.dp),
+private fun Waiting(e: Entry, modifier: Modifier, onChoose: () -> Unit) = Row(
+    modifier.fillMaxWidth().clickable(enabled = e.unsure, onClick = onChoose).padding(horizontal = 12.dp).heightIn(min = 64.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
 ) {
     Box(Modifier.size(48.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {

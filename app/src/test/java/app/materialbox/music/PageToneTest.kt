@@ -33,6 +33,12 @@ class PageToneTest {
         assertFalse(PageBar(page, PageTone.lightTop(art), clear = true).light); assertTrue(PageBar(page, PageTone.lightTop(art), clear = false).light)
     }
 
+    @Test fun aCollageEndsInItsLowerCovers() {
+        val red = art { _, _ -> 0xFF701010 }; val blue = art { _, _ -> 0xFF101070 }
+        assertEquals(PageTone.of(blue), PageTone.of(PageTone.collage(listOf(red, red, blue, blue))))
+        assertEquals("With fewer than four there's only the first", PageTone.of(red), PageTone.of(PageTone.collage(listOf(red, blue))))
+    }
+
     @Test fun textCanAlwaysBeRead() {
         for (r in 0..255 step 51) for (g in 0..255 step 51) for (b in 0..255 step 51) {
             val page = PageTone.readable(Color(r, g, b)); assertTrue("$r $g $b", PageTone.scheme(page, null).canBeRead())
