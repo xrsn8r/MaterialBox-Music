@@ -132,7 +132,10 @@ class ScreensTest {
     private val flac = javaClass.getResource("/tagged.flac")!!.readBytes()
 
     @Volatile private var oneSong = false
+    /** TorBox answers once this is open. */
+    private val gate = java.util.concurrent.CountDownLatch(1); private var held = false
     private val torbox = FakeTorBox { path, q, ex ->
+        if (held) gate.await()
         when {
             path.endsWith("/edittorrent") -> ok("null")
             path.endsWith("/mylist") && oneSong -> ok("""[{"id":9,"name":"Wren Hollow - Lanterns","download_type":"torrent","created_at":"2026-01-01","cached":true,"files":[{"id":3,"name":"Wren Hollow - Lanterns/Yellow Coat.flac","size":${flac.size}}]}]""")
@@ -213,7 +216,7 @@ class ScreensTest {
         }.toByteArray()
         plainCover = ByteArrayOutputStream().also { Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF336699.toInt()) }.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
     }
-    @After fun stop() { container.scope.cancel(); torbox.close() }
+    @After fun stop() { gate.countDown(); container.scope.cancel(); torbox.close() }
 
     private fun shot(name: String) {
         val dir = System.getenv("MB_SHOTS") ?: return
@@ -615,6 +618,24 @@ class ScreensTest {
         assertTrue("It stays on this device", "home_colour" !in kotlinx.coroutines.runBlocking { container.settings.sharedValues() })
         kotlinx.coroutines.runBlocking { container.settings.setToken(null) }; until { container.settings.prefs.value?.token == null }
         assertEquals("Signing out forgets it", null, container.settings.prefs.value?.homeColour)
+    }
+
+    /** Liked Songs is known before the library is, which used to bring up another layout for a moment. */
+    @Test fun homeOpensWithOnlyItsTitle() {
+        held = true
+        // By hand: the loading spinner never rests, so there's no waiting for that.
+        compose.mainClock.autoAdvance = false
+        fun there(text: String) = compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        fun frame() { compose.mainClock.advanceTimeByFrame(); shadowOf(Looper.getMainLooper()).idle() }
+        container.liked.toggle(app.materialbox.music.data.Song("addon:x:t1", "Song", "Someone", "a1", "Album", null, null, "FLAC", 1))
+        show { AppRoot(signedIn = true) }
+        until { frame(); there("Home") }; repeat(5) { frame() }
+        assertTrue(!container.library.state.value.loaded); assertTrue(container.liked.songs.value.isNotEmpty())
+        assertTrue(!there("Liked Songs")); assertTrue(!there("Describe a playlist"))
+        shot("home-opening")
+        gate.countDown(); container.scope.launch { container.signIn("tok") }
+        // Everything comes at once.
+        until { frame(); there("Liked Songs") }; assertTrue(there("Describe a playlist"))
     }
 
     private fun front(mode: ThemeMode, name: String, scroll: Boolean = false) {

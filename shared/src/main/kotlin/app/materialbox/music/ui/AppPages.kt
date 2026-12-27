@@ -153,10 +153,15 @@ private fun Main(app: AppNav, tab: Tab, content: @Composable () -> Unit) = Box(M
 
 /** On a phone, Home has the pick's cover behind it. A wide window has no room for that. */
 @Composable
-private fun Home(app: AppNav, content: @Composable (Front?) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
-    val front = app.front.takeIf { isPhone && maxWidth < FrontWidth && it.picks.isNotEmpty() }
-    if (front != null) FrontBackdrop(front) { app.scrolls.of(Tab.HOME) } else if (isPhone) Backdrop(Tab.HOME, { app.scrolls.of(Tab.HOME) })
-    content(front)
+private fun Home(app: AppNav, content: @Composable (front: Front?, opening: Boolean) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
+    val narrow = isPhone && maxWidth < FrontWidth
+    val front = app.front.takeIf { narrow && it.picks.isNotEmpty() }
+    // The library takes a moment longer than the rest, and Home isn't drawn in parts.
+    val opening = narrow && front == null && !state.loaded && state.error == null
+    if (opening) FrontBackdrop(app.front) { 0f }
+    else if (front != null) FrontBackdrop(front) { app.scrolls.of(Tab.HOME) } else if (isPhone) Backdrop(Tab.HOME, { app.scrolls.of(Tab.HOME) })
+    content(front, opening)
 }
 
 @Composable
@@ -177,7 +182,7 @@ fun AppPages(app: AppNav, padding: PaddingValues, modifier: Modifier = Modifier)
         // The same for a back swipe, which moves them along with the finger.
         predictivePopEnterTransition = { comeBack() }, predictivePopExitTransition = { leave() },
     ) {
-        composable<HomeRoute> { Home(app) { HomeScreen(padding, actions, app.scrolls.home, open, it) } }
+        composable<HomeRoute> { Home(app) { front, opening -> HomeScreen(padding, actions, app.scrolls.home, open, front, opening) } }
         composable<LibraryRoute> { Main(app, Tab.LIBRARY) { LibraryScreen(padding, actions, app.scrolls.library) } }
         composable<SettingsRoute> { Main(app, Tab.SETTINGS) { SettingsScreen(padding, app.scrolls.settings) { nav.navigate(CleanUpRoute) { launchSingleTop = true } } } }
         composable<SearchRoute> { Main(app, Tab.SEARCH) { SearchScreen(padding, actions, app.scrolls.search, open) } }

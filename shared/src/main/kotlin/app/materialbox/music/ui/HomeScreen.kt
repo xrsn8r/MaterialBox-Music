@@ -1,5 +1,7 @@
 package app.materialbox.music.ui
 
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.produceState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -43,7 +45,7 @@ import app.materialbox.music.update.UpdateState
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyListState, onAddonAlbum: (AddonAlbum) -> Unit = {}, /** The picks at the top, on a phone. */ front: Front? = null) {
+internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyListState, onAddonAlbum: (AddonAlbum) -> Unit = {}, /** The picks at the top, on a phone. */ front: Front? = null, /** Only the title for now. */ opening: Boolean = false) {
     val container = LocalAppContainer.current
     val state by container.library.state.collectAsStateWithLifecycle()
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
@@ -67,6 +69,10 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyList
     // Dozens of artists take a while, so that goes on by itself.
     Refreshable(state, also = { container.scope.launch { container.lookForReleases(60 * 60_000L) }; if (addons.isNotEmpty()) container.discover(force = true) }) {
         LazyColumn(Modifier.fillMaxSize(), list, padding) {
+            if (opening) {
+                item { ScreenTitle("Home", Modifier.belowStatusBar().padding(horizontal = 16.dp)) { HistoryButton(actions); AddButton(actions) }; LateLoading(Modifier.height(320.dp)) }
+                return@LazyColumn
+            }
             item {
                 val title = @Composable { ScreenTitle("Home", Modifier.padding(horizontal = 16.dp)) { HistoryButton(actions); AddButton(actions) } }
                 Column(if (front == null) Modifier.belowStatusBar() else Modifier) {
@@ -95,6 +101,13 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyList
             }
         }
     }
+}
+
+/** Only when it takes a while: a blink of it would be one more thing that changes. */
+@Composable
+private fun LateLoading(modifier: Modifier) = Box(modifier) {
+    val late by produceState(false) { delay(700); value = true }
+    if (late) LoadingBox()
 }
 
 /** Asking for a playlist, and playing anything at all. */

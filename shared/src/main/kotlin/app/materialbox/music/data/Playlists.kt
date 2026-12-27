@@ -76,7 +76,10 @@ class Playlists(
     /** Asked for while it was looking, perhaps just as it finished. */
     private var wanted = false
 
-    suspend fun load() {
+    suspend fun load() { read(); look() }
+
+    /** Only the saved list. Looking for songs that are missing, with [look], needs the library too. */
+    suspend fun read() {
         val kept = withContext(oneAtATime) { if (!file.exists()) emptyList() else runCatching { json.decodeFromString(type, file.readText()) }.getOrElse { unreadable = true; emptyList() } }
         _all.update { early ->
             // Playlists from before pinning existed take the places that are free.
@@ -84,7 +87,6 @@ class Playlists(
             (early + kept).map { if (it.pinned == null) it.copy(pinned = room-- > 0) else it }
         }
         loaded = true
-        look()
     }
 
     /** Nothing is written before the saved list was read, or it would be lost. */

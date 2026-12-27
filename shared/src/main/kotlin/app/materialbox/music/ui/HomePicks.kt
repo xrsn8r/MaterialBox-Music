@@ -191,8 +191,8 @@ internal fun FrontTheme(front: Front, content: @Composable () -> Unit) {
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
     val playlists by container.playlists.all.collectAsStateWithLifecycle()
     val liked by container.liked.songs.collectAsStateWithLifecycle()
-    val picks = remember(state.loaded, state.albums, prefs?.recent, playlists, liked.isEmpty()) {
-        if (state.loaded) Pick.choose(prefs?.recent.orEmpty(), state.albums, playlists, liked.isNotEmpty()) else emptyList()
+    val picks = remember(state.loaded, state.error, state.albums, prefs?.recent, playlists, liked.isEmpty()) {
+        if (state.loaded || state.error != null) Pick.choose(prefs?.recent.orEmpty(), state.albums, playlists, liked.isNotEmpty()) else emptyList()
     }
     val scope = rememberCoroutineScope()
     SideEffect { front.scope = scope }
