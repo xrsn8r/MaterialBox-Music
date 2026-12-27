@@ -95,6 +95,7 @@ import app.materialbox.music.ui.LocalAppContainer
 import app.materialbox.music.ui.LocalAskPasskey
 import app.materialbox.music.ui.LocalOpenArtist
 import app.materialbox.music.ui.LocalSheetBackdrop
+import app.materialbox.music.ui.AlbumScreen
 import app.materialbox.music.ui.MusicTheme
 import app.materialbox.music.ui.NowPlayingPage
 import app.materialbox.music.ui.SheetBackdrop
@@ -157,6 +158,8 @@ class ScreensTest {
             path == "/search" && "limit" !in q && "Depot" in q["q"].orEmpty() -> 200 to "[" + listOf(Triple("Rain on the Depot", 224, "Nobody waits for the last one home"), Triple("Rain on the Depot (Live)", 301, "Good evening, thank you all")).joinToString(",") { (t, s, w) ->
                 """{"trackName":"$t","artistName":"The Meadowlarks","albumName":"Paper Boats","duration":$s,"syncedLyrics":"[00:02.00] $w\n[00:09.00] And the rain came down","plainLyrics":"$w\nAnd the rain came down"}""" } + "]"
             path == "/search" -> 200 to "[]"
+            path == "/apple/search" && q["entity"] == "song" && "Depot" in q["term"]!! -> 200 to """{"results":[{"wrapperType":"track","trackName":"Rain on the Depot","artistName":"The Meadowlarks","collectionName":"Paper Boats","collectionId":7,"trackId":70}]}"""
+            path == "/apple/search" -> 200 to """{"results":[]}"""
             path == "/search/artist" && q["q"] == "The Meadowlarks" -> 200 to """{"data":[{"id":5,"name":"The Meadowlarks","nb_fan":9,"picture_xl":"${self()}/cdn/3/50"}]}"""
             path == "/search/artist" && newOnes && q["q"] in listOf("Ivy Lane", "Saltwind") -> 200 to """{"data":[{"id":${if (q["q"] == "Saltwind") 71 else 72},"name":"${q["q"]}"}]}"""
             path == "/artist/71/albums" -> 200 to """{"data":[${new("Tall Grass", 2, "album", 4)},${new("Nightswimmers", 20, "single", 5)}]}"""
@@ -207,7 +210,7 @@ class ScreensTest {
     /** Whether the second lyrics collection has times for every word. */
     private var byWord = false
 
-    private val container by lazy { AppContainer(RuntimeEnvironment.getApplication(), Services(torbox.url, torbox.url, torbox.url, torbox.url + "/unison", torbox.url + "/sign", torbox.url, torbox.url + "/ai", torbox.url + "/brainz"), connectPlayer = false) }
+    private val container by lazy { AppContainer(RuntimeEnvironment.getApplication(), Services(torbox.url, torbox.url, torbox.url, torbox.url + "/unison", torbox.url + "/sign", torbox.url, torbox.url + "/ai", torbox.url + "/brainz", torbox.url + "/apple"), connectPlayer = false) }
     /** The first use of pictures has to be on the main thread, or Robolectric's graphics abort the process. */
     @Before fun warmUp() {
         Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888).copyPixelsToBuffer(java.nio.ByteBuffer.allocateDirect(4))
@@ -479,6 +482,42 @@ class ScreensTest {
         until { compose.mainClock.advanceTimeBy(100); compose.waitForIdle(); compose.onAllNodesWithText("Night Bus (Remastered)").fetchSemanticsNodes().size == 1 }
         compose.onNodeWithText("Night Bus (Remastered)").performClick(); compose.waitForIdle(); settle()
         compose.onNodeWithText("Harbour").assertExists(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("album")
+    }
+
+    @Test fun sharesAppleMusicLinks() {
+        fun wait(t: String) = until { compose.waitForIdle(); compose.mainClock.advanceTimeBy(100); compose.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty() }
+        show { AppRoot(signedIn = true) }
+        signIn(); wait("Paper Boats")
+        repeat(2) { compose.onAllNodesWithText("Paper Boats").onFirst().performClick(); settle(); compose.mainClock.advanceTimeBy(1_000); settle() }; wait("Rain on the Depot"); compose.mainClock.advanceTimeBy(1_500); settle(); shot("album-share")
+        container.own.pretend(NowPlaying(container.library.state.value.albums.first { it.title == "Paper Boats" }.songs.map { it.id }, 1, playing = false, durationMs = 224_000)); settle(); compose.mainClock.advanceTimeBy(1_000); settle(); shot("album-mini")
+        val app = shadowOf(RuntimeEnvironment.getApplication())
+        fun sent(): android.content.Intent {
+            var chooser: android.content.Intent? = null
+            until { compose.waitForIdle(); chooser = app.nextStartedActivity; chooser != null }
+            return chooser!!.getParcelableExtra(android.content.Intent.EXTRA_INTENT, android.content.Intent::class.java)!!
+        }
+        compose.onAllNodesWithContentDescription("Options for Rain on the Depot").onFirst().performScrollTo().performClick(); settle()
+        compose.onNodeWithText("Share Apple Music link").performClick()
+        sent().let { assertEquals("https://music.apple.com/album/7?i=70", it.getStringExtra(android.content.Intent.EXTRA_TEXT)); assertEquals("Rain on the Depot", it.getStringExtra(android.content.Intent.EXTRA_TITLE)); assertEquals("text/plain", it.type) }
+        settle(); compose.onNodeWithContentDescription("Share Apple Music link").performScrollTo().performClick()
+        // This album isn't found, so it's a search.
+        assertEquals("https://music.apple.com/search?term=The%20Meadowlarks%20Paper%20Boats", sent().getStringExtra(android.content.Intent.EXTRA_TEXT))
+        assertEquals("No exact match, so this link opens a search", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+    }
+
+    @Test fun albumPagesAreTheColourOfTheirCover() {
+        var id by mutableStateOf("")
+        show { if (id.isNotEmpty()) androidx.compose.runtime.key(id) { AlbumScreen(id, PaddingValues(), Actions({}, {}, { _, _, _ -> }), {}) } }
+        container.scope.launch { container.signIn("tok") }; until { container.library.state.value.albums.size == names.size }
+        listOf("Paper Boats", "Glass Hours", "Low Tide", "Third Floor").forEach { t ->
+            id = container.library.state.value.albums.first { it.title == t }.id
+            until { compose.waitForIdle(); compose.mainClock.advanceTimeBy(200); compose.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty() }
+            settle(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("tone-${t.replace(' ', '-')}")
+        }
+        // Another one by the same artist is at the end.
+        id = container.library.state.value.albums.first { it.title == "Night Bus" || it.title == "Small Weather" }.id; settle()
+        compose.onNode(androidx.compose.ui.test.hasScrollToNodeAction() and androidx.compose.ui.test.hasAnyDescendant(hasText("Harbour"))).performScrollToNode(hasText("More by Ivy Lane")); compose.mainClock.advanceTimeBy(1_500); settle()
+        compose.onNodeWithText("9 songs", substring = true).assertExists(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("tone-end")
     }
 
     @Test fun theMiniPlayerSitsAboveTheTabsAndOpens() {
@@ -848,7 +887,7 @@ class ScreensTest {
         compose.onNode(hasSetTextAction()).performTextInput("boats"); compose.waitForIdle()
         until { compose.mainClock.advanceTimeBy(100); compose.waitForIdle(); compose.onAllNodesWithText("Lanterns").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("Albums from your addons").assertIsDisplayed(); compose.onNodeWithText("Paper Boats").assertIsDisplayed(); settle(); shot("addon-search")
-        compose.onNodeWithText("Lanterns").performClick(); shows("2020  ·  9 songs"); compose.mainClock.advanceTimeBy(1_500); settle(); shot("addon-album")
+        compose.onNodeWithText("Lanterns").performClick(); shows("2020"); compose.mainClock.advanceTimeBy(1_500); settle(); shot("addon-album")
         compose.onNodeWithContentDescription("Download album", useUnmergedTree = true).assertIsDisplayed()
         compose.onNodeWithText("Play").performClick()
         until { container.addons.songs.value.size == 9 }
@@ -885,7 +924,8 @@ class ScreensTest {
         oneSong = true
         show { val state by container.library.state.collectAsState(); state.albums.firstOrNull()?.let { app.materialbox.music.ui.AlbumScreen(it.id, androidx.compose.foundation.layout.PaddingValues(), Actions({}, {}, { _, _, _ -> })) {} } }
         container.scope.launch { container.signIn("tok"); container.addons.install("${torbox.url}/shelf/manifest.json") }
-        shows("1 from your TorBox, 8 from your addons"); shows("Harbour"); settle(); shot("filled")
+        shows("Harbour"); settle(); shot("filled")
+        compose.onAllNodes(androidx.compose.ui.test.hasScrollToNodeAction() and androidx.compose.ui.test.hasAnyDescendant(hasText("Harbour"))).onLast().performScrollToNode(hasText("1 from your TorBox, 8 from your addons"))
     }
 
     @Test fun discoveringOnHome() {

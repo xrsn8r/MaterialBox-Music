@@ -174,9 +174,6 @@ internal fun OnBack(enabled: Boolean, onBack: () -> Unit) {
 @Composable
 internal fun OnBackSwipe(enabled: Boolean, onProgress: suspend (Float) -> Unit, onCancel: () -> Unit, onBack: () -> Unit) = OnBack(enabled, onBack)
 
-@Composable
-internal fun LightStatusIcons(sheet: PlayerSheet) = Unit
-
 /** Short messages at the bottom of the window. */
 class Toasts { internal var text by mutableStateOf<String?>(null); internal var count by mutableStateOf(0); fun show(what: String) { text = what; count++ } }
 val LocalToasts = staticCompositionLocalOf { Toasts() }
@@ -192,6 +189,10 @@ internal fun rememberPrivateCopy(): (String) -> Unit {
     val say = rememberToast()
     return { link -> if (runCatching { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(link), null) }.isSuccess) say("Link copied") }
 }
+
+/** Windows has no share menu for apps like this one, so the link is copied. */
+@Composable
+internal fun rememberSendLink(): (link: String, name: String) -> Unit { val copy = rememberPrivateCopy(); return { link, _ -> copy(link) } }
 
 @Composable
 internal fun rememberTorrentPicker(onPicked: (Addition.Torrent?) -> Unit): () -> Unit {

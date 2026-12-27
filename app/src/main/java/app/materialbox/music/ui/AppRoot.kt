@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.animateFloatAsState
@@ -104,12 +105,16 @@ private fun Player(app: AppNav) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = constraints.maxHeight.toFloat()
         val hidden by remember { derivedStateOf { sheet.open.value > 0.99f } }
-        CompositionLocalProvider(LocalHidden provides hidden) { AppPages(app, padding, Modifier.hazeSource(haze).nestedScroll(shrink)) }
+        // The page of an album can have another colour than the app.
+        val bar = remember { mutableStateOf<PageBar?>(null) }
+        StatusIcons(sheet, bar.value)
+        CompositionLocalProvider(LocalHidden provides hidden, LocalPageBar provides bar) { AppPages(app, padding, Modifier.hazeSource(haze).nestedScroll(shrink)) }
         // Nothing is behind the status bar while a page is at its top, so the background goes all the way up.
         val main = destination.tab()
         val clear by remember(main) { derivedStateOf { main != null && app.scrolls.of(main) == 0f } }
-        val scrim by animateFloatAsState(if (clear) 0f else 1f, label = "scrim")
-        StatusBarScrim(Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = scrim })
+        val scrim by animateFloatAsState(if (clear || bar.value?.clear == true) 0f else 1f, label = "scrim")
+        val behind by animateColorAsState(bar.value?.page ?: MaterialTheme.colorScheme.background, label = "behind")
+        StatusBarScrim(Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = scrim }, behind)
 
         // Scrolled down, the tabs shrink to one button and the mini-player moves in beside it.
         val beside = compact && showBar
@@ -120,7 +125,8 @@ private fun Player(app: AppNav) {
             compact = beside, onExpand = { compact = false }, lastIndex = lastTab,
         )
         if (song != null) {
-            MiniPlayer(now, song, sheet, height, haze, Modifier.align(Alignment.BottomCenter).padding(start = side, end = side, bottom = bottom.coerceAtLeast(0.dp)).fillMaxWidth())
+            val place = Modifier.align(Alignment.BottomCenter).padding(start = side, end = side, bottom = bottom.coerceAtLeast(0.dp)).fillMaxWidth()
+            OverPageTheme(bar.value?.page) { MiniPlayer(now, song, sheet, height, haze, place) }
             if (sheet.shown) NowPlayingPage(now, song, sheet, height, actions)
         }
     }

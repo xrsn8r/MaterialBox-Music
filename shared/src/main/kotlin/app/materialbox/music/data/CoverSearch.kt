@@ -57,6 +57,19 @@ class CoverSearch(private val http: OkHttpClient, private val base: String = "ht
         )
     }
 
+    class OnRelease(val song: String, val artist: String, val album: String, val albumId: String, val durationMs: Long)
+    class Called(val id: String, val title: String, val artist: String, val songs: Int)
+
+    /** These three block. The releases a song could be on, those that could be an album, and a release's barcode. */
+    fun releasesWith(artist: String?, title: String): List<OnRelease> = results("search", listOfNotNull(artist?.let(::mainArtist), core(title)).joinToString(" "), 25).mapNotNull { t ->
+        val album = t["album"] as? JsonObject
+        OnRelease(t.text("title") ?: return@mapNotNull null, (t["artist"] as? JsonObject)?.text("name").orEmpty(), album?.text("title").orEmpty(), album?.text("id") ?: return@mapNotNull null, (t.text("duration")?.toLongOrNull() ?: 0) * 1000)
+    }
+    fun albumsCalled(artist: String?, title: String): List<Called> = results("search/album", listOfNotNull(artist?.let(::mainArtist), core(title)).joinToString(" "), 25).mapNotNull { a ->
+        Called(a.text("id") ?: return@mapNotNull null, a.text("title") ?: return@mapNotNull null, (a["artist"] as? JsonObject)?.text("name").orEmpty(), a.text("nb_tracks")?.toIntOrNull() ?: 0)
+    }
+    fun barcode(album: String): String? = Json.parseToJsonElement(get("$base/album/$album").use { it.body.string() }).jsonObject.text("upc")?.ifEmpty { null }
+
     class Edition(val id: String, val songs: Int)
     /** The album in each form it came out in. */
     suspend fun editions(artist: String, title: String): List<Edition> = runInterruptible(Dispatchers.IO) {

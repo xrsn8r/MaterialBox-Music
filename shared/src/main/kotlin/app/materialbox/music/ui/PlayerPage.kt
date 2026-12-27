@@ -134,7 +134,6 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
     var equalizer by remember { mutableStateOf(false) }
     OnBackSwipe(sheet.shown, { sheet.open.snapTo(1f - it * 0.25f) }, onCancel = { sheet.open() }) { sheet.close() }
     OnBack(sheet.shown && view != PlayerView.COVER) { view = PlayerView.COVER }
-    LightStatusIcons(sheet)
     val prefs by LocalAppContainer.current.settings.prefs.collectAsStateWithLifecycle()
     val style = prefs?.playerStyle?.takeIf { isPhone } ?: PlayerStyle.MB
     val seed = rememberArtworkSeed(cover) ?: 0xFF606070.toInt()

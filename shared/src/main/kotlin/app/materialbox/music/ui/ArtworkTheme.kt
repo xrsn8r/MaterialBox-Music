@@ -124,17 +124,16 @@ fun rememberArtworkSeed(url: String?): Int? {
 
 /**
  * Re-themes [content] from an artwork seed colour, animating between schemes.
- * With no seed it keeps the surrounding (wallpaper) theme. [coloured]: the page itself takes a shade of it too, like Home.
+ * With no seed it keeps the surrounding (wallpaper) theme.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ArtworkTheme(seed: Int?, coloured: Boolean = false, content: @Composable () -> Unit) {
+fun ArtworkTheme(seed: Int?, content: @Composable () -> Unit) {
     val base = MaterialTheme.colorScheme
     val dark = LocalDarkTheme.current
     val black = LocalPureBlack.current
-    val target = remember(seed, dark, black, base, coloured) {
-        if (coloured && seed != null) Look.of(seed, dark, black).scheme
-        else seed?.let { ArtworkColors.scheme(it, dark).let { s -> if (black) s.pureBlack() else s } }
+    val target = remember(seed, dark, black, base) {
+        seed?.let { ArtworkColors.scheme(it, dark).let { s -> if (black) s.pureBlack() else s } }
             // Next to the side bar, a page of another black would stand out.
             ?.let { if (isPhone) it else it.copy(background = base.background, surface = base.surface) } ?: base
     }
@@ -152,7 +151,7 @@ fun ArtworkTheme(seed: Int?, coloured: Boolean = false, content: @Composable () 
  * for each frame (over 80 times on a 120 Hz screen) cost far more than the eye could see.
  */
 @Composable
-private fun animateScheme(target: ColorScheme): ColorScheme {
+internal fun animateScheme(target: ColorScheme): ColorScheme {
     var shown by remember { mutableStateOf(target) }
     LaunchedEffect(target) {
         val from = shown

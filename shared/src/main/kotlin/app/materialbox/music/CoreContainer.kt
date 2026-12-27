@@ -1,5 +1,6 @@
 package app.materialbox.music
 
+import app.materialbox.music.data.AppleMusic
 import app.materialbox.music.data.MovingCovers
 import app.materialbox.music.connect.Connect
 import app.materialbox.music.connect.Link
@@ -104,6 +105,7 @@ data class Services(
     val torbox: String = "https://api.torbox.app/v1/api", val covers: String = "https://api.deezer.com", val lyrics: String = "https://lrclib.net/api",
     val unison: String = "https://unison.boidu.dev", val signatures: String = "https://artistsignature.velixir.run",
     val spotify: String = "https://open.spotify.com", val ai: String = "https://openrouter.ai/api/v1", val brainz: String = "https://api.listenbrainz.org",
+    val apple: String = "https://itunes.apple.com",
 )
 
 /**
@@ -138,6 +140,10 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
     val torbox: TorBox = TorBox(http, services.torbox) { settings.prefs.value?.token }
     protected val links = Links(torbox)
     private val covers = CoverSearch(http, services.covers)
+    val appleMusic = AppleMusic(http, covers, services.apple)
+    private var sharing: Job? = null
+    /** One at a time: asking for another link drops the one before. */
+    fun share(block: suspend () -> Unit) { sharing?.cancel(); sharing = scope.launch { block() } }
     val addons: Addons = Addons(http, File(files, "addons"), scope, keep = { offline.songs.value.keys + own.now.value.queue }, catalogue = covers)
     val liked = Liked(File(files, "liked.json"), scope)
     private val looksUp get() = settings.prefs.value?.findCovers == true

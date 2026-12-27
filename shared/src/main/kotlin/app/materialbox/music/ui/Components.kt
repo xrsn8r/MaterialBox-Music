@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -164,7 +165,7 @@ val LocalOpenArtist = staticCompositionLocalOf<((String) -> Unit)?> { null }
 @Composable
 fun SongRow(
     song: Song, onClick: () -> Unit, modifier: Modifier = Modifier, subtitle: String? = song.artist,
-    onAlbum: (() -> Unit)? = null, inset: Dp = 16.dp, playable: Boolean = true, more: @Composable (close: () -> Unit) -> Unit = {}, leading: @Composable (current: Boolean) -> Unit,
+    onAlbum: (() -> Unit)? = null, inset: Dp = 16.dp, playable: Boolean = true, title: String = song.title, more: @Composable (close: () -> Unit) -> Unit = {}, leading: @Composable (current: Boolean) -> Unit,
 ) {
     val addons = LocalAppContainer.current.addons
     val player = LocalAppContainer.current.player
@@ -183,7 +184,7 @@ fun SongRow(
     ) {
         leading(current)
         Column(Modifier.weight(1f)) {
-            Text(song.title, style = MaterialTheme.typography.bodyLarge, color = if (current) MaterialTheme.colorScheme.primary else Color.Unspecified, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (current) MaterialTheme.colorScheme.primary else Color.Unspecified, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!subtitle.isNullOrEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         saved?.let { SavedMark(it) }
@@ -196,6 +197,7 @@ fun SongRow(
                 AddToPlaylistItem(song) { menu = false }
                 more { menu = false }
                 EditDetailsItem(song) { menu = false }
+                ShareSongItem(song) { menu = false }
                 val openArtist = LocalOpenArtist.current
                 val by = remember(song) { container.library.state.value.artistOf(song) }
                 val toArtist: @Composable () -> Unit = { if (openArtist != null && by != null) DropdownMenuItem({ Text("Go to artist") }, { menu = false; openArtist(by) }, leadingIcon = { Icon(Icons.Rounded.Person, null) }) }
@@ -223,7 +225,7 @@ private fun SavedMark(saved: Saved) = when {
 
 /** Downloads a whole album; while that runs it shows how far along it is, and afterwards removes it again. */
 @Composable
-fun DownloadButton(songs: List<Song>, modifier: Modifier = Modifier) {
+fun DownloadButton(songs: List<Song>, modifier: Modifier = Modifier, shape: Shape = CircleShape) {
     val container = LocalAppContainer.current
     val offline = container.offline
     val all by offline.songs.collectAsStateWithLifecycle()
@@ -232,7 +234,7 @@ fun DownloadButton(songs: List<Song>, modifier: Modifier = Modifier) {
     val running = mine.any { !it.done && !it.failed }
     val done = songs.isNotEmpty() && mine.size == songs.size && mine.all { it.done }
     val ids = songs.map { it.id }
-    FilledTonalIconButton({ if (running || done) ask = true else container.download(songs) }, modifier) {
+    FilledTonalIconButton({ if (running || done) ask = true else container.download(songs) }, modifier, shape = shape) {
         when {
             running -> CircularProgressIndicator({ mine.sumOf { (if (it.done) 1f else it.progress).toDouble() }.toFloat() / songs.size }, Modifier.size(28.dp).semantics { contentDescription = "Downloading album" }, strokeWidth = 3.dp)
             done -> Icon(Icons.Rounded.DownloadDone, "Downloaded")
@@ -269,8 +271,7 @@ fun CoverHaze(path: String?, height: Dp, modifier: Modifier = Modifier, strength
 
 /** Keeps the status bar icons readable over whatever scrolls behind them. */
 @Composable
-fun StatusBarScrim(modifier: Modifier = Modifier) {
-    val page = MaterialTheme.colorScheme.background
+fun StatusBarScrim(modifier: Modifier = Modifier, page: Color = MaterialTheme.colorScheme.background) {
     val bar = with(LocalDensity.current) { WindowInsets.statusBars.getTop(this).toDp() }
     Box(modifier.fillMaxWidth().height(bar + 28.dp).background(Brush.verticalGradient(0f to page.copy(alpha = 0.85f), 0.5f to page.copy(alpha = 0.55f), 1f to Color.Transparent)))
 }

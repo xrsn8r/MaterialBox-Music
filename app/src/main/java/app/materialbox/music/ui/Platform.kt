@@ -178,17 +178,17 @@ internal fun rememberPicturePicker(onPicked: (ByteArray?) -> Unit): () -> Unit {
     return { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 }
 
-/** The player is dark in light mode too, so the clock above it has to turn white while it's open. */
+/** Dark on a light page, and white over the player, which is dark in light mode too. [bar] is what the open page asks for, if it does. */
 @Composable
-internal fun LightStatusIcons(sheet: PlayerSheet) {
+internal fun StatusIcons(sheet: PlayerSheet, bar: PageBar?) {
     val window = LocalActivity.current?.window ?: return
-    val light = !LocalDarkTheme.current
+    val app = !LocalDarkTheme.current; val light = bar?.light ?: app
     val covering by remember { derivedStateOf { sheet.open.value > 0.9f } }
-    DisposableEffect(window, light, covering) {
+    DisposableEffect(window, light, app, covering) {
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         fun set(on: Boolean) { bars.isAppearanceLightStatusBars = on; bars.isAppearanceLightNavigationBars = on }
         set(light && !covering)
-        onDispose { set(light) }
+        onDispose { set(app) }
     }
 }
 
@@ -208,6 +208,16 @@ internal fun rememberShare(): suspend (ImageBitmap, String) -> Unit {
         } }.getOrNull()
         val send = uri?.let { Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, it).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newUri(context.contentResolver, name, it) } }
         if (send == null || runCatching { context.startActivity(Intent.createChooser(send, null)) }.isFailure) toast("The picture couldn't be shared")
+    }
+}
+
+/** Hands a link to another app. */
+@Composable
+internal fun rememberSendLink(): (link: String, name: String) -> Unit {
+    val context = LocalContext.current; val toast = rememberToast()
+    return { link, name ->
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, link).putExtra(Intent.EXTRA_TITLE, name)
+        if (runCatching { context.startActivity(Intent.createChooser(send, null)) }.isFailure) toast("The link couldn't be shared")
     }
 }
 
