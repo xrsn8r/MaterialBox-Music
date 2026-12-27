@@ -84,7 +84,7 @@ internal fun Queue(now: NowPlaying) {
                 val song = known(id)
                 val current = i == now.index
                 Row(
-                    Modifier.fillMaxWidth().background(if (current) Color.White.copy(alpha = 0.1f) else Color.Transparent).clickable { container.player.skipTo(i) }.padding(start = 28.dp, end = 16.dp).height(64.dp),
+                    Modifier.fillMaxWidth().background(if (current) playerInk.copy(alpha = 0.1f) else Color.Transparent).clickable { container.player.skipTo(i) }.padding(start = 28.dp, end = 16.dp).height(64.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Cover(state.album(song?.albumId), Modifier.size(46.dp), MaterialTheme.shapes.small, song)

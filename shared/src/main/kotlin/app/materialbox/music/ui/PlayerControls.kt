@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.runtime.MutableState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -91,44 +92,46 @@ import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-internal fun Controls(now: NowPlaying, song: Song, view: PlayerView, modifier: Modifier = Modifier, volume: Boolean = true, menu: (@Composable () -> Unit)? = null, onView: (PlayerView) -> Unit) {
-    val player = LocalAppContainer.current.player
+internal fun Controls(now: NowPlaying, song: Song, view: PlayerView, modifier: Modifier = Modifier, volume: Boolean = true, menu: (@Composable () -> Unit)? = null, dragged: MutableState<Float?> = rememberDragged(song), /** The seek bar is around the cover. */ ring: Boolean = false, onView: (PlayerView) -> Unit) {
     val style = LocalPlayerStyle.current
     fun turn(to: PlayerView) = onView(if (view == to) PlayerView.COVER else to)
     Column(modifier.fillMaxWidth()) {
-        Position(now, song)
-        if (style != PlayerStyle.MB) {
-            Transport(now)
-            // A phone has buttons for this.
-            if (volume && (style == PlayerStyle.APPLE || !isPhone)) VolumeLine(Modifier.padding(bottom = 10.dp))
-            ViewRow(view, now, menu) { turn(it) }
-            return@Column
+        if (ring) Times(now, song, dragged) else Position(now, song, dragged)
+        when (style) {
+            PlayerStyle.MB, PlayerStyle.PAGE, PlayerStyle.MELT -> Tiles(now)
+            PlayerStyle.BLOOM -> PetalButtons(now)
+            PlayerStyle.HAZE -> GlassButtons(now)
+            else -> Transport(now)
         }
-        Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp).height(84.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            val light = accent()
-            Tile("Previous", 28.dp, Tint, Modifier.weight(1f), { player.previous() }) { Icon(Icons.Rounded.SkipPrevious, null, Modifier.size(32.dp)) }
-            // It rounds off while nothing plays.
-            val corner by animateDpAsState(if (now.playing || now.loading) 28.dp else 42.dp, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "corner")
-            Tile(if (now.loading) "Loading" else if (now.playing) "Pause" else "Play", corner.coerceAtLeast(0.dp), light, Modifier.weight(1.25f), { player.toggle() }) {
-                if (now.loading) LoadingIndicator(Modifier.size(44.dp), color = Night)
-                else Icon(if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(38.dp), tint = Night)
-            }
-            Tile("Next", 28.dp, Tint, Modifier.weight(1f), { player.next() }) { Icon(Icons.Rounded.SkipNext, null, Modifier.size(32.dp)) }
-        }
-        if (volume) VolumeLine(Modifier.padding(bottom = 10.dp))
-        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        // A phone has buttons for this.
+        if (volume && (style == PlayerStyle.MB || style == PlayerStyle.APPLE || !isPhone)) VolumeLine(Modifier.padding(bottom = 10.dp))
+        if (style == PlayerStyle.MB || style == PlayerStyle.PAGE) Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
             val parts = PlayerView.entries.filter { it.icon != null }
             val elsewhere = rememberElsewhere()
             parts.forEach { p -> PillPart(p.icon!!, elsewhere?.name?.takeIf { p == PlayerView.CONNECT } ?: p.label, view == p, first = p == parts.first(), last = p == parts.last(), Modifier.weight(1f), lit = elsewhere != null && p == PlayerView.CONNECT) { turn(p) } }
-        }
+        } else ViewRow(view, now, menu) { turn(it) }
     }
 }
 
-private val Tint = Color.White.copy(alpha = 0.08f)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun Tiles(now: NowPlaying) = Row(Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp).height(84.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    val player = LocalAppContainer.current.player
+    Tile("Previous", 28.dp, Tint, Modifier.weight(1f), { player.previous() }) { Icon(Icons.Rounded.SkipPrevious, null, Modifier.size(32.dp)) }
+    // It rounds off while nothing plays.
+    val corner by animateDpAsState(if (now.playing || now.loading) 28.dp else 42.dp, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "corner")
+    Tile(if (now.loading) "Loading" else if (now.playing) "Pause" else "Play", corner.coerceAtLeast(0.dp), accent(), Modifier.weight(1.25f), { player.toggle() }) {
+        if (now.loading) LoadingIndicator(Modifier.size(44.dp), color = playerPaper)
+        else Icon(if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(38.dp), tint = playerPaper)
+    }
+    Tile("Next", 28.dp, Tint, Modifier.weight(1f), { player.next() }) { Icon(Icons.Rounded.SkipNext, null, Modifier.size(32.dp)) }
+}
+
+private val Tint: Color @Composable get() = playerInk.copy(alpha = 0.08f)
 
 /** Nearly white, with a hint of the cover's colour. */
 @Composable
-internal fun accent() = lerp(MaterialTheme.colorScheme.primary, Color.White, 0.55f)
+internal fun accent() = lerp(MaterialTheme.colorScheme.primary, playerInk, 0.55f)
 
 @Composable
 private fun Tile(label: String, corner: Dp, fill: Color, modifier: Modifier, onClick: () -> Unit, content: @Composable () -> Unit) = Box(
@@ -196,28 +199,32 @@ internal fun Line(value: Float, label: String, state: String, modifier: Modifier
 
 /** [held] goes from 0 to 1 under the finger. */
 private fun DrawScope.plain(style: PlayerStyle, value: Float, held: Float, ink: Color) {
-    val apple = style == PlayerStyle.APPLE
-    val thick = (if (apple) 7f + 5f * held else if (style == PlayerStyle.TIDAL) 3f else 4f).coerceAtLeast(1f).dp.toPx()
+    val capsule = style != PlayerStyle.SPOTIFY && style != PlayerStyle.TIDAL
+    val thick = (if (capsule) (if (style.toned) 8f else if (style.own) 6f else 7f) + 5f * held else if (style == PlayerStyle.TIDAL) 3f else 4f).coerceAtLeast(1f).dp.toPx()
     val y = (size.height - thick) / 2; val x = value * size.width
     val round = CornerRadius(thick / 2)
     drawRoundRect(ink.copy(alpha = 0.28f), Offset(0f, y), Size(size.width, thick), round)
     // A capsule fills with a straight edge, inside its round ends.
-    if (apple) clipPath(Path().apply { addRoundRect(RoundRect(0f, y, size.width, y + thick, round)) }) { drawRect(ink.copy(alpha = 0.8f), Offset(0f, y), Size(x, thick)) }
+    if (capsule) clipPath(Path().apply { addRoundRect(RoundRect(0f, y, size.width, y + thick, round)) }) { drawRect(ink.copy(alpha = if (style.own) 1f else 0.8f), Offset(0f, y), Size(x, thick)) }
     else drawRoundRect(ink, Offset(0f, y), Size(x, thick), round)
     val dot = when (style) { PlayerStyle.SPOTIFY -> 6f + 2f * held; PlayerStyle.TIDAL -> 7f * held; else -> 0f }.dp.toPx()
     if (dot > 0f) drawCircle(ink, dot, Offset(x.coerceIn(dot, (size.width - dot).coerceAtLeast(dot)), size.height / 2))
 }
 
+/** Where the finger holds the seek bar, while it does. */
+@Composable
+internal fun rememberDragged(song: Song) = remember(song.id) { mutableStateOf<Float?>(null) }
+
 /** Where the song is, or where the finger holds it. It only goes there once it's let go. */
 internal class Seek(val ms: Long, val length: Long, val part: Float, val held: Boolean, /** Like [part], but without steps. For drawing. */ val glide: () -> Float, val drag: (Float) -> Unit, val done: () -> Unit)
 
 @Composable
-internal fun rememberSeek(now: NowPlaying, song: Song): Seek {
+internal fun rememberSeek(now: NowPlaying, song: Song, hold: MutableState<Float?> = rememberDragged(song)): Seek {
     val player = LocalAppContainer.current.player
     val at = rememberPosition(now)
     val length = now.durationMs.takeIf { it > 0 } ?: song.durationMs
     val glide = rememberGlide(now, length)
-    var dragged by remember(song.id) { mutableStateOf<Float?>(null) }
+    var dragged by hold
     return Seek(
         dragged?.let { (it * length).toLong() } ?: if (length > 0) at.coerceAtMost(length) else at, length,
         dragged ?: if (length > 0) (at.toFloat() / length).coerceIn(0f, 1f) else 0f, dragged != null,
@@ -226,34 +233,43 @@ internal fun rememberSeek(now: NowPlaying, song: Song): Seek {
 }
 
 @Composable
-internal fun Position(now: NowPlaying, song: Song) {
-    val at = rememberSeek(now, song); val held = at.held; val shown = at.ms; val length = at.length
+internal fun Position(now: NowPlaying, song: Song, dragged: MutableState<Float?> = rememberDragged(song)) {
+    val at = rememberSeek(now, song, dragged); val shown = at.ms; val length = at.length
+    val ink = if (at.held) playerInk else Soft
     Line(at.part, "Position", time(shown), enabled = length > 0, wave = now.playing, glide = at.glide, onDone = at.done, onChange = at.drag)
     Row(Modifier.fillMaxWidth().heightIn(min = 26.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(time(shown), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = if (held) Color.White else Soft)
+        Text(time(shown), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = ink)
         val style = LocalPlayerStyle.current
         remember(song, length, now.sound) { FileSound.of(song, length, now.sound) }?.let { SoundBadge(it) }
-        Text(if (length <= 0) "" else if (style == PlayerStyle.SPOTIFY) time(length) else "-" + time(length - shown), Modifier.weight(1f), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, color = if (held) Color.White else Soft)
+        Text(if (length <= 0) "" else if (style == PlayerStyle.SPOTIFY) time(length) else "-" + time(length - shown), Modifier.weight(1f), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, color = ink)
     }
+}
+
+/** What's left to say when the seek bar is around the cover. As tall as [Position], so nothing jumps when that takes its place. */
+@Composable
+private fun Times(now: NowPlaying, song: Song, dragged: MutableState<Float?>) = Row(Modifier.fillMaxWidth().height(58.dp), Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+    val at = rememberSeek(now, song, dragged)
+    Text(time(at.ms) + if (at.length > 0) "  /  " + time(at.length) else "", style = MaterialTheme.typography.labelLarge, color = if (at.held) playerInk else Soft)
+    remember(song, at.length, now.sound) { FileSound.of(song, at.length, now.sound) }?.let { SoundBadge(it) }
 }
 
 /** How good the file is. The better it is, the livelier the shape in front, which holds a wave in the cover's colour. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SoundBadge(sound: FileSound) {
-    val light = accent()
+    val light = accent(); val paper = playerPaper
     val shape = when { sound.hiRes -> MaterialShapes.SoftBurst; sound.lossless -> MaterialShapes.Cookie9Sided; sound.level == 2 -> MaterialShapes.Cookie4Sided; else -> MaterialShapes.Circle }.toShape()
     Row(
         Modifier.height(26.dp).background(Tint, CircleShape).clearAndSetSemantics { contentDescription = "Sound quality: ${sound.label}" }.padding(start = 4.dp, end = 11.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Canvas(Modifier.size(19.dp).background(if (sound.lossless) light else light.copy(alpha = 0.3f), shape)) {
-            val ink = if (sound.lossless) Night else light; val wide = 1.7.dp.toPx(); val step = 3.1.dp.toPx()
+            val ink = if (sound.lossless) paper else light; val wide = 1.7.dp.toPx(); val step = 3.1.dp.toPx()
             // More of it moves in a better file.
             val bars = when (sound.level) { 3 -> WAVE_FULL; 2 -> WAVE_HALF; else -> WAVE_LOW }
             bars.forEachIndexed { i, h -> val tall = h * size.height; drawRoundRect(ink, Offset(center.x + (i - 1) * step - wide / 2, center.y - tall / 2), Size(wide, tall), CornerRadius(wide / 2)) }
         }
-        Text(sound.label, style = MaterialTheme.typography.titleSmall.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp), color = lerp(light, Color.White, 0.4f), maxLines = 1)
+        Text(sound.label, style = MaterialTheme.typography.titleSmall.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp), color = lerp(light, playerInk, 0.4f), maxLines = 1)
     }
 }
 private val WAVE_FULL = floatArrayOf(0.3f, 0.52f, 0.36f)
@@ -264,8 +280,8 @@ private val WAVE_LOW = floatArrayOf(0.12f, 0.26f, 0.12f)
 @Composable
 private fun PillPart(icon: ImageVector, label: String, on: Boolean, first: Boolean, last: Boolean, modifier: Modifier, lit: Boolean, onClick: () -> Unit) {
     val inner by animateDpAsState(if (on) 24.dp else 6.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "inner")
-    val fill by animateColorAsState(Color.White.copy(alpha = if (on) 0.9f else 0.08f), label = "fill")
-    val ink = if (on) Night else if (lit) accent() else Color.White
+    val fill by animateColorAsState(playerInk.copy(alpha = if (on) 0.9f else 0.08f), label = "fill")
+    val ink = if (on) playerPaper else if (lit) accent() else playerInk
     val side = inner.coerceIn(0.dp, 24.dp)
     val left = if (first) 24.dp else side
     val right = if (last) 24.dp else side

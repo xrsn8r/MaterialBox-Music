@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -64,21 +65,45 @@ import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.Repeat
 
 @Composable
-internal fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: PlayerSheet, actions: Actions, large: Boolean, wide: Boolean, onFindLyrics: () -> Unit, onSleep: () -> Unit, onEqualizer: () -> Unit, modifier: Modifier) {
+internal fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: PlayerSheet, actions: Actions, large: Boolean, wide: Boolean, heading: Heading?, onFindLyrics: () -> Unit, onSleep: () -> Unit, onEqualizer: () -> Unit, modifier: Modifier) {
     val container = LocalAppContainer.current
     val style = LocalPlayerStyle.current
-    val own = style == PlayerStyle.MB
+    val own = style.own
     val error by container.connect.problem.collectAsStateWithLifecycle()
     val artist = song.artist
     val toArtist: (() -> Unit)? = if (artist == null) null else ({ sheet.close(); actions.artist(container.library.state.value.artistOf(song) ?: artist) })
+    val star = @Composable {
+        val liked = isLiked(song)
+        val spot = style == PlayerStyle.SPOTIFY
+        Round(if (spot) (if (liked) Icons.Rounded.CheckCircle else Icons.Rounded.AddCircleOutline) else if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Star", Modifier.semantics { stateDescription = if (liked) "On" else "Off" }, if (spot && liked) Green else null) { container.liked.toggle(song) }
+    }
+    val menu = @Composable { SongMenu(now, song, album, sheet, actions, onFindLyrics, onSleep, onEqualizer) }
+    val problem = @Composable { Text(error.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+    val by = @Composable { look: TextStyle, color: Color -> if (artist != null) Text(artist, Modifier.clip(MaterialTheme.shapes.small).clickable { toArtist?.invoke() }, style = look, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    if (heading != null) {
+        val title = @Composable { Text(song.title, Modifier.fillMaxWidth(), style = heading.style, maxLines = heading.lines, overflow = TextOverflow.Ellipsis) }
+        val row = @Composable { Row(Modifier.fillMaxWidth().height(HeadRow), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { if (error != null) problem() else by(MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), playerInk.copy(alpha = 0.8f)) }
+            Row { menu(); star() }
+        } }
+        return Column(modifier.fillMaxWidth(), if (style == PlayerStyle.PAGE) Arrangement.Top else Arrangement.Bottom) { if (style == PlayerStyle.PAGE) { row(); title() } else { title(); row() } }
+    }
+    if (large && !wide && style == PlayerStyle.BLOOM) return Row(modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        star()
+        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(song.title, Modifier.basicMarquee(), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
+            if (error != null) problem() else by(MaterialTheme.typography.bodyLarge, Soft)
+        }
+        menu()
+    }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
             Text(song.title, Modifier.basicMarquee(), style = if (large) (if (own) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge).copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
-            if (error != null) Text(error!!, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (error != null) problem()
             else Row(verticalAlignment = Alignment.CenterVertically) {
                 if (artist != null) Text(
                     artist, Modifier.clip(MaterialTheme.shapes.small).clickable { toArtist?.invoke() },
-                    style = if (large) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium, color = if (large && own) Color.White.copy(alpha = 0.85f) else Soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = if (large) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium, color = if (large && own) playerInk.copy(alpha = 0.85f) else Soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 // Not when it only repeats the title.
                 val from = listOfNotNull(song.album.takeIf { album?.id != MusicParser.LOOSE && it.isNotBlank() && !sameTitle(it, song.title) }, album?.year?.toString())
@@ -89,16 +114,16 @@ internal fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: Player
             }
         }
         Row {
-            // That menu is somewhere else already.
-            val menu = @Composable { if (!style.header || wide) SongMenu(now, song, album, sheet, actions, onFindLyrics, onSleep, onEqualizer) }
-            if (style != PlayerStyle.APPLE) menu()
-            val liked = isLiked(song)
-            val spot = style == PlayerStyle.SPOTIFY
-            Round(if (spot) (if (liked) Icons.Rounded.CheckCircle else Icons.Rounded.AddCircleOutline) else if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Star", Modifier.semantics { stateDescription = if (liked) "On" else "Off" }, if (spot && liked) Green else null) { container.liked.toggle(song) }
+            // That menu is somewhere else already in some styles.
+            if (style != PlayerStyle.APPLE && (!style.header || wide)) menu()
+            star()
             if (style == PlayerStyle.APPLE) menu()
         }
     }
 }
+
+/** The artist and the buttons beside a large title. */
+internal val HeadRow = 48.dp
 
 @Composable
 internal fun SongMenu(now: NowPlaying, song: Song, album: Album?, sheet: PlayerSheet, actions: Actions, onFindLyrics: () -> Unit, onSleep: () -> Unit, onEqualizer: () -> Unit) {
@@ -110,7 +135,7 @@ internal fun SongMenu(now: NowPlaying, song: Song, album: Album?, sheet: PlayerS
 /** The circle is small, but what you can hit isn't. */
 @Composable
 internal fun Round(icon: ImageVector, label: String, modifier: Modifier = Modifier, tint: Color? = null, onClick: () -> Unit) = IconButton(onClick, modifier.size(width = 44.dp, height = 48.dp)) {
-    Box(Modifier.size(34.dp).background(Color.White.copy(alpha = if (LocalPlayerStyle.current == PlayerStyle.MB) 0.1f else 0f), CircleShape), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(if (LocalPlayerStyle.current == PlayerStyle.MB) 22.dp else 26.dp), tint = tint ?: LocalContentColor.current) }
+    Box(Modifier.size(34.dp).background(playerInk.copy(alpha = if (LocalPlayerStyle.current.own) 0.1f else 0f), CircleShape), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(if (LocalPlayerStyle.current.own) 22.dp else 26.dp), tint = tint ?: LocalContentColor.current) }
 }
 
 @Composable

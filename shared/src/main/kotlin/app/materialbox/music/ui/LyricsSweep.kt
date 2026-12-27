@@ -101,15 +101,15 @@ internal fun Modifier.sung(line: LyricLine, until: Long, text: SungText, color: 
     val edge = with(LocalDensity.current) { 14.dp.toPx() }
     val layout = text.layout
     val sweep = remember(line, until, layout, edge) { layout?.takeIf { it.layoutInput.text.text == line.words.joinToString("") { w -> w.text } }?.let { Sweep.of(line, until, it, edge) } }
-    val halo = rememberGraphicsLayer()
+    val halo = rememberGraphicsLayer(); val ink = playerInk
     val soft = with(LocalDensity.current) { 11.dp.toPx() }
     remember(halo, soft) { halo.renderEffect = BlurEffect(soft, soft, TileMode.Decal); soft }
-    return drawWithContent { if (layout == null || sweep == null || light() <= RESTING) drawContent() else glide(layout, sweep, at(), light(), edge, halo, color) }
+    return drawWithContent { if (layout == null || sweep == null || light() <= RESTING) drawContent() else glide(layout, sweep, at(), light(), edge, halo, color, ink) }
 }
 
-private fun ContentDrawScope.glide(text: TextLayoutResult, sweep: Sweep, at: Float, light: Float, edge: Float, halo: GraphicsLayer, color: Color) {
+private fun ContentDrawScope.glide(text: TextLayoutResult, sweep: Sweep, at: Float, light: Float, edge: Float, halo: GraphicsLayer, color: Color, ink: Color) {
     // As bright as the resting line at first, so nothing flickers when it comes forward.
-    val dim = Color.White.copy(alpha = ((RESTING + (WAITING - RESTING) * (light - RESTING) / (1 - RESTING)) / light).coerceIn(0f, 1f))
+    val dim = ink.copy(alpha = ((RESTING + (WAITING - RESTING) * (light - RESTING) / (1 - RESTING)) / light).coerceIn(0f, 1f))
     val piece = sweep.piece(at)
     if (piece == null) { drawText(text, dim); return }
     val x = sweep.x(piece, at); val way = if (piece.to < piece.from) -1 else 1
@@ -126,9 +126,9 @@ private fun ContentDrawScope.glide(text: TextLayoutResult, sweep: Sweep, at: Flo
     }
     for (r in 0 until text.lineCount) row(text, r) {
         when {
-            r < piece.row -> drawText(text, Color.White)
+            r < piece.row -> drawText(text, ink)
             r > piece.row -> drawText(text, dim)
-            else -> drawText(text, Brush.horizontalGradient(0f to Color.White, 1f to dim, startX = x - edge * way, endX = x + edge * way))
+            else -> drawText(text, Brush.horizontalGradient(0f to ink, 1f to dim, startX = x - edge * way, endX = x + edge * way))
         }
     }
 }

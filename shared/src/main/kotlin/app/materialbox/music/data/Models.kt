@@ -4,8 +4,8 @@ import kotlinx.serialization.Serializable
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
-/** Whose player the full player looks like. */
-enum class PlayerStyle(val label: String) { MB("MB Music"), SPOTIFY("Spotify"), TIDAL("Tidal"), APPLE("Apple Music") }
+/** How the full player looks: the app's own styles first, then those of other apps. */
+enum class PlayerStyle(val label: String) { MB("MB Music"), BLOOM("Bloom"), PAGE("Page"), HAZE("Haze"), MELT("Melt"), SPOTIFY("Spotify"), TIDAL("Tidal"), APPLE("Apple Music") }
 
 /** One download in the TorBox account, with only what the library needs. */
 @Serializable

@@ -1,5 +1,8 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
@@ -80,14 +83,14 @@ import app.materialbox.music.player.Repeat
 internal val LocalPlayerStyle = staticCompositionLocalOf { PlayerStyle.MB }
 
 /** The corners of the large cover, and of the small one beside lyrics and the queue. */
-internal val PlayerStyle.corner: Dp get() = when (this) { PlayerStyle.MB -> 28.dp; PlayerStyle.SPOTIFY -> 8.dp; PlayerStyle.TIDAL -> 0.dp; PlayerStyle.APPLE -> 12.dp }
-internal val PlayerStyle.smallCorner: Dp get() = when (this) { PlayerStyle.MB -> 12.dp; PlayerStyle.SPOTIFY -> 6.dp; PlayerStyle.TIDAL -> 0.dp; PlayerStyle.APPLE -> 8.dp }
-internal val PlayerStyle.side: Dp get() = when (this) { PlayerStyle.MB -> 22.dp; PlayerStyle.SPOTIFY -> 24.dp; PlayerStyle.TIDAL -> 20.dp; PlayerStyle.APPLE -> 28.dp }
+internal val PlayerStyle.corner: Dp get() = when (this) { PlayerStyle.SPOTIFY -> 8.dp; PlayerStyle.TIDAL, PlayerStyle.PAGE -> 0.dp; PlayerStyle.APPLE -> 12.dp; PlayerStyle.HAZE -> 22.dp; else -> 28.dp }
+internal val PlayerStyle.smallCorner: Dp get() = when (this) { PlayerStyle.SPOTIFY -> 6.dp; PlayerStyle.TIDAL -> 0.dp; PlayerStyle.APPLE -> 8.dp; PlayerStyle.HAZE -> 16.dp; else -> 12.dp }
+internal val PlayerStyle.side: Dp get() = when (this) { PlayerStyle.SPOTIFY, PlayerStyle.PAGE, PlayerStyle.HAZE, PlayerStyle.MELT -> 24.dp; PlayerStyle.TIDAL -> 20.dp; PlayerStyle.APPLE -> 28.dp; else -> 22.dp }
 /** These have a bar at the top, and the song menu outside the title. */
 internal val PlayerStyle.header get() = this == PlayerStyle.SPOTIFY || this == PlayerStyle.TIDAL
 
 /** Whether covers can come to life in it. */
-internal val PlayerStyle.moves get() = this == PlayerStyle.MB || this == PlayerStyle.APPLE
+internal val PlayerStyle.moves get() = this == PlayerStyle.MB || this == PlayerStyle.APPLE || this == PlayerStyle.MELT
 
 /** The cover's colour, dark enough for white text. */
 internal fun solid(seed: Int): Color {
@@ -195,13 +198,13 @@ internal fun ViewRow(view: PlayerView, now: NowPlaying, menu: (@Composable () ->
     val elsewhere = rememberElsewhere()
     @Composable fun part(p: PlayerView, disc: Boolean = false) = ViewIcon(p, view == p, p == PlayerView.CONNECT && elsewhere != null, elsewhere?.name, disc) { onView(p) }
     val style = LocalPlayerStyle.current
-    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), if (style == PlayerStyle.APPLE) Arrangement.SpaceEvenly else Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), if (style == PlayerStyle.APPLE || style.own) Arrangement.SpaceEvenly else Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
         when (style) {
-            PlayerStyle.APPLE -> {
+            PlayerStyle.APPLE, PlayerStyle.BLOOM, PlayerStyle.PAGE, PlayerStyle.HAZE, PlayerStyle.MELT -> {
                 part(PlayerView.LYRICS); part(PlayerView.CONNECT)
                 Box {
                     part(PlayerView.QUEUE)
-                    if (now.repeat != Repeat.OFF) Box(Modifier.align(Alignment.TopEnd).size(18.dp).background(Color.White.copy(alpha = 0.25f), CircleShape), contentAlignment = Alignment.Center) {
+                    if (now.repeat != Repeat.OFF) Box(Modifier.align(Alignment.TopEnd).size(18.dp).background(playerInk.copy(alpha = 0.25f), CircleShape), contentAlignment = Alignment.Center) {
                         Icon(if (now.repeat == Repeat.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat, null, Modifier.size(12.dp))
                     }
                 }
@@ -229,16 +232,16 @@ private fun ViewIcon(view: PlayerView, on: Boolean, lit: Boolean, device: String
     Modifier.size(48.dp).clip(CircleShape).toggleable(on, role = Role.Button) { onClick() }.semantics { contentDescription = view.label; if (lit && device != null) stateDescription = "Playing on $device" },
     contentAlignment = Alignment.Center,
 ) {
-    Box(Modifier.size(if (disc) 40.dp else 36.dp).background(if (on) Color.White.copy(alpha = 0.9f) else if (disc) Disc else Color.Transparent, if (disc) CircleShape else RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-        Icon(view.icon!!, null, Modifier.size(if (disc) 21.dp else 24.dp), tint = if (on) Night else if (lit) lit() else Color.White.copy(alpha = 0.85f))
+    Box(Modifier.size(if (disc) 40.dp else 36.dp).background(if (on) playerInk.copy(alpha = 0.9f) else if (disc) Disc else Color.Transparent, if (disc) CircleShape else RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+        Icon(view.icon!!, null, Modifier.size(if (disc) 21.dp else 24.dp), tint = if (on) playerPaper else if (lit) lit() else playerInk.copy(alpha = 0.85f))
     }
 }
 
 /** A small drawing of each style to choose from. */
 @Composable
-internal fun StylePicker(chosen: PlayerStyle?, onChoose: (PlayerStyle) -> Unit) = Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).selectableGroup(), Arrangement.spacedBy(10.dp)) {
+internal fun StylePicker(chosen: PlayerStyle?, onChoose: (PlayerStyle) -> Unit) = Column(Modifier.fillMaxWidth().padding(vertical = 8.dp).selectableGroup(), Arrangement.spacedBy(12.dp)) {
     val scheme = MaterialTheme.colorScheme
-    PlayerStyle.entries.forEach { s ->
+    PlayerStyle.entries.chunked(4).forEach { row -> Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { row.forEach { s ->
         val on = s == chosen
         Column(
             Modifier.weight(1f).widthIn(max = 108.dp).clip(MaterialTheme.shapes.medium).selectable(on, role = Role.RadioButton) { onChoose(s) }.padding(3.dp),
@@ -246,8 +249,46 @@ internal fun StylePicker(chosen: PlayerStyle?, onChoose: (PlayerStyle) -> Unit) 
         ) {
             Canvas(
                 Modifier.widthIn(max = 102.dp).fillMaxWidth().aspectRatio(0.52f).border(if (on) 2.dp else 1.dp, if (on) scheme.primary else scheme.outlineVariant, RoundedCornerShape(14.dp)).padding(if (on) 4.dp else 1.dp).clip(RoundedCornerShape(if (on) 10.dp else 13.dp)),
-            ) { sketch(s, scheme.primary) }
+            ) { if (s.own && s != PlayerStyle.MB) sketchOwn(s, scheme.primary) else sketch(s, scheme.primary) }
             Text(s.label, style = MaterialTheme.typography.labelMedium, color = if (on) scheme.primary else scheme.onSurfaceVariant, textAlign = TextAlign.Center, maxLines = 2)
+        }
+    } } }
+}
+
+private fun DrawScope.sketchOwn(style: PlayerStyle, seed: Color) {
+    val w = size.width; val h = size.height
+    val page = lerp(seed, Color.White, 0.72f); val dark = lerp(seed, Color.Black, 0.78f)
+    val ink = if (style.toned) dark else Color.White; val soft = ink.copy(alpha = 0.3f); val tile = ink.copy(alpha = 0.14f)
+    fun box(x: Float, y: Float, bw: Float, bh: Float, color: Color, corner: Float = bh * h / 2) = drawRoundRect(color, Offset(x * w, y * h), Size(bw * w, bh * h), CornerRadius(corner))
+    fun dots() { for (x in listOf(0.24f, 0.5f, 0.76f)) drawCircle(soft, 0.03f * w, Offset(x * w, 0.93f * h)) }
+    fun tiles(y: Float) { val part = 0.26f; box(0.08f, y, part, 0.09f, tile, 0.07f * w); box(0.36f, y, 0.28f, 0.09f, ink); box(0.66f, y, part, 0.09f, tile, 0.07f * w) }
+    val art = listOf(lerp(seed, Color.White, 0.35f), seed)
+    fun flower(petals: Int, part: Float, at: Offset) = (Blossom(petals).createOutline(Size(part * w, part * w), layoutDirection, this) as Outline.Generic).path.apply { translate(at - Offset(part * w / 2, part * w / 2)) }
+    when (style) {
+        PlayerStyle.BLOOM -> {
+            drawRect(Brush.verticalGradient(listOf(lerp(seed, Color.Black, 0.5f), Night, lerp(seed, Color.Black, 0.6f))))
+            val middle = Offset(w / 2, 0.29f * h)
+            drawPath(flower(12, 0.7f, middle), Brush.linearGradient(art, middle - Offset(w / 3, w / 3), middle + Offset(w / 3, w / 3)))
+            drawPath(flower(12, 0.86f, middle), soft, style = Stroke(0.022f * w)); clipRect(left = w / 2, bottom = middle.y + 0.2f * w) { drawPath(flower(12, 0.86f, middle), Color.White, style = Stroke(0.03f * w)) }
+            box(0.24f, 0.6f, 0.52f, 0.022f, ink); box(0.33f, 0.64f, 0.34f, 0.015f, soft)
+            drawPath(flower(9, 0.26f, Offset(w / 2, 0.79f * h)), Color.White); drawCircle(tile, 0.1f * w, Offset(0.22f * w, 0.79f * h)); drawCircle(tile, 0.1f * w, Offset(0.78f * w, 0.79f * h)); dots()
+        }
+        PlayerStyle.PAGE -> {
+            drawRect(page); box(0.08f, 0.055f, 0.3f, 0.015f, soft); box(0.08f, 0.1f, 0.62f, 0.045f, ink, 0.02f * w); box(0.08f, 0.16f, 0.76f, 0.045f, ink, 0.02f * w)
+            drawRect(Brush.linearGradient(art, Offset(0f, 0.25f * h), Offset(w, 0.62f * h)), Offset(0f, 0.25f * h), Size(w, 0.37f * h))
+            box(0.08f, 0.68f, 0.84f, 0.015f, soft); box(0.08f, 0.68f, 0.34f, 0.015f, ink); tiles(0.745f); box(0.08f, 0.875f, 0.84f, 0.05f, tile)
+        }
+        PlayerStyle.HAZE -> {
+            drawRect(dark); drawRect(Brush.radialGradient(listOf(lerp(seed, Color.Black, 0.15f), Color.Transparent), Offset(0.75f * w, 0.42f * h), 0.95f * w))
+            drawRoundRect(Brush.linearGradient(art, Offset(0.08f * w, 0.06f * h), Offset(0.3f * w, 0.17f * h)), Offset(0.08f * w, 0.06f * h), Size(0.22f * w, 0.22f * w), CornerRadius(0.06f * w))
+            for ((i, part) in listOf(0.5f, 0.66f, 0.58f).withIndex()) box(0.08f, 0.39f + 0.075f * i, part, 0.055f, ink, 0.02f * w)
+            box(0.08f, 0.63f, 0.36f, 0.016f, soft); box(0.08f, 0.7f, 0.84f, 0.012f, soft); box(0.08f, 0.7f, 0.34f, 0.012f, ink)
+            box(0.08f, 0.76f, 0.84f, 0.1f, Color.White.copy(alpha = 0.2f)); for (x in listOf(0.24f, 0.5f, 0.76f)) drawCircle(ink, 0.03f * w, Offset(x * w, 0.81f * h)); dots()
+        }
+        else -> {
+            drawRect(page); drawRect(Brush.verticalGradient(0f to seed, 0.6f to art[0], 1f to page, endY = 0.55f * h), size = Size(w, 0.55f * h))
+            box(0.08f, 0.51f, 0.5f, 0.04f, ink, 0.02f * w); box(0.08f, 0.562f, 0.64f, 0.04f, ink, 0.02f * w); box(0.08f, 0.625f, 0.34f, 0.015f, soft)
+            box(0.08f, 0.69f, 0.84f, 0.015f, soft); box(0.08f, 0.69f, 0.34f, 0.015f, ink); tiles(0.755f); dots()
         }
     }
 }
@@ -263,7 +304,7 @@ private fun DrawScope.sketch(style: PlayerStyle, seed: Color) {
         PlayerStyle.MB -> drawRect(Brush.verticalGradient(listOf(tone, Night, tone)))
         PlayerStyle.SPOTIFY -> drawRect(Brush.verticalGradient(listOf(tone, lerp(tone, Night, 0.8f))))
         PlayerStyle.TIDAL -> drawRect(tone)
-        PlayerStyle.APPLE -> drawRect(Brush.verticalGradient(listOf(seed, tone, lerp(tone, Night, 0.4f))))
+        else -> drawRect(Brush.verticalGradient(listOf(seed, tone, lerp(tone, Night, 0.4f))))
     }
     val edge = when (style) { PlayerStyle.TIDAL -> 0.06f; PlayerStyle.APPLE -> 0.11f; else -> 0.08f }
     val wide = 1 - edge * 2

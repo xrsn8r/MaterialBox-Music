@@ -142,7 +142,7 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
     override fun next() = with { it.seekToNextMediaItem(); wake(it) }
     override fun previous() = with { it.seekToPrevious(); wake(it) }
     override fun skipTo(index: Int) = with { it.seekToDefaultPosition(index); wake(it); it.play() }
-    override fun seekTo(ms: Long) = with { it.seekTo(ms) }
+    override fun seekTo(ms: Long) { if (controller == null) pretended = ms; with { it.seekTo(ms) } }
     override fun shuffle(on: Boolean) = with { it.shuffleModeEnabled = on }
     override fun repeat(to: Int) = with { it.repeatMode = to }
     fun stop() = with { startOver(); it.stop(); it.clearMediaItems() }

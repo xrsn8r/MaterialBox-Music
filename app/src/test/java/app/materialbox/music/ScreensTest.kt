@@ -1128,11 +1128,12 @@ class ScreensTest {
         val clip = compose.onNodeWithTag("clip").fetchSemanticsNode(); val page = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode()
         assertEquals("From edge to edge", page.size.width, clip.size.width); assertEquals("From the very top", 0f, clip.positionInRoot.y, 1f)
         now = now.copy(playing = false); until { look(100); clipPlays == false }; val seen = pictures; look(500); assertEquals("Rests while paused", seen, pictures); now = now.copy(playing = true)
-        for (still in listOf(PlayerStyle.SPOTIFY, PlayerStyle.TIDAL)) {
+        for (still in listOf(PlayerStyle.SPOTIFY, PlayerStyle.TIDAL, PlayerStyle.BLOOM, PlayerStyle.PAGE, PlayerStyle.HAZE)) {
             container.scope.launch { container.settings.setPlayerStyle(still) }; until { look(100); container.settings.prefs.value?.playerStyle == still && clipPlays == null }
             look(1_000); assertNull("$still keeps still", clipPlays)
         }
         container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.APPLE) }; until { look(100); clipPlays == true }; look(1_500); shot("moving-player-apple")
+        container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.MELT) }; until { look(100); container.settings.prefs.value?.playerStyle == PlayerStyle.MELT && clipPlays == true }; look(1_500); shot("moving-player-melt")
         container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.MB) }; until { look(100); container.settings.prefs.value?.playerStyle == PlayerStyle.MB && clipPlays == true }
         compose.onNodeWithText("Lyrics").performClick(); until { look(100); clipPlays == null }; look(1_500); shot("moving-player-lyrics")
         compose.onNodeWithText("Lyrics").performClick(); until { look(100); clipPlays == true }
@@ -1191,6 +1192,9 @@ class ScreensTest {
     @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
     @Test fun playerStylesSideways() = styles("wide")
 
+    @Config(qualifiers = "w340dp-h620dp-xhdpi")
+    @Test fun playerStylesOnASmallPhone() = styles("small")
+
     @Test fun choosingAPlayerStyle() {
         show { AppRoot(signedIn = true) }; signIn()
         compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle()
@@ -1202,6 +1206,7 @@ class ScreensTest {
     }
 
     private fun styles(prefix: String) {
+        var bright = false
         container.scope.launch { container.signIn("tok") }
         until { container.library.state.value.albums.size == names.size }
         val album = container.library.state.value.albums[1]
@@ -1209,7 +1214,7 @@ class ScreensTest {
         fun style(s: PlayerStyle) { container.scope.launch { container.settings.setPlayerStyle(s) }; until { container.settings.prefs.value?.playerStyle == s } }
         style(PlayerStyle.MB)
         show {
-            val sheet = rememberPlayerSheet(); LaunchedEffect(Unit) { sheet.open.snapTo(1f) }
+            val sheet = rememberPlayerSheet(); LaunchedEffect(Unit) { sheet.open.snapTo(1f) }; bright = sheet.light
             val now by container.player.now.collectAsState()
             Box { NowPlayingPage(now, container.library.state.collectAsState().value.songs.getValue(now.queue[now.index]), sheet, 2673f, Actions({}, {}, { _, _, _ -> })) }
         }
@@ -1217,7 +1222,7 @@ class ScreensTest {
         fun has(label: String) = compose.onAllNodes(hasContentDescription(label) or hasText(label)).fetchSemanticsNodes().isNotEmpty()
         until { compose.mainClock.advanceTimeBy(100); container.library.coverFile(album.id).exists() }
         for (s in PlayerStyle.entries) {
-            style(s); look(); shot("$prefix-${s.name.lowercase()}")
+            style(s); look(); shot("$prefix-${s.name.lowercase()}"); if (!s.name.let { it == "PAGE" || it == "MELT" }) assertFalse("$s is dark", bright)
             val kinds = listOf(FileSound("FLAC", true, hiRes = true), FileSound("MP3", false, kbps = 320), FileSound("MP3", false, kbps = 128))
             if (s == PlayerStyle.MB && prefix == "style") {
                 val before = container.player.now.value
@@ -1225,8 +1230,8 @@ class ScreensTest {
                 container.own.pretend(before, positionMs = 29_000); look()
             }
             // There the lyrics are on a card below the rest.
-            val card = s == PlayerStyle.SPOTIFY && prefix == "style"
-            if (card) { assertFalse(has("Lyrics")); compose.onNodeWithText("Show lyrics").performScrollTo(); look(); shot("style-spotify-card") }
+            val card = s == PlayerStyle.SPOTIFY && prefix != "wide"
+            if (card) { assertFalse(has("Lyrics")); compose.onNodeWithText("Show lyrics").performScrollTo(); look(); shot("$prefix-spotify-card") }
             for (label in listOf("Previous", "Pause", "Next", "Position", "Sound quality: Lossless", "Star", "More", if (card) "Show lyrics" else "Lyrics", "Queue", "Connect", "Close player")) assertTrue("$s has $label", has(label))
             compose.onNodeWithContentDescription("Position").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(0.13f) }
             if (card) compose.onNodeWithText("Show lyrics").performScrollTo().performClick() else compose.onNode(hasContentDescription("Lyrics") or hasText("Lyrics")).performClick()
@@ -1236,6 +1241,78 @@ class ScreensTest {
             else compose.onNode(hasContentDescription("Lyrics") or hasText("Lyrics")).performClick(); look()
         }
         style(PlayerStyle.MB)
+    }
+
+    /** Page and Melt take the cover's colour, and everything on a white one has to be dark. */
+    @Test fun aWhiteCoverMakesAWhitePlayer() {
+        container.scope.launch { container.signIn("tok"); container.settings.setPlayerStyle(PlayerStyle.PAGE) }
+        until { container.library.state.value.albums.size == names.size && container.settings.prefs.value?.playerStyle == PlayerStyle.PAGE }
+        val album = container.library.state.value.albums[1]; val file = container.library.coverFile(container.library.keyOf(album))
+        kotlinx.coroutines.runBlocking { container.library.cover(album) }; assertTrue(file.exists())
+        val bitmap = android.graphics.Bitmap.createBitmap(300, 300, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(bitmap).apply { drawColor(0xFFF1F0EE.toInt()); val p = android.graphics.Paint().apply { color = 0xFF33363C.toInt(); isAntiAlias = true }; drawOval(40f, 130f, 260f, 190f, p); p.color = 0xFFC8452F.toInt(); drawCircle(170f, 118f, 34f, p) }
+        file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+        container.own.pretend(NowPlaying(album.songs.map { it.id }, 1, durationMs = 224_000, playing = true), positionMs = 29_000)
+        lateinit var sheet: app.materialbox.music.ui.PlayerSheet
+        show(ThemeMode.DARK) {
+            sheet = rememberPlayerSheet(); LaunchedEffect(Unit) { sheet.open.snapTo(1f) }
+            val now by container.player.now.collectAsState()
+            NowPlayingPage(now, container.library.state.collectAsState().value.songs.getValue(now.queue[now.index]), sheet, 2673f, Actions({}, {}, { _, _, _ -> }))
+        }
+        fun look() = repeat(8) { compose.mainClock.advanceTimeBy(300); Thread.sleep(40); shadowOf(Looper.getMainLooper()).idle() }
+        for (s in listOf(PlayerStyle.PAGE, PlayerStyle.MELT)) {
+            container.scope.launch { container.settings.setPlayerStyle(s) }; until { look(); container.settings.prefs.value?.playerStyle == s && sheet.light }; look(); shot("white-${s.name.lowercase()}")
+            for (v in listOf("Lyrics", "Queue", "Connect")) {
+                compose.onNode(hasContentDescription(v) or hasText(v)).performClick(); look(); if (v == "Lyrics") until { look(); compose.onAllNodesWithText("And the rain came down on the depot").fetchSemanticsNodes().isNotEmpty() }
+                look(); shot("white-${s.name.lowercase()}-${v.lowercase()}"); assertTrue(sheet.light)
+            }
+            compose.onNode(hasContentDescription("Connect") or hasText("Connect")).performClick(); look()
+        }
+        compose.onNodeWithContentDescription("More").performClick(); look(); shot("white-menu")
+        container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.HAZE) }; until { look(); !sheet.light }
+        container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.MB) }; until { container.settings.prefs.value?.playerStyle == PlayerStyle.MB }
+    }
+
+    /** The seek bar around the cover takes a finger that follows it, and leaves the others to the cover and the page. */
+    @Test fun theRingAroundTheCover() {
+        container.scope.launch { container.signIn("tok"); container.settings.setPlayerStyle(PlayerStyle.BLOOM) }
+        until { container.library.state.value.albums.size == names.size && container.settings.prefs.value?.playerStyle == PlayerStyle.BLOOM }
+        val album = container.library.state.value.albums[1]
+        container.own.pretend(NowPlaying(album.songs.map { it.id }, 1, durationMs = 200_000, playing = false), positionMs = 20_000)
+        lateinit var sheet: app.materialbox.music.ui.PlayerSheet
+        show {
+            sheet = rememberPlayerSheet(); LaunchedEffect(Unit) { sheet.open.snapTo(1f) }
+            val now by container.player.now.collectAsState()
+            NowPlayingPage(now, container.library.state.collectAsState().value.songs.getValue(now.queue[now.index]), sheet, 2673f, Actions({}, {}, { _, _, _ -> }))
+        }
+        fun look() = repeat(8) { compose.mainClock.advanceTimeBy(300); Thread.sleep(30); shadowOf(Looper.getMainLooper()).idle() }
+        fun part() = compose.onNodeWithContentDescription("Position").fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo].current
+        until { look(); compose.onAllNodesWithContentDescription("Position").fetchSemanticsNodes().isNotEmpty() }; look()
+        val ring = compose.onNodeWithContentDescription("Position")
+        fun androidx.compose.ui.test.TouchInjectionScope.at(turn: Float, r: Float = 0.89f): Offset { val a = turn * 2 * Math.PI.toFloat(); return center + Offset(kotlin.math.sin(a), -kotlin.math.cos(a)) * (width / 2 * r) }
+        ring.performTouchInput { down(at(0.1f)); for (i in 11..30) moveTo(at(i / 100f)) }; look()
+        assertEquals("Follows the finger", 0.3f, part(), 0.02f); shot("style-bloom-held")
+        ring.performTouchInput { up() }; look()
+        assertEquals("Goes there", 60_000f, container.player.positionMs.toFloat(), 4_000f)
+        ring.performTouchInput { down(at(0.5f)); up() }; look()
+        assertEquals("A tap goes there too", 100_000f, container.player.positionMs.toFloat(), 4_000f)
+        ring.performTouchInput { down(at(0.9f)); for (i in 91..99) moveTo(at(i / 100f)); moveTo(at(0.05f)); moveTo(at(0.1f)) }; look()
+        assertTrue("Stops at the end ${part()}", part() > 0.95f); ring.performTouchInput { cancel() }; look()
+        val before = container.player.positionMs
+        ring.performTouchInput { swipe(center, center + Offset(60f, 0f), 200) }; look(); assertEquals("Not in the middle", before, container.player.positionMs)
+        ring.performTouchInput { swipe(at(0f), at(0f) + Offset(0f, 1_500f), 200) }; look()
+        assertEquals("Pulled down across it, the page closes", 0f, sheet.open.value); assertEquals(before, container.player.positionMs)
+        container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.MB) }; until { container.settings.prefs.value?.playerStyle == PlayerStyle.MB }
+    }
+
+    @Test fun titlesKeepTheirWordsWhole() {
+        assertTrue(app.materialbox.music.ui.splits("Saltwind", 4)); assertFalse(app.materialbox.music.ui.splits("Salt wind", 5)); assertFalse(app.materialbox.music.ui.splits("Salt-wind", 5)); assertFalse(app.materialbox.music.ui.splits("海辺の町", 2))
+        val sizes = HashMap<String, app.materialbox.music.ui.Heading>()
+        val titles = listOf("Rain", "Rain on the Depot", "Incomprehensibilities", "The Long Way Round to the Harbour and Back Again, Before the Lights Go Out (feat. Ivy Lane)")
+        show { titles.forEach { t -> sizes[t] = app.materialbox.music.ui.rememberHeading(t, PlayerStyle.PAGE, 363.dp, 180.dp) } }
+        fun size(t: String) = sizes.getValue(t).style.fontSize.value
+        assertTrue("Short ones are large", size("Rain") > 55 && size("Rain") == size("Rain on the Depot")); assertTrue("Room for one line", sizes.getValue("Rain").height < sizes.getValue("Rain on the Depot").height)
+        assertTrue("${size(titles[2])}", size(titles[2]) in 27f..50f); assertEquals(26f, size(titles[3]), 0.5f)
     }
 
     @Test fun theLyricsCardAndTheSheet() {

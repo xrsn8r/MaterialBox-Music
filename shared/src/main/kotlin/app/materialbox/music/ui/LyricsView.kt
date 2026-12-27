@@ -100,16 +100,16 @@ internal fun LyricsView(now: NowPlaying, song: Song, onFind: () -> Unit) {
     var tries by remember { mutableIntStateOf(0) }
     val got = rememberLyrics(now, song, artist, tries)
     val words = got?.getOrNull()?.lyrics
-    val find: @Composable () -> Unit = { TextButton(onFind) { Text("Search lyrics", color = Color.White) } }
+    val find: @Composable () -> Unit = { TextButton(onFind) { Text("Search lyrics", color = playerInk) } }
     when {
-        got == null -> Centred { LoadingIndicator(color = Color.White) }
-        got.isFailure -> Centred { Say("Couldn't look up the lyrics", "Check your connection."); TextButton({ tries++ }) { Text("Try again", color = Color.White) } }
+        got == null -> Centred { LoadingIndicator(color = playerInk) }
+        got.isFailure -> Centred { Say("Couldn't look up the lyrics", "Check your connection."); TextButton({ tries++ }) { Text("Try again", color = playerInk) } }
         words == null && got.getOrNull()?.unsure == true -> Centred { Say("Not sure about the lyrics", "Some were found, but they may be for another song."); find() }
         words == null -> Centred { Say("No lyrics for this song", if (artist == null) "The app doesn't know who it's by." else null); find() }
         words.instrumental -> Centred { Say("Just the music", "This one has no words."); find() }
         words.timed -> TimedLines(now, words, onFind)
         else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 28.dp, vertical = 28.dp)) {
-            itemsIndexed(words.lines) { _, l -> Text(l.text, Modifier.padding(vertical = 3.dp), style = MaterialTheme.typography.titleLarge.copy(lineHeight = 30.sp), color = Color.White.copy(alpha = 0.9f)) }
+            itemsIndexed(words.lines) { _, l -> Text(l.text, Modifier.padding(vertical = 3.dp), style = MaterialTheme.typography.titleLarge.copy(lineHeight = 30.sp), color = playerInk.copy(alpha = 0.9f)) }
             item { Source("Not timed. From ${words.source ?: "LRCLIB"}", onFind) }
         }
     }
@@ -129,7 +129,7 @@ private fun Say(title: String, more: String?) {
 @Composable
 private fun Source(text: String, onFind: () -> Unit, side: Dp = 0.dp) = Column(Modifier.padding(start = side, top = 24.dp)) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = Soft)
-    TextButton(onFind, contentPadding = PaddingValues(0.dp)) { Text("Not the right ones?", color = Color.White) }
+    TextButton(onFind, contentPadding = PaddingValues(0.dp)) { Text("Not the right ones?", color = playerInk) }
 }
 
 /** Which lines are being sung, as [Lyrics.singing] gives them. [onLook] gets the time in the song whenever that's looked at. */
@@ -242,7 +242,7 @@ private val FADED = floatArrayOf(RESTING, 0.3f, 0.22f, 0.15f, 0.1f)
 
 /** A part without words. The dots light up one after the other until the singing goes on. */
 @Composable
-private fun Dots(modifier: Modifier, gone: Float, ink: Color = Color.White) = Row(modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+private fun Dots(modifier: Modifier, gone: Float, ink: Color = playerInk) = Row(modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
     repeat(3) { i ->
         val light by animateFloatAsState(0.4f + 0.6f * (gone * 3 - i + 0.35f).coerceIn(0f, 1f), tween(300, easing = LinearEasing), label = "dot")
         Box(Modifier.size(8.dp).graphicsLayer { alpha = light }.background(ink, CircleShape))
@@ -262,6 +262,6 @@ private fun Line(line: LyricLine, until: Long, current: Boolean, room: Dp, far: 
     Text(
         line.text,
         frame.then(if (at != null && line.words.isNotEmpty()) Modifier.sung(line, until, text, accent(), { light }, at) else Modifier),
-        style = MaterialTheme.typography.headlineMedium.copy(lineHeight = 36.sp, textDirection = TextDirection.Content), color = Color.White, textAlign = if (line.guest) TextAlign.End else TextAlign.Start, onTextLayout = { text.layout = it },
+        style = MaterialTheme.typography.headlineMedium.copy(lineHeight = 36.sp, textDirection = TextDirection.Content), color = playerInk, textAlign = if (line.guest) TextAlign.End else TextAlign.Start, onTextLayout = { text.layout = it },
     )
 }

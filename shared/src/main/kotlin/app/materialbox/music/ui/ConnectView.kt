@@ -81,13 +81,13 @@ private fun Device(device: ConnectDevice, state: ConnectState, now: NowPlaying, 
     val chosen = device.id == state.elsewhere?.id || device.self && state.elsewhere == null
     val moving = device.id == state.moving
     Row(
-        Modifier.fillMaxWidth().background(if (chosen) Color.White.copy(alpha = 0.1f) else Color.Transparent).clickable(enabled = !chosen && !moving, onClickLabel = "Play here", role = Role.Button, onClick = onChoose)
+        Modifier.fillMaxWidth().background(if (chosen) playerInk.copy(alpha = 0.1f) else Color.Transparent).clickable(enabled = !chosen && !moving, onClickLabel = "Play here", role = Role.Button, onClick = onChoose)
             .semantics { selected = chosen }.padding(horizontal = 28.dp).height(72.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(Modifier.size(46.dp).background(if (chosen) accent() else Color.White.copy(alpha = 0.08f), CircleShape), contentAlignment = Alignment.Center) {
-            if (moving) LoadingIndicator(Modifier.size(34.dp), color = Color.White)
-            else Icon(if (device.phone) Icons.Rounded.Smartphone else Icons.Rounded.Computer, null, Modifier.size(24.dp), tint = if (chosen) MaterialTheme.colorScheme.surfaceContainerLowest else Color.White)
+        Box(Modifier.size(46.dp).background(if (chosen) accent() else playerInk.copy(alpha = 0.08f), CircleShape), contentAlignment = Alignment.Center) {
+            if (moving) LoadingIndicator(Modifier.size(34.dp), color = playerInk)
+            else Icon(if (device.phone) Icons.Rounded.Smartphone else Icons.Rounded.Computer, null, Modifier.size(24.dp), tint = if (chosen) playerPaper else playerInk)
         }
         Column(Modifier.weight(1f)) {
             Text(device.name, style = MaterialTheme.typography.bodyLarge, fontWeight = if (chosen) FontWeight.SemiBold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)

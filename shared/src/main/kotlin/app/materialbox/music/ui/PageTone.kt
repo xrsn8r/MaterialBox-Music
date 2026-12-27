@@ -93,12 +93,16 @@ internal object PageTone {
 
     fun isLight(page: Color) = Hct.fromInt(page.toArgb()).tone > MIDDLE
 
+    /** For text on it. It has a hint of the page's own hue, so it isn't as hard as real black or white. */
+    fun ink(page: Color): Color {
+        val hue = Hct.fromInt(page.toArgb()); val light = isLight(page)
+        return Color(Hct.from(hue.hue, minOf(hue.chroma, if (light) 12.0 else 6.0), if (light) 8.0 else 98.0).toInt())
+    }
+
     /** Everything that stands on it: one ink, in a few strengths. */
     fun scheme(page: Color, seed: Int?): ColorScheme {
         val light = isLight(page)
-        val hue = Hct.fromInt(page.toArgb())
-        // A hint of the page's own hue, so it isn't as hard as real black or white.
-        val ink = Color(Hct.from(hue.hue, minOf(hue.chroma, if (light) 12.0 else 6.0), if (light) 8.0 else 98.0).toInt())
+        val ink = ink(page)
         fun on(part: Float) = lerp(page, ink, part)
         return ArtworkColors.scheme(seed ?: page.toArgb(), !light, colourless = seed == null).copy(
             primary = ink, onPrimary = page, primaryContainer = on(0.16f), onPrimaryContainer = ink,
