@@ -46,6 +46,7 @@ internal fun LikedCover(size: Dp, shape: Shape) = Box(
 
 @Composable
 fun LikedScreen(padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
+    val actions = remember(actions) { actions.from(Pick.LIKED) }
     val container = LocalAppContainer.current
     val state by container.library.state.collectAsStateWithLifecycle()
     val addons by container.addons.installed.collectAsStateWithLifecycle()

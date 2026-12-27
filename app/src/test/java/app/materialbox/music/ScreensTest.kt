@@ -77,6 +77,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import app.materialbox.music.connect.ConnectDevice
 import app.materialbox.music.connect.ConnectState
@@ -221,8 +222,9 @@ class ScreensTest {
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    private var blackTheme = false
     private fun show(mode: ThemeMode = ThemeMode.DARK, content: @Composable () -> Unit) = compose.setContent {
-        CompositionLocalProvider(LocalAppContainer provides container, LocalSheetBackdrop provides SheetBackdrop()) { MusicTheme(mode) { Surface(Modifier.fillMaxSize()) { content() } } }
+        CompositionLocalProvider(LocalAppContainer provides container, LocalSheetBackdrop provides SheetBackdrop()) { MusicTheme(mode, blackTheme) { Surface(Modifier.fillMaxSize()) { content() } } }
     }
 
     private fun until(done: () -> Boolean) {
@@ -269,7 +271,7 @@ class ScreensTest {
         show { AppRoot(signedIn = true) }
         signIn()
         until { compose.waitForIdle(); container.newReleases.found.value.size == 5 && !container.newReleases.busy.value }; settle()
-        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("New releases")); settle(); shot("home-releases")
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("New releases")); compose.onAllNodes(hasScrollToNodeAction()).onFirst().performTouchInput { swipeUp(centerY, centerY - 700f, 400) }; settle(); shot("home-releases")
         assertEquals("What you have isn't offered", listOf("Every Lamp in the House", "Tall Grass", "Nightswimmers", "Salt Roads"), container.newReleases.found.value.map { it.title } - "Night Bus")
         compose.onNodeWithText("See all").performClick(); settle(); compose.mainClock.advanceTimeBy(1_500); settle()
         shows("This week"); shows("Tall Grass"); shot("releases"); assertTrue(compose.onAllNodes(hasText("In your library", substring = true)).fetchSemanticsNodes().isNotEmpty())
@@ -322,7 +324,8 @@ class ScreensTest {
         val album = container.library.state.value.albums.first { it.title == "Paper Boats" }
         fun back() { compose.onAllNodesWithContentDescription("Back").onLast().performScrollTo().performClick(); settle(); compose.mainClock.advanceTimeBy(1_000); settle() }
         back(); compose.onNode(hasContentDescription("Home") or hasText("Home")).performClick(); settle()
-        compose.onAllNodesWithText("Paper Boats").onFirst().performScrollTo().performClick(); wait("Rain on the Depot"); compose.mainClock.advanceTimeBy(1_500); settle(); shot("album-add")
+        // The pill shows it, and its title opens it.
+        repeat(2) { compose.onAllNodesWithText("Paper Boats").onFirst().performClick(); settle(); compose.mainClock.advanceTimeBy(1_000); settle() }; wait("Rain on the Depot"); compose.mainClock.advanceTimeBy(1_500); settle(); shot("album-add")
         compose.onNodeWithContentDescription("Options for Rain on the Depot").performScrollTo().performClick(); settle()
         text("Add to playlist").performClick(); wait("Late trains"); compose.mainClock.advanceTimeBy(1_000); settle()
         text("Late trains").performClick(); until { compose.waitForIdle(); titles() == listOf("Rain on the Depot") }; settle()
@@ -562,14 +565,54 @@ class ScreensTest {
         signIn()
         until { container.playlists.all.value.size == 2 && container.library.state.value.songs.isNotEmpty() }
         container.liked.toggle(container.library.state.value.songs.values.first())
-        val quiet = container.library.state.value.albums.first { it.artist == "Quiet Machines" }
+        val quiet = container.library.state.value.albums.first { it.artist == "Saltwind" }
         kotlinx.coroutines.runBlocking { container.settings.playedAlbum(quiet.id) }
-        shows("Liked Songs"); settle(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("home-shortcuts")
-        until { compose.waitForIdle(); compose.onAllNodesWithText(container.library.state.value.album(quiet.id)!!.title).fetchSemanticsNodes().isNotEmpty() }
-        assertEquals("Two lists, Liked Songs and five albums", 1, compose.onAllNodesWithText("Paper Boats").fetchSemanticsNodes().size)
-        compose.onNodeWithText("Late trains").performClick(); compose.mainClock.advanceTimeBy(1_500); settle()
+        val title = container.library.state.value.album(quiet.id)!!.title
+        fun big(name: String) = until { compose.waitForIdle(); compose.onAllNodes(hasContentDescription("Play $name")).fetchSemanticsNodes().isNotEmpty() }
+        fun rest() { compose.mainClock.advanceTimeBy(1_500); settle() }
+        fun swipe(by: Float) { compose.onNodeWithContentDescription("Play ", substring = true).assertExists(); compose.onRoot().performTouchInput { down(center.copy(x = width * (0.5f - by / 2), y = height * 0.3f)); repeat(8) { advanceEventTime(60); moveBy(androidx.compose.ui.geometry.Offset(width * by / 8, 0f)) }; advanceEventTime(400); moveBy(androidx.compose.ui.geometry.Offset(1f, 0f)); advanceEventTime(400) } }
+        // What was played last is open, and the others are pills.
+        big(title); rest(); shot("home-front")
+        assertEquals(1, compose.onAllNodesWithText(title).fetchSemanticsNodes().size)
+        swipe(-0.5f); compose.waitForIdle(); shot("home-front-swiping"); compose.onRoot().performTouchInput { up() }; rest()
+        big("Liked Songs"); shot("home-front-liked")
+        // A short drag goes back, and the other way leads around to the last one.
+        swipe(-0.2f); compose.onRoot().performTouchInput { up() }; rest(); big("Liked Songs")
+        swipe(0.6f); compose.onRoot().performTouchInput { up() }; rest(); big(title)
+        swipe(0.6f); compose.onRoot().performTouchInput { up() }; rest(); shot("home-front-last")
+        assertTrue(compose.onAllNodes(hasContentDescription("Play $title")).fetchSemanticsNodes().isEmpty())
+        // A pill shows its pick, and the cover opens it.
+        compose.onNodeWithText("Late trains").performClick(); rest(); shows("Playlist"); shot("home-front-playlist")
+        compose.onNode(hasContentDescription("Library") or hasText("Library")).performClick(); rest(); shot("library-tinted")
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); rest(); shot("settings-tinted")
+        compose.onNode(hasContentDescription("Home") or hasText("Home")).performClick(); rest(); shows("Playlist")
+        compose.onNodeWithText("Late trains").performClick(); rest()
         compose.onNodeWithContentDescription("Playlist options").assertExists()
     }
+
+    @Test fun playingFromTheCover() {
+        show { AppRoot(signedIn = true) }
+        signIn()
+        val album = container.library.state.value.albums.first { it.artist == "Quiet Machines" }
+        kotlinx.coroutines.runBlocking { container.settings.playedAlbum(album.id) }
+        until { compose.waitForIdle(); compose.onAllNodes(hasContentDescription("Play ${album.title}") or hasContentDescription("Play ${container.library.state.value.album(album.id)!!.title}")).fetchSemanticsNodes().isNotEmpty() }; settle()
+        container.own.pretend(NowPlaying(album.songs.map { it.id }, 0, playing = true, wanted = true, durationMs = 224_000)); settle()
+        compose.onNode(hasContentDescription("Pause ${container.library.state.value.album(album.id)!!.title}")).assertIsDisplayed(); shot("home-front-playing")
+        // Another one that's played becomes the first.
+        val other = container.library.state.value.albums.first { it.id != album.id && it.artist == "Saltwind" }
+        kotlinx.coroutines.runBlocking { container.settings.playedAlbum(other.id) }
+        until { compose.waitForIdle(); compose.onAllNodes(hasContentDescription("Play ${other.title}")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun front(mode: ThemeMode, name: String, scroll: Boolean = false) {
+        show(mode) { AppRoot(signedIn = true) }
+        signIn(); compose.mainClock.advanceTimeBy(1_500); settle(); shot(name)
+        if (!scroll) return
+        compose.onAllNodes(hasScrollToNodeAction()).onFirst().performTouchInput { swipeUp(centerY, centerY - 600f, 400) }; settle(); shot("$name-scrolled")
+    }
+    @Test fun homeInLightMode() = front(ThemeMode.LIGHT, "home-light")
+    @Test fun homeInBlack() { kotlinx.coroutines.runBlocking { container.settings.setPureBlack(true) }; blackTheme = true; front(ThemeMode.DARK, "home-black", scroll = true) }
+    @Test @Config(qualifiers = "w891dp-h411dp-land-xxhdpi") fun homeSideways() { front(ThemeMode.DARK, "home-sideways"); assertTrue(compose.onAllNodes(hasContentDescription("Play ", substring = true)).fetchSemanticsNodes().none { n -> n.config.toString().contains("Next") }) }
 
     @Test fun describingAPlaylist() {
         var made: String? = null
@@ -595,7 +638,7 @@ class ScreensTest {
         val idea = app.materialbox.music.data.PlaylistIdea("Rain on glass", listOf("Harbour" to "Ivy Lane", "Rain on the Depot" to "Saltwind", "Yellow Coat" to "Orchard Radio", "Window Seat" to "The Meadowlarks"))
         val id = container.playlists.create(idea, "Something calm for a late evening", true)
         until { compose.waitForIdle(); container.playlists.all.value.single().looking == 0 }
-        shows("Rain on glass"); settle(); compose.onNodeWithText("Rain on glass").performClick(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("ai-playlist")
+        shows("Rain on glass"); settle(); repeat(2) { compose.onNodeWithText("Rain on glass").performClick(); compose.mainClock.advanceTimeBy(1_500); settle() }; shot("ai-playlist")
         assertEquals(4, container.playlists.all.value.single { it.id == id }.entries.size)
         compose.onNodeWithContentDescription("Playlist options").performClick(); settle()
         assertTrue("It never came from Spotify", compose.onAllNodesWithText("Update from Spotify").fetchSemanticsNodes().isEmpty())

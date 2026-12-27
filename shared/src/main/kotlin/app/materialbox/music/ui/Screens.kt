@@ -37,7 +37,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
@@ -96,7 +95,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 /** What tapping things does, the same on every screen. */
-class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play: (songs: List<Song>, start: Int, shuffle: Boolean) -> Unit, val add: () -> Unit = {}, val liked: () -> Unit = {}, val playlist: (String) -> Unit = {}, val ask: () -> Unit = {}, val history: () -> Unit = {}, val smart: (Smart) -> Unit = {}, val recap: (Int) -> Unit = {}, val decade: (Int) -> Unit = {}, val releases: () -> Unit = {})
+class Actions(val album: (Album) -> Unit, val artist: (String) -> Unit, val play: (songs: List<Song>, start: Int, shuffle: Boolean) -> Unit, val add: () -> Unit = {}, val liked: () -> Unit = {}, val playlist: (String) -> Unit = {}, val ask: () -> Unit = {}, val history: () -> Unit = {}, val smart: (Smart) -> Unit = {}, val recap: (Int) -> Unit = {}, val decade: (Int) -> Unit = {}, val releases: () -> Unit = {}, /** What music was played from, for the top of Home. */ private val played: (String) -> Unit = {}) {
+    /** The same, but playing something remembers that it came from this playlist, or from Liked Songs. */
+    fun from(id: String) = Actions(album, artist, { songs, start, shuffle -> play(songs, start, shuffle); played(id) }, add, liked, playlist, ask, history, smart, recap, decade, releases, played)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -124,7 +126,7 @@ private fun NoLibrary(state: LibraryState, actions: Actions) {
 }
 
 @Composable
-internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyListState, onAddonAlbum: (AddonAlbum) -> Unit = {}) {
+internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyListState, onAddonAlbum: (AddonAlbum) -> Unit = {}, /** The picks at the top, on a phone. */ front: Front? = null) {
     val container = LocalAppContainer.current
     val state by container.library.state.collectAsStateWithLifecycle()
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
@@ -133,7 +135,7 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyList
     val liked by container.liked.songs.collectAsStateWithLifecycle()
     val playlists by container.playlists.all.collectAsStateWithLifecycle()
     val pinned = playlists.filter { it.pinned == true }
-    val quick = remember(recent, added, pinned.size, liked.isEmpty()) { (recent + added).distinctBy { it.id }.take(8 - pinned.size - if (liked.isEmpty()) 0 else 1) }
+    val quick = front?.picks?.mapNotNull { it.album } ?: remember(recent, added, pinned.size, liked.isEmpty()) { (recent + added).distinctBy { it.id }.take(8 - pinned.size - if (liked.isEmpty()) 0 else 1) }
     // Rows further down only show what isn't at the top already.
     val earlier = remember(recent, quick) { recent - quick.toSet() }
     val new = remember(added, quick) { added - quick.toSet() }
@@ -149,13 +151,11 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyList
     Refreshable(state, also = { container.scope.launch { container.lookForReleases(60 * 60_000L) }; if (addons.isNotEmpty()) container.discover(force = true) }) {
         LazyColumn(Modifier.fillMaxSize(), list, padding) {
             item {
-                Column(Modifier.belowStatusBar()) {
-                    ScreenTitle("Home", Modifier.padding(horizontal = 16.dp)) {
-                        FilledTonalIconButton(actions.history) { Icon(Icons.Rounded.History, "Listening history") }
-                        AddButton(actions)
-                    }
-                    if (liked.isNotEmpty() || pinned.isNotEmpty() || quick.isNotEmpty()) Shortcuts(liked.isNotEmpty(), pinned, quick, actions, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
-                    if (state.albums.isNotEmpty() || addons.isNotEmpty()) AskRow(state.albums, actions)
+                val title = @Composable { ScreenTitle("Home", Modifier.padding(horizontal = 16.dp)) { HistoryButton(actions); AddButton(actions) } }
+                Column(if (front == null) Modifier.belowStatusBar() else Modifier) {
+                    if (front != null) { FrontPager(front, actions, title); FrontPills(front); Spacer(Modifier.height(16.dp)) } else title()
+                    if (front == null && (liked.isNotEmpty() || pinned.isNotEmpty() || quick.isNotEmpty())) Shortcuts(liked.isNotEmpty(), pinned, quick, actions, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+                    if (state.albums.isNotEmpty() || addons.isNotEmpty()) AskRow(state.albums, actions, quiet = front != null)
                     UpdateNotice()
                     Arrivals(state.arriving, Modifier.padding(horizontal = 16.dp))
                     if (state.albums.isEmpty()) NoLibrary(state, actions)
@@ -182,14 +182,16 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyList
 
 /** Asking for a playlist, and playing anything at all. */
 @Composable
-private fun AskRow(albums: List<Album>, actions: Actions) = Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun AskRow(albums: List<Album>, actions: Actions, /** Nothing here stands out. */ quiet: Boolean) = Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     Surface(actions.ask, Modifier.weight(1f).height(56.dp), shape = CircleShape, color = seeThrough()) {
         Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
             Text("Describe a playlist", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
         }
     }
-    if (albums.isNotEmpty()) FilledIconButton({ actions.play(albums.flatMap { it.songs }, 0, true) }, Modifier.size(56.dp)) { Icon(Icons.Rounded.Shuffle, "Shuffle everything") }
+    if (albums.isEmpty()) return@Row
+    if (quiet) Surface({ actions.play(albums.flatMap { it.songs }, 0, true) }, Modifier.size(56.dp), shape = CircleShape, color = seeThrough(), contentColor = MaterialTheme.colorScheme.primary) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Shuffle, "Shuffle everything") } }
+    else FilledIconButton({ actions.play(albums.flatMap { it.songs }, 0, true) }, Modifier.size(56.dp)) { Icon(Icons.Rounded.Shuffle, "Shuffle everything") }
 }
 
 /** A slim card at the top of Home when there's a newer version. */

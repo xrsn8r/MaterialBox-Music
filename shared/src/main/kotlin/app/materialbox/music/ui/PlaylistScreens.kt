@@ -114,7 +114,7 @@ internal fun PlaylistRow(p: Playlist, inset: Dp, onClick: () -> Unit) = Pinnable
 
 /** Holding the playlist offers to pin or unpin it. */
 @Composable
-private fun Pinnable(p: Playlist, content: @Composable (hold: () -> Unit) -> Unit) {
+internal fun Pinnable(p: Playlist, content: @Composable (hold: () -> Unit) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box(Modifier.onMenuClick { open = true }) {
         content { open = true }
@@ -185,6 +185,7 @@ private fun Tile(name: String, modifier: Modifier, onClick: () -> Unit, onHold: 
 
 @Composable
 internal fun PlaylistScreen(id: String, padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
+    val actions = remember(actions, id) { actions.from("playlist:$id") }
     val container = LocalAppContainer.current
     val playlists by container.playlists.all.collectAsStateWithLifecycle()
     val p = playlists.firstOrNull { it.id == id } ?: return

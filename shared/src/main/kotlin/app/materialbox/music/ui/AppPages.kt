@@ -5,6 +5,7 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
@@ -73,6 +74,7 @@ internal fun SkippedNotice() {
 @Stable
 class AppNav internal constructor(internal val nav: NavHostController, private val container: AppContainer, internal val scrolls: Scrolls) {
     internal val spots = CoverSpots()
+    internal val front = Front()
     internal var adding by mutableStateOf(false)
     internal var asking by mutableStateOf(false)
 
@@ -112,6 +114,7 @@ class AppNav internal constructor(internal val nav: NavHostController, private v
         smart = { nav.navigate(SmartRoute(it.name)) { launchSingleTop = true } },
         recap = { nav.navigate(RecapRoute(it)) { launchSingleTop = true } },
         decade = { nav.navigate(DecadeRoute(it)) { launchSingleTop = true } },
+        played = { id -> container.scope.launch { container.settings.playedAlbum(id) } },
     )
 }
 
@@ -144,8 +147,16 @@ internal fun NavDestination?.tab(): Tab? = when {
 /** A main page with its background. On a PC that's behind the side bar too, so it's drawn there. */
 @Composable
 private fun Main(app: AppNav, tab: Tab, content: @Composable () -> Unit) = Box(Modifier.fillMaxSize()) {
-    if (isPhone) Backdrop(tab, { app.scrolls.of(tab) })
+    if (isPhone) Backdrop(tab, { app.scrolls.of(tab) }, only = app.front.pick?.let { rememberPickCover(it) })
     content()
+}
+
+/** On a phone, Home has the pick's cover behind it. A wide window has no room for that. */
+@Composable
+private fun Home(app: AppNav, content: @Composable (Front?) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+    val front = app.front.takeIf { isPhone && maxWidth < FrontWidth && it.picks.isNotEmpty() }
+    if (front != null) FrontBackdrop(front) { app.scrolls.of(Tab.HOME) } else if (isPhone) Backdrop(Tab.HOME, { app.scrolls.of(Tab.HOME) })
+    content(front)
 }
 
 @Composable
@@ -166,7 +177,7 @@ fun AppPages(app: AppNav, padding: PaddingValues, modifier: Modifier = Modifier)
         // The same for a back swipe, which moves them along with the finger.
         predictivePopEnterTransition = { comeBack() }, predictivePopExitTransition = { leave() },
     ) {
-        composable<HomeRoute> { Main(app, Tab.HOME) { HomeScreen(padding, actions, app.scrolls.home, open) } }
+        composable<HomeRoute> { Home(app) { HomeScreen(padding, actions, app.scrolls.home, open, it) } }
         composable<LibraryRoute> { Main(app, Tab.LIBRARY) { LibraryScreen(padding, actions, app.scrolls.library) } }
         composable<SettingsRoute> { Main(app, Tab.SETTINGS) { SettingsScreen(padding, app.scrolls.settings) { nav.navigate(CleanUpRoute) { launchSingleTop = true } } } }
         composable<SearchRoute> { Main(app, Tab.SEARCH) { SearchScreen(padding, actions, app.scrolls.search, open) } }

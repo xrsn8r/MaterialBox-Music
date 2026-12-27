@@ -131,10 +131,14 @@ fun Cover(album: Album?, modifier: Modifier = Modifier, shape: Shape = MaterialT
     }
 }
 
+private fun standInHue(title: String) = title.hashCode().mod(360).toDouble()
+/** The colour that goes with [standIn]. */
+internal fun standInSeed(title: String) = Hct.from(standInHue(title), 36.0, 40.0).toInt()
+
 /** A dark, soft gradient for albums without a cover; always the same one for the same title. */
 @Composable
 private fun standIn(title: String): Brush = remember(title) {
-    val hue = (title.hashCode().mod(360)).toDouble()
+    val hue = standInHue(title)
     fun tone(h: Double, t: Double) = Color(Hct.from(h % 360, 28.0, t).toInt())
     Brush.linearGradient(listOf(tone(hue, 34.0), tone(hue + 40, 16.0)))
 }

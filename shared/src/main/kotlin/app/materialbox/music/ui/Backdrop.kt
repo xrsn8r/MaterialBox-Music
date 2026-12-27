@@ -84,9 +84,9 @@ internal enum class Tab(val glow: Float) { HOME(1f), SEARCH(0.7f), LIBRARY(0.7f)
  * drawn again when the page is scrolled, which moves it a little, so it costs no battery.
  */
 @Composable
-internal fun Backdrop(tab: Tab, /** How far the page is scrolled, in pixels. */ scrolled: () -> Float, modifier: Modifier = Modifier) = BoxWithConstraints(modifier.fillMaxSize(), Alignment.TopCenter) {
+internal fun Backdrop(tab: Tab, /** How far the page is scrolled, in pixels. */ scrolled: () -> Float, modifier: Modifier = Modifier, /** The only cover to use, instead of the last ones. */ only: String? = null) = BoxWithConstraints(modifier.fillMaxSize(), Alignment.TopCenter) {
     val wide = maxWidth > maxHeight
-    val covers = rememberBackdropCovers()
+    val covers = only?.let { listOf(it) } ?: rememberBackdropCovers()
     val picture = rememberMix(covers, if (wide) 3 else 2, if (wide) 2 else 3, apart = true)
     val page = MaterialTheme.colorScheme.background; val black = LocalPureBlack.current
     // Taller than the page by as much as it moves.

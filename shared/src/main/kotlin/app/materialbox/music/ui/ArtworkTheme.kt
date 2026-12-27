@@ -22,6 +22,7 @@ import com.materialkolor.dynamiccolor.MaterialDynamicColors
 import com.materialkolor.hct.Hct
 import com.materialkolor.quantize.QuantizerCelebi
 import com.materialkolor.dynamiccolor.DynamicScheme
+import com.materialkolor.scheme.SchemeNeutral
 import com.materialkolor.scheme.SchemeTonalSpot
 import com.materialkolor.score.Score
 import kotlinx.coroutines.Dispatchers
@@ -54,8 +55,8 @@ object ArtworkColors {
         return Score.score(quantized, 1, 0, true).firstOrNull()?.takeIf { it != 0 }
     }
 
-    fun scheme(seed: Int, dark: Boolean): ColorScheme {
-        val s = SchemeTonalSpot(Hct.fromInt(seed), dark, 0.0)
+    fun scheme(seed: Int, dark: Boolean, colourless: Boolean = false): ColorScheme {
+        val s = if (colourless) SchemeNeutral(Hct.fromInt(seed), dark, 0.0) else SchemeTonalSpot(Hct.fromInt(seed), dark, 0.0)
         val c = MaterialDynamicColors()
         fun DynamicScheme.of(color: com.materialkolor.dynamiccolor.DynamicColor) = Color(color.getArgb(this))
         return ColorScheme(
@@ -167,7 +168,7 @@ private fun animateScheme(target: ColorScheme): ColorScheme {
 private const val SCHEME_MS = 640L
 private const val SCHEME_STEPS = 8
 
-private fun mix(from: ColorScheme, to: ColorScheme, p: Float) = to.copy(
+internal fun mix(from: ColorScheme, to: ColorScheme, p: Float) = to.copy(
     primary = lerp(from.primary, to.primary, p),
     onPrimary = lerp(from.onPrimary, to.onPrimary, p),
     primaryContainer = lerp(from.primaryContainer, to.primaryContainer, p),

@@ -66,8 +66,14 @@ fun AppRoot(signedIn: Boolean) {
 
 @Composable
 private fun Player() {
+    val app = rememberAppNav()
+    FrontTheme(app.front) { Player(app) }
+}
+
+@Composable
+private fun Player(app: AppNav) {
     val container = LocalAppContainer.current
-    val app = rememberAppNav(); val actions = app.actions
+    val actions = app.actions
     val entry by app.nav.currentBackStackEntryAsState()
     val destination = entry?.destination
     val onSearch = destination?.hasRoute(SearchRoute::class) == true
