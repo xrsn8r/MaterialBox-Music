@@ -83,8 +83,8 @@ import app.materialbox.music.player.Repeat
 internal val LocalPlayerStyle = staticCompositionLocalOf { PlayerStyle.MB }
 
 /** The corners of the large cover, and of the small one beside lyrics and the queue. */
-internal val PlayerStyle.corner: Dp get() = when (this) { PlayerStyle.SPOTIFY -> 8.dp; PlayerStyle.TIDAL, PlayerStyle.PAGE -> 0.dp; PlayerStyle.APPLE -> 12.dp; PlayerStyle.HAZE -> 22.dp; else -> 28.dp }
-internal val PlayerStyle.smallCorner: Dp get() = when (this) { PlayerStyle.SPOTIFY -> 6.dp; PlayerStyle.TIDAL -> 0.dp; PlayerStyle.APPLE -> 8.dp; PlayerStyle.HAZE -> 16.dp; else -> 12.dp }
+internal val PlayerStyle.corner: Dp get() = when (this) { PlayerStyle.SPOTIFY -> 8.dp; PlayerStyle.TIDAL, PlayerStyle.PAGE -> 0.dp; PlayerStyle.APPLE -> 12.dp; else -> 28.dp }
+internal val PlayerStyle.smallCorner: Dp get() = when (this) { PlayerStyle.SPOTIFY -> 6.dp; PlayerStyle.TIDAL -> 0.dp; PlayerStyle.APPLE -> 8.dp; else -> 12.dp }
 internal val PlayerStyle.side: Dp get() = when (this) { PlayerStyle.SPOTIFY, PlayerStyle.PAGE, PlayerStyle.HAZE, PlayerStyle.MELT -> 24.dp; PlayerStyle.TIDAL -> 20.dp; PlayerStyle.APPLE -> 28.dp; else -> 22.dp }
 /** These have a bar at the top, and the song menu outside the title. */
 internal val PlayerStyle.header get() = this == PlayerStyle.SPOTIFY || this == PlayerStyle.TIDAL
@@ -268,7 +268,8 @@ private fun DrawScope.sketchOwn(style: PlayerStyle, seed: Color) {
         PlayerStyle.BLOOM -> {
             drawRect(Brush.verticalGradient(listOf(lerp(seed, Color.Black, 0.5f), Night, lerp(seed, Color.Black, 0.6f))))
             val middle = Offset(w / 2, 0.29f * h)
-            drawPath(flower(12, 0.7f, middle), Brush.linearGradient(art, middle - Offset(w / 3, w / 3), middle + Offset(w / 3, w / 3)))
+            drawCircle(Color(0xFF0B0B0D), 0.34f * w, middle); drawCircle(Color.White.copy(alpha = 0.16f), 0.29f * w, middle, style = Stroke(0.008f * w)); drawCircle(Color.White.copy(alpha = 0.16f), 0.25f * w, middle, style = Stroke(0.008f * w))
+            drawCircle(Brush.linearGradient(art, middle - Offset(w / 4, w / 4), middle + Offset(w / 4, w / 4)), 0.21f * w, middle); drawCircle(Night, 0.022f * w, middle)
             drawPath(flower(12, 0.86f, middle), soft, style = Stroke(0.022f * w)); clipRect(left = w / 2, bottom = middle.y + 0.2f * w) { drawPath(flower(12, 0.86f, middle), Color.White, style = Stroke(0.03f * w)) }
             box(0.24f, 0.6f, 0.52f, 0.022f, ink); box(0.33f, 0.64f, 0.34f, 0.015f, soft)
             drawPath(flower(9, 0.26f, Offset(w / 2, 0.79f * h)), Color.White); drawCircle(tile, 0.1f * w, Offset(0.22f * w, 0.79f * h)); drawCircle(tile, 0.1f * w, Offset(0.78f * w, 0.79f * h)); dots()
@@ -279,11 +280,11 @@ private fun DrawScope.sketchOwn(style: PlayerStyle, seed: Color) {
             box(0.08f, 0.68f, 0.84f, 0.015f, soft); box(0.08f, 0.68f, 0.34f, 0.015f, ink); tiles(0.745f); box(0.08f, 0.875f, 0.84f, 0.05f, tile)
         }
         PlayerStyle.HAZE -> {
-            drawRect(dark); drawRect(Brush.radialGradient(listOf(lerp(seed, Color.Black, 0.15f), Color.Transparent), Offset(0.75f * w, 0.42f * h), 0.95f * w))
-            drawRoundRect(Brush.linearGradient(art, Offset(0.08f * w, 0.06f * h), Offset(0.3f * w, 0.17f * h)), Offset(0.08f * w, 0.06f * h), Size(0.22f * w, 0.22f * w), CornerRadius(0.06f * w))
+            drawRect(dark)
+            for ((x, y, r) in listOf(Triple(0.2f, 0.12f, 0.42f), Triple(0.88f, 0.26f, 0.46f), Triple(0.1f, 0.6f, 0.4f), Triple(0.75f, 0.86f, 0.5f))) Offset(x * w, y * h).let { drawCircle(Brush.radialGradient(0f to lerp(seed, Color.Black, if (x < 0.5f) 0.15f else 0.4f), 0.5f to lerp(seed, Color.Black, if (x < 0.5f) 0.15f else 0.4f).copy(alpha = 0.7f), 1f to Color.Transparent, center = it, radius = r * w), r * w, it) }
             for ((i, part) in listOf(0.5f, 0.66f, 0.58f).withIndex()) box(0.08f, 0.39f + 0.075f * i, part, 0.055f, ink, 0.02f * w)
             box(0.08f, 0.63f, 0.36f, 0.016f, soft); box(0.08f, 0.7f, 0.84f, 0.012f, soft); box(0.08f, 0.7f, 0.34f, 0.012f, ink)
-            box(0.08f, 0.76f, 0.84f, 0.1f, Color.White.copy(alpha = 0.2f)); for (x in listOf(0.24f, 0.5f, 0.76f)) drawCircle(ink, 0.03f * w, Offset(x * w, 0.81f * h)); dots()
+            for ((x, r) in listOf(0.28f to 0.04f, 0.5f to 0.065f, 0.72f to 0.04f)) drawCircle(ink, r * w, Offset(x * w, 0.81f * h)); dots()
         }
         else -> {
             drawRect(page); drawRect(Brush.verticalGradient(0f to seed, 0.6f to art[0], 1f to page, endY = 0.55f * h), size = Size(w, 0.55f * h))

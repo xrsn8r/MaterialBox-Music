@@ -100,7 +100,7 @@ internal fun Controls(now: NowPlaying, song: Song, view: PlayerView, modifier: M
         when (style) {
             PlayerStyle.MB, PlayerStyle.PAGE, PlayerStyle.MELT -> Tiles(now)
             PlayerStyle.BLOOM -> PetalButtons(now)
-            PlayerStyle.HAZE -> GlassButtons(now)
+            PlayerStyle.HAZE -> BareButtons(now)
             else -> Transport(now)
         }
         // A phone has buttons for this.

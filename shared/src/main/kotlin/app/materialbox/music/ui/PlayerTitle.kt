@@ -79,11 +79,11 @@ internal fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: Player
     }
     val menu = @Composable { SongMenu(now, song, album, sheet, actions, onFindLyrics, onSleep, onEqualizer) }
     val problem = @Composable { Text(error.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-    val by = @Composable { look: TextStyle, color: Color -> if (artist != null) Text(artist, Modifier.clip(MaterialTheme.shapes.small).clickable { toArtist?.invoke() }, style = look, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    val by = @Composable { who: String?, look: TextStyle, color: Color -> if (who != null) Text(who, Modifier.clip(MaterialTheme.shapes.small).clickable { toArtist?.invoke() }, style = look, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     if (heading != null) {
-        val title = @Composable { Text(song.title, Modifier.fillMaxWidth(), style = heading.style, maxLines = heading.lines, overflow = TextOverflow.Ellipsis) }
+        val title = @Composable { Text(headline(song.title).first, Modifier.fillMaxWidth(), style = heading.style, maxLines = heading.lines, overflow = TextOverflow.Ellipsis) }
         val row = @Composable { Row(Modifier.fillMaxWidth().height(HeadRow), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { if (error != null) problem() else by(MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), playerInk.copy(alpha = 0.8f)) }
+            Box(Modifier.weight(1f)) { if (error != null) problem() else by(credit(song.title, artist), MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), playerInk.copy(alpha = 0.8f)) }
             Row { menu(); star() }
         } }
         return Column(modifier.fillMaxWidth(), if (style == PlayerStyle.PAGE) Arrangement.Top else Arrangement.Bottom) { if (style == PlayerStyle.PAGE) { row(); title() } else { title(); row() } }
@@ -92,7 +92,7 @@ internal fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: Player
         star()
         Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
             Text(song.title, Modifier.basicMarquee(), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
-            if (error != null) problem() else by(MaterialTheme.typography.bodyLarge, Soft)
+            if (error != null) problem() else by(artist, MaterialTheme.typography.bodyLarge, Soft)
         }
         menu()
     }
@@ -122,6 +122,22 @@ internal fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: Player
     }
 }
 
+/** A title for where it's the largest thing on the page, and the guests that were in it. */
+internal fun headline(title: String): Pair<String, String?> {
+    val found = IN_BRACKETS.find(title) ?: AT_END.find(title) ?: return title to null
+    val rest = title.removeRange(found.range).trim().ifEmpty { return title to null }
+    return rest to found.groupValues[1].trim()
+}
+private val IN_BRACKETS = Regex("""\s*[(\[]\s*(?:feat|ft|featuring)\b\.?\s*([^)\]]+)[)\]]""", RegexOption.IGNORE_CASE)
+private val AT_END = Regex("""\s+(?:feat|ft|featuring)\b\.?\s+([^(\[]+)$""", RegexOption.IGNORE_CASE)
+
+/** Who it's by, with the guests that [headline] left out unless they're named already. */
+internal fun credit(title: String, artist: String?): String? {
+    val guests = headline(title).second ?: return artist
+    val first = guests.split(',', '&').first().trim()
+    return if (artist == null) "feat. $guests" else if (artist.contains(first, ignoreCase = true)) artist else "$artist feat. $guests"
+}
+
 /** The artist and the buttons beside a large title. */
 internal val HeadRow = 48.dp
 
@@ -135,7 +151,7 @@ internal fun SongMenu(now: NowPlaying, song: Song, album: Album?, sheet: PlayerS
 /** The circle is small, but what you can hit isn't. */
 @Composable
 internal fun Round(icon: ImageVector, label: String, modifier: Modifier = Modifier, tint: Color? = null, onClick: () -> Unit) = IconButton(onClick, modifier.size(width = 44.dp, height = 48.dp)) {
-    Box(Modifier.size(34.dp).background(playerInk.copy(alpha = if (LocalPlayerStyle.current.own) 0.1f else 0f), CircleShape), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(if (LocalPlayerStyle.current.own) 22.dp else 26.dp), tint = tint ?: LocalContentColor.current) }
+    Box(Modifier.size(34.dp).background(playerInk.copy(alpha = if (LocalPlayerStyle.current.let { it.own && it != PlayerStyle.HAZE }) 0.1f else 0f), CircleShape), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(if (LocalPlayerStyle.current.let { it.own && it != PlayerStyle.HAZE }) 22.dp else 26.dp), tint = tint ?: LocalContentColor.current) }
 }
 
 @Composable

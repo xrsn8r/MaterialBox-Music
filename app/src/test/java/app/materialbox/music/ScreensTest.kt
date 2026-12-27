@@ -6,6 +6,8 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.swipe
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.ui.test.onNodeWithTag
@@ -1303,6 +1305,62 @@ class ScreensTest {
         ring.performTouchInput { swipe(at(0f), at(0f) + Offset(0f, 1_500f), 200) }; look()
         assertEquals("Pulled down across it, the page closes", 0f, sheet.open.value); assertEquals(before, container.player.positionMs)
         container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.MB) }; until { container.settings.prefs.value?.playerStyle == PlayerStyle.MB }
+    }
+
+    @Test fun aRecordGetsGoingAndComesToRest() {
+        var speed = 0f; val seen = ArrayList<Float>()
+        repeat(20) { speed = app.materialbox.music.ui.eased(speed, true, 0.1f); seen += speed }
+        assertEquals(seen.sorted(), seen); assertEquals("One steady speed", seen[12], seen.last(), 0f)
+        repeat(20) { speed = app.materialbox.music.ui.eased(speed, false, 0.1f) }; assertEquals(0f, speed, 0f)
+    }
+
+    @Test fun recordAndBlobsMoveOnlyWhileMusicPlays() {
+        container.scope.launch { container.signIn("tok") }
+        until { container.library.state.value.albums.size == names.size }
+        val album = container.library.state.value.albums[1]
+        // A cover of its own: another test may have left a plain one, on which nobody can see a record turn.
+        val file = container.library.coverFile(container.library.keyOf(album)); kotlinx.coroutines.runBlocking { container.library.cover(album) }
+        val bitmap = android.graphics.Bitmap.createBitmap(300, 300, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(bitmap).apply { drawColor(0xFF1B1030.toInt()); val p = android.graphics.Paint(); p.color = 0xFFFF3EA5.toInt(); drawRect(60f, 60f, 150f, 240f, p); p.color = 0xFF3E7BFF.toInt(); drawRect(150f, 60f, 240f, 150f, p) }
+        file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+        fun play(on: Boolean) = container.own.pretend(NowPlaying(album.songs.map { it.id }, 1, durationMs = 224_000, playing = on), positionMs = 29_000)
+        play(true)
+        compose.mainClock.autoAdvance = false
+        show {
+            val sheet = rememberPlayerSheet(); LaunchedEffect(Unit) { sheet.open.snapTo(1f) }
+            val now by container.player.now.collectAsState()
+            androidx.compose.runtime.CompositionLocalProvider(app.materialbox.music.ui.LocalFrames provides { f -> androidx.compose.runtime.withFrameNanos(f) }) { Box { NowPlayingPage(now, container.library.state.collectAsState().value.songs.getValue(now.queue[now.index]), sheet, 2673f, Actions({}, {}, { _, _, _ -> })) } }
+        }
+        fun look(ms: Int) = repeat(ms / 100) { compose.mainClock.advanceTimeBy(100); Thread.sleep(8); shadowOf(Looper.getMainLooper()).idle() }
+        until { compose.mainClock.advanceTimeBy(100); container.library.coverFile(album.id).exists() }
+        // The upper part, without the seek bar and the buttons.
+        fun picture(): IntArray { val b = compose.onRoot().captureToImage().asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, false); return IntArray(60 * 60) { i -> b.getPixel(b.width * (20 + i % 60) / 100, b.height * (22 + i / 60 * 20 / 60) / 100) } }
+        fun changed(ms: Int): Int { val a = picture(); look(ms); val b = picture(); return a.indices.count { a[it] != b[it] } }
+        for (s in listOf(PlayerStyle.BLOOM, PlayerStyle.HAZE)) {
+            container.scope.launch { container.settings.setPlayerStyle(s) }; until { look(100); container.settings.prefs.value?.playerStyle == s }
+            play(true); look(3_000); shot("motion-${s.name.lowercase()}-1"); val moving = changed(2_000); shot("motion-${s.name.lowercase()}-2")
+            assertTrue("$s moves: $moving", moving > 300)
+            play(false); look(3_000); assertEquals("$s rests while paused", 0, changed(2_000))
+        }
+        container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.MB) }; until { look(100); container.settings.prefs.value?.playerStyle == PlayerStyle.MB }
+    }
+
+    @Test fun guestsMoveOutOfLargeTitles() {
+        fun check(title: String, artist: String?, shown: String, by: String?) { assertEquals(shown, app.materialbox.music.ui.headline(title).first); assertEquals(by, app.materialbox.music.ui.credit(title, artist)) }
+        check("Yellow Coat (feat. Ivy Lane & Saltwind)", "Wren Hollow, Ivy Lane", "Yellow Coat", "Wren Hollow, Ivy Lane")
+        check("Yellow Coat [ft. Ivy Lane] (Live)", "Wren Hollow", "Yellow Coat (Live)", "Wren Hollow feat. Ivy Lane")
+        check("Yellow Coat feat. Ivy Lane", null, "Yellow Coat", "feat. Ivy Lane"); check("Defeat (Part 2)", "Saltwind", "Defeat (Part 2)", "Saltwind"); check("(feat. Nobody)", "Saltwind", "(feat. Nobody)", "Saltwind")
+    }
+
+    /** White text has to stay readable wherever a blob drifts. */
+    @Test fun blobsAreTheCoversColoursButDark() {
+        fun of(vararg c: Long) = app.materialbox.music.ui.BlobColors.of(app.materialbox.music.ui.Pixels(IntArray(40 * 40) { i -> c[i / 40 * c.size / 40].toInt() }, 40, 40))!!
+        fun Color.contrast() = 1.05f / (luminance() + 0.05f)
+        for (cover in listOf(of(0xFFFFFFFF), of(0xFF000000), of(0xFFFFE600, 0xFF00E5FF, 0xFFFF2BD6), of(0xFF101010, 0xFF101010, 0xFF101010, 0xFFFF3EA5), of(0xFF8E8E8E, 0xFFD8D8D8))) {
+            assertEquals(6, cover.size); cover.forEach { assertTrue("$it ${it.contrast()}", it.contrast() >= 5f) }
+        }
+        val pink = of(0xFF101010, 0xFF101010, 0xFF101010, 0xFFFF3EA5)
+        assertTrue("A little pink on black still counts: ${pink.map { Integer.toHexString(it.toArgb()) }}", pink[0].let { it.red > it.green * 2 })
     }
 
     @Test fun titlesKeepTheirWordsWhole() {

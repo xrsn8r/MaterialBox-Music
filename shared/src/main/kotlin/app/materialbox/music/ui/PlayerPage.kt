@@ -154,23 +154,26 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
             val wide = maxWidth > maxHeight
             var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
             val glow = remember { ClipGlow() }
-            Box(Modifier.fillMaxSize()) { if (style.toned) PageBackdrop(tone.page) else if (style.header) SolidBackdrop(seed) else Backdrop(cover, glow) }
+            Box(Modifier.fillMaxSize()) { if (style.toned) PageBackdrop(tone.page) else if (style == PlayerStyle.HAZE) BlobBackdrop(cover, seed, now.playing && sheet.shown) else if (style.header) SolidBackdrop(seed) else Backdrop(cover, glow) }
             val frame = Modifier.fillMaxSize().belowStatusBar().navigationBarsPadding()
-            val title: @Composable (Modifier, Boolean, Heading?) -> Unit = { m, large, heading -> SongTitle(now, song, album, sheet, actions, large, wide, heading, { finding = true }, { sleep = true }, { equalizer = true }, m) }
+            val title: @Composable (Modifier, Boolean, Heading?, Song) -> Unit = { m, large, heading, of -> SongTitle(now, of, state.album(of.albumId), sheet, actions, large, wide, heading, { finding = true }, { sleep = true }, { equalizer = true }, m) }
             val swipe = rememberSongSwipe(song)
             val body: @Composable (Modifier) -> Unit = { m -> Body(view, now, song, { finding = true }, m) }
             val menu: @Composable () -> Unit = { SongMenu(now, song, album, sheet, actions, { finding = true }, { sleep = true }, { equalizer = true }) }
             if (wide) Row(frame.wrapContentWidth().widthIn(max = 1280.dp).padding(24.dp), horizontalArrangement = Arrangement.spacedBy(32.dp), verticalAlignment = Alignment.CenterVertically) {
                 // There's no room for both, so lyrics and the queue take the cover's place.
                 Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged { swipe.width = it.width.toFloat() }.clipToBounds().changesSongs(swipe, now, view == PlayerView.COVER), contentAlignment = Alignment.Center) {
-                    if (view == PlayerView.COVER) swipe.places.forEach { p ->
-                        key(p.key) { WideCover(style.moves, state.album(p.song.albumId), Modifier.graphicsLayer { translationX = swipe.offset(p); alpha = swipe.near(p) }.sizeIn(maxWidth = 620.dp, maxHeight = 620.dp), if (style == PlayerStyle.MB) MaterialTheme.shapes.large else if (style == PlayerStyle.BLOOM) Blossom() else RoundedCornerShape(style.corner), p.song, now.playing) }
+                    val spin = rememberSpin(style == PlayerStyle.BLOOM && now.playing && view == PlayerView.COVER)
+                    if (style == PlayerStyle.HAZE && view == PlayerView.COVER) BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        swipe.places.forEach { p -> key(p.key) { title(Modifier.graphicsLayer { translationX = swipe.offset(p); alpha = swipe.near(p) }, true, rememberHeading(headline(p.song.title).first, style, maxWidth, maxHeight - HeadRow), p.song) } }
+                    } else if (view == PlayerView.COVER) swipe.places.forEach { p ->
+                        key(p.key) { if (style == PlayerStyle.BLOOM) Record(spin, { 0f }, Modifier.graphicsLayer { translationX = swipe.offset(p); alpha = swipe.near(p) }.sizeIn(maxWidth = 620.dp, maxHeight = 620.dp).aspectRatio(1f)) { Cover(state.album(p.song.albumId), it, RectangleShape, p.song) } else WideCover(style.moves, state.album(p.song.albumId), Modifier.graphicsLayer { translationX = swipe.offset(p); alpha = swipe.near(p) }.sizeIn(maxWidth = 620.dp, maxHeight = 620.dp), if (style == PlayerStyle.MB) MaterialTheme.shapes.large else RoundedCornerShape(style.corner), p.song, now.playing) }
                     } else body(Modifier.fillMaxSize())
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     Row(verticalAlignment = Alignment.CenterVertically) { Grabber(sheet, playerInk); SleepLine(Modifier.padding(start = 12.dp)) { sleep = true } }
                     Spacer(Modifier.weight(1f))
-                    title(Modifier.padding(bottom = 16.dp), true, null)
+                    if (style != PlayerStyle.HAZE || view != PlayerView.COVER) title(Modifier.padding(bottom = 16.dp), true, null, song)
                     Controls(now, song, view, volume = this@BoxWithConstraints.maxHeight >= 480.dp) { view = it }
                     // Next to the middle of the cover, where there's room for that.
                     Spacer(Modifier.weight(1f))
@@ -239,7 +242,7 @@ private fun Backdrop(cover: String?, glow: ClipGlow) = Box(Modifier.fillMaxSize(
     Box(Modifier.fillMaxSize().drawBehind {
         when (style) {
             // The colours stay strong: they were darkened enough for white text already.
-            PlayerStyle.APPLE, PlayerStyle.HAZE -> return@drawBehind drawRect(Night.copy(alpha = 0.12f))
+            PlayerStyle.APPLE -> return@drawBehind drawRect(Night.copy(alpha = 0.12f))
             else -> Unit
         }
         // Darkest behind the text and buttons in the middle.
@@ -296,7 +299,7 @@ private fun SleepLine(modifier: Modifier, onClick: () -> Unit) {
 @Composable
 private fun Stage(
     now: NowPlaying, song: Song, swipe: SongSwipe, library: LibraryState, page: () -> LayoutCoordinates?, glow: ClipGlow, view: PlayerView, onCover: () -> Unit, dragged: MutableState<Float?>, tone: CoverTone,
-    title: @Composable (Modifier, Boolean, Heading?) -> Unit, body: @Composable (Modifier) -> Unit, modifier: Modifier,
+    title: @Composable (Modifier, Boolean, Heading?, Song) -> Unit, body: @Composable (Modifier) -> Unit, modifier: Modifier,
 ) {
     // How far down the page this starts: a moving cover begins at the very top, behind the clock.
     var above by remember { mutableFloatStateOf(0f) }
@@ -309,8 +312,10 @@ private fun Stage(
     val apart by remember { derivedStateOf { aside > 0.5f } }
     val density = LocalDensity.current
     val across = maxWidth
+    // Only colours and words, no cover at all.
+    val bare = style == PlayerStyle.HAZE
     // Large titles have more than one line, and the cover gets what they leave.
-    val heading = if (style.headed) rememberHeading(song.title, style, maxWidth - side * 2, if (style == PlayerStyle.HAZE) maxHeight - HazeCover - HeadRow - 40.dp else maxHeight * 0.32f) else null
+    val heading = if (style.headed && !bare) rememberHeading(headline(song.title).first, style, maxWidth - side * 2, maxHeight * 0.32f) else null
     val titled by animateDpAsState(if (heading == null) TitleHeight else heading.height + HeadRow + 8.dp, spring(stiffness = Spring.StiffnessMediumLow), label = "titled")
     val room = (maxHeight - titled - 16.dp).coerceAtLeast(SmallCover)
     val tall = (with(density) { above.toDp() } + room + 32.dp).coerceIn(maxWidth, maxWidth * 1.35f)
@@ -321,27 +326,28 @@ private fun Stage(
         always -> tall
         style == PlayerStyle.BLOOM -> ring * INSIDE_RING
         style == PlayerStyle.PAGE -> across
-        style == PlayerStyle.HAZE -> HazeCover
         else -> min(min(maxWidth - side * 2, room), 520.dp)
     }.coerceAtLeast(SmallCover)
-    val left = if (style == PlayerStyle.HAZE) side else (maxWidth - big) / 2
+    val left = (maxWidth - big) / 2
     // From edge to edge it's a band as high as there's room for.
     val cut = if (style == PlayerStyle.PAGE) (big - room).coerceAtLeast(0.dp) / 2 else 0.dp
     val top = when (style) {
-        PlayerStyle.HAZE -> 8.dp
         PlayerStyle.BLOOM -> (room - big) / 2
         PlayerStyle.PAGE -> titled + (room - big + 8.dp) / 2
         // A little above the middle, closer to the edge than to the title.
         else -> (maxHeight - TitleHeight - big) * 0.42f
     }
     if (apart) body(Modifier.padding(top = SmallCover + 12.dp).fillMaxSize().graphicsLayer { alpha = (aside * 2 - 1).coerceIn(0f, 1f) })
-    if (apart) title(Modifier.padding(start = side + SmallCover + 14.dp, end = side).height(SmallCover).graphicsLayer { alpha = (aside * 2 - 1).coerceIn(0f, 1f) }, false, null)
-    else title(Modifier.align(if (style == PlayerStyle.PAGE) Alignment.TopCenter else Alignment.BottomCenter).zIndex(1f).padding(horizontal = side).then(if (heading == null) Modifier.height(TitleHeight) else Modifier).graphicsLayer { alpha = (1 - aside * 2).coerceIn(0f, 1f) }, true, heading)
+    if (apart) title(Modifier.padding(start = if (bare) side else side + SmallCover + 14.dp, end = side).height(SmallCover).graphicsLayer { alpha = (aside * 2 - 1).coerceIn(0f, 1f) }, false, null, song)
+    // Without a cover it's the title that slides in from the side.
+    else if (bare) swipe.places.forEach { p -> key(p.key) { title(Modifier.align(Alignment.BottomCenter).padding(horizontal = side).graphicsLayer { translationX = swipe.offset(p); alpha = swipe.near(p) * (1 - aside * 2).coerceIn(0f, 1f) }, true, rememberHeading(headline(p.song.title).first, style, maxWidth - side * 2, maxHeight - HeadRow - 32.dp), p.song) } }
+    else title(Modifier.align(if (style == PlayerStyle.PAGE) Alignment.TopCenter else Alignment.BottomCenter).zIndex(1f).padding(horizontal = side).then(if (heading == null) Modifier.height(TitleHeight) else Modifier).graphicsLayer { alpha = (1 - aside * 2).coerceIn(0f, 1f) }, true, heading, song)
     DisposableEffect(glow) { onDispose { glow.follow(null) } }
     val shade = !style.toned
+    val spin = if (style == PlayerStyle.BLOOM) rememberSpin(now.playing && view == PlayerView.COVER) else null
     // A white cover is often a little darker than its page, which would show as a line.
     val soft = style == PlayerStyle.PAGE && tone.lightTop && PageTone.isLight(tone.page)
-    swipe.places.forEach { place -> key(place.key) {
+    if (!bare) swipe.places.forEach { place -> key(place.key) {
         val album = library.album(place.song.albumId); val picture = rememberCover(album, place.song)
         // The next cover fades in over the last one, inside the same frame. One that was swiped in is there already.
         val shown = remember(picture, album?.id) { album to place.song }
@@ -369,11 +375,14 @@ private fun Stage(
                 translationX = lerp(lerp(left.toPx(), side.toPx(), aside) + inset, (across - tall).toPx() / 2, f) + swipe.offset(place)
                 translationY = lerp(lerp(top.toPx(), 0f, aside) + inset, -above, f)
                 // The corners are scaled down with it, so they start out larger.
-                shape = if (style == PlayerStyle.BLOOM) Blossom(square = aside.coerceIn(0f, 1f)) else Middle((tall - across).toPx() / 2 * f / scale, cut.toPx() * (1 - aside).coerceIn(0f, 1f), lerp(lerp(style.corner.value, style.smallCorner.value, aside).coerceAtLeast(0f), 0f, f).dp.toPx() / scale)
+                shape = if (style == PlayerStyle.BLOOM) Blossom(depth = 0f, square = aside.coerceIn(0f, 1f)) else Middle((tall - across).toPx() / 2 * f / scale, cut.toPx() * (1 - aside).coerceIn(0f, 1f), lerp(lerp(style.corner.value, style.smallCorner.value, aside).coerceAtLeast(0f), 0f, f).dp.toPx() / scale)
                 this.clip = true
                 if (f > 0f || soft) compositingStrategy = CompositingStrategy.Offscreen
             }.drawWithContent { drawContent(); fadeOut(full.coerceIn(0f, 1f), shade); if (soft) fadeEnds(cut.toPx(), 1f - aside.coerceIn(0f, 1f)) }.then(if (apart) Modifier.clickable(onClickLabel = "Show the cover", onClick = onCover) else Modifier),
-        ) { (of, one), alpha -> Cover(of, Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha() }, RectangleShape, one) }
+        ) { (of, one), alpha ->
+            val frame = Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha() }
+            if (spin != null) Record(spin, { aside }, frame) { Cover(of, it, RectangleShape, one) } else Cover(of, frame, RectangleShape, one)
+        }
         if (clip != null && used && !broken && full > 0f) LocalClipPlayer.current(
             clip, now.playing,
             Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).graphicsLayer {
@@ -414,5 +423,3 @@ private fun DrawScope.fadeEnds(cut: Float, much: Float) {
 private val TitleHeight = 88.dp
 
 private val SmallCover = 64.dp
-
-private val HazeCover = 84.dp

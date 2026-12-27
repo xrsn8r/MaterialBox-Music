@@ -1,16 +1,22 @@
 package app.materialbox.music.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.runtime.State
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -123,8 +129,47 @@ internal data class Blossom(private val petals: Int = PETALS, private val depth:
 private const val PETALS = 12
 private fun petal(angle: Float, petals: Int) = 0.949f + 0.051f * cos(petals * angle)
 
+/** How far a record has turned, in degrees. */
+@Composable
+internal fun rememberSpin(on: Boolean) = rememberDrift(on, TURN)
+/** Seconds for one turn. That's slower than a real one, so the cover can still be made out. */
+private const val TURN = 7.5f
+
+/** A record with the cover as its label. [open] goes from 0 to 1 as only the cover is left. The disc itself looks the same however far it has turned, so only the label does. */
+@Composable
+internal fun Record(angle: State<Float>, open: () -> Float, modifier: Modifier, label: @Composable (Modifier) -> Unit) {
+    val shine = lerp(MaterialTheme.colorScheme.primary, Color.White, 0.6f)
+    Box(modifier.drawBehind { disc(shine) }.drawWithContent {
+        drawContent()
+        val gone = 1f - open().coerceIn(0f, 1f)
+        if (gone > 0f) { drawCircle(Color.Black, 6.5.dp.toPx(), alpha = 0.35f * gone); drawCircle(Night, 5.dp.toPx(), alpha = gone) }
+    }) {
+        label(Modifier.fillMaxSize().graphicsLayer {
+            val o = open().coerceIn(0f, 1f)
+            // The short way back to upright.
+            rotationZ = (angle.value / TURN * 360f).let { if (it > 180f) it - 360f else it } * (1f - o)
+            scaleX = lerp(LABEL, 1f, o); scaleY = scaleX
+            shape = Blossom(depth = 0f, square = o); clip = true
+        })
+    }
+}
+private const val LABEL = 0.62f
+
+private fun DrawScope.disc(shine: Color) {
+    val r = size.minDimension / 2
+    drawCircle(Color(0xFF0B0B0D), r)
+    // Grooves, with a wider gap between the songs.
+    val step = 2.6.dp.toPx(); val line = 0.8.dp.toPx(); var at = r * LABEL + step * 2.5f; var n = 0
+    while (at < r - step * 1.5f) { if (n % 9 != 8) drawCircle(Color.White, at, alpha = 0.05f + 0.035f * (n * 7 % 5) / 4f, style = Stroke(line)); at += step; n++ }
+    // Light falls on it from two sides.
+    val none = shine.copy(alpha = 0f)
+    drawCircle(Brush.sweepGradient(0.02f to none, 0.1f to shine.copy(alpha = 0.26f), 0.19f to none, 0.52f to none, 0.6f to shine.copy(alpha = 0.32f), 0.7f to none), r)
+    drawCircle(shine, r - line, alpha = 0.22f, style = Stroke(line * 1.6f))
+    drawCircle(Color.Black, r * LABEL + 2.dp.toPx(), alpha = 0.6f)
+}
+
 /** How much of the ring's width the cover inside it has. */
-internal const val INSIDE_RING = 0.85f
+internal const val INSIDE_RING = 0.8f
 /** Where the ring's line runs: halfway between its hills and valleys, and how high those are, in halves of its width. */
 private const val RING = 0.893f
 private const val HILL = 0.048f
@@ -190,7 +235,7 @@ internal fun rememberHeading(title: String, look: PlayerStyle, width: Dp, height
     val base = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.035).em, lineHeight = 1.em, lineBreak = LineBreak.Heading)
     return remember(title, look, width, height, density, base) {
         val lines = if (look == PlayerStyle.HAZE) 3 else 2
-        val most = width.value * when (look) { PlayerStyle.HAZE -> 0.23f; PlayerStyle.PAGE -> 0.17f; else -> 0.148f }
+        val most = width.value * when (look) { PlayerStyle.HAZE -> 0.24f; PlayerStyle.PAGE -> 0.17f; else -> 0.148f }
         with(density) {
             var size = most.coerceAtLeast(SMALLEST)
             while (true) {
@@ -226,16 +271,13 @@ internal fun PetalButtons(now: NowPlaying) = Row(Modifier.fillMaxWidth().padding
     Press(Icons.Rounded.SkipNext, "Next", 32.dp, side) { player.next() }
 }
 
-/** One pill of glass. What's behind it is blurred already. */
+/** Only the icons. */
 @Composable
-internal fun GlassButtons(now: NowPlaying) = Row(
-    Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 12.dp).height(84.dp).clip(CircleShape).background(playerInk.copy(alpha = 0.13f)).border(1.dp, playerInk.copy(alpha = 0.18f), CircleShape),
-    verticalAlignment = Alignment.CenterVertically,
-) {
-    val player = LocalAppContainer.current.player; val part = Modifier.weight(1f).fillMaxHeight().clip(CircleShape)
-    Press(Icons.Rounded.SkipPrevious, "Previous", 34.dp, part) { player.previous() }
-    PlayPress(now, 48.dp, playerInk, part)
-    Press(Icons.Rounded.SkipNext, "Next", 34.dp, part) { player.next() }
+internal fun BareButtons(now: NowPlaying) = Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp).height(90.dp), Arrangement.spacedBy(28.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+    val player = LocalAppContainer.current.player
+    Press(Icons.Rounded.SkipPrevious, "Previous", 44.dp, Modifier.size(72.dp).clip(CircleShape)) { player.previous() }
+    PlayPress(now, 76.dp, playerInk, Modifier.size(90.dp).clip(CircleShape))
+    Press(Icons.Rounded.SkipNext, "Next", 44.dp, Modifier.size(72.dp).clip(CircleShape)) { player.next() }
 }
 
 @Composable
