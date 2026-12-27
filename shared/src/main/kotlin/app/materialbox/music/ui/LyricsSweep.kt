@@ -86,8 +86,8 @@ internal class Sweep(private val words: List<LongRange>, private val stretches: 
 }
 
 /** How bright a line is while it isn't sung, and how bright the words are that are still to come in the one that is. */
-internal const val RESTING = 0.38f
-private const val WAITING = 0.42f
+internal const val RESTING = 0.45f
+private const val WAITING = 0.48f
 
 /** Leaves the text as it is until its layout is known. */
 internal class SungText { var layout by mutableStateOf<TextLayoutResult?>(null) }

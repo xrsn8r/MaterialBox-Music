@@ -1,5 +1,6 @@
 package app.materialbox.music
 
+import app.materialbox.music.data.Quality
 import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.Offline
 import app.materialbox.music.player.Repeat
@@ -70,6 +71,8 @@ class PlayerTest {
                 }
                 path == "/crate/manifest.json" -> 200 to """{"sheem":1,"id":"com.example.crate","name":"Crate","resources":["stream","search"]}"""
                 path == "/crate/search" -> 200 to """{"tracks":[{"id":"a/1","title":"Borrowed","artists":[{"name":"Guest"}],"duration":4}]}"""
+                path == "/crate/stream" && sizes -> 200 to """{"streams":[{"url":"${box.url}/sized/flac","format":"flac"},{"url":"${box.url}/sized/320","format":"mp3","bitrate":320},{"url":"${box.url}/sized/128","format":"mp3","bitrate":128}]}"""
+                path.startsWith("/sized/") -> { opened += path.removePrefix("/sized/"); 200 to flac }
                 path == "/crate/stream" -> 200 to """{"streams":[{"url":"${box.url}/broken","format":"flac"},{"url":"${box.url}/cdn/9/0","format":"flac","label":"Copy"}]}"""
                 path == "/broken" -> 500 to "no"
                 else -> no(404, "NOT_FOUND")
@@ -82,6 +85,9 @@ class PlayerTest {
     }
 
     private fun container() = AppContainer(dir, Services(box.url, box.url, box.url, box.url, box.url), playerOptions = listOf("--ao=null")).also { it.saveDesk(DeskPrefs(folder = File(dir, "Music").path)) }
+
+    @Volatile private var sizes = false
+    private val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
 
     @After fun end() { if (::app.isInitialized) { app.close(); box.close() }; dir.deleteRecursively() }
 
@@ -104,6 +110,22 @@ class PlayerTest {
         until("again") { now.songId == ids[0] && now.playing && player.positionMs > 100 }
         assertEquals(before, fromCdn)
         assertArrayEquals(flac, main { File(dir, "audio").listFiles()!!.first() }.readBytes())
+    }
+
+    @Test fun aSongStaysWithTheQualityItBeganWith() = runBlocking {
+        sizes = true; suspend fun set(play: Quality, save: Quality) { main { app.settings.setQuality(play); app.settings.setDownloadQuality(save) }; until("settings") { app.settings.prefs.value?.let { it.quality == play && it.downloadQuality == save } == true } }
+        set(Quality.LOW, Quality.MEDIUM)
+        val found = app.addons.search(app.addons.install("${box.url}/crate/manifest.json"), "x").songs; val id = found.single().id
+        main { app.addons.remember(found) }
+        fun get(url: String, from: Int = 0) = (java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection).run { if (from > 0) setRequestProperty("Range", "bytes=$from-"); inputStream.use { it.readBytes() } }
+        val url = app.server.url(id); get(url, 0).let { assertArrayEquals(flac, it) }; assertEquals(listOf("128"), opened.toList())
+        main { app.download(found) }; until("the download") { app.offline.songs.value[id]?.done == true }
+        assertEquals(listOf("128", "320"), opened.toList())
+        assertTrue("Named after what it is", File(dir, "Music").walkTopDown().single { it.isFile }.extension == "flac")
+        set(Quality.LOSSLESS, Quality.LOSSLESS); assertArrayEquals(flac.copyOfRange(500, flac.size), get(url, 500))
+        assertEquals("What was played before is still here", listOf("128", "320"), opened.toList())
+        main { app.offline.removeAll() }; until("gone") { !File(dir, "Music/Guest").exists() }
+        get(app.server.url(id)); assertEquals("A new time, a new choice", "flac", opened.last())
     }
 
     @Test fun theNextVersionOfAnAddonsSongPlaysWhenTheFirstDoesNotOpen() = runBlocking {

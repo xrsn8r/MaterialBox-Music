@@ -23,7 +23,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.Json
 
-data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false, val aiKey: String? = null, val aiModel: AiModel? = null, /** Lyrics collections that aren't asked. */ val lyricsOff: Set<String> = emptySet(), val signatures: Boolean = true, val endless: Boolean = true, /** It may use songs from addons too. */ val endlessAddons: Boolean = true, val history: Boolean = true, val evenVolume: Boolean = true, val equalizer: Equalizer = Equalizer(), /** In seconds, 0 is off. */ val crossfade: Int = 0, val brainzToken: String? = null, /** Whose it is. */ val brainzUser: String? = null, val movingCovers: Boolean = false, val playerStyle: PlayerStyle = PlayerStyle.MB, /** The colour of what Home opens with, known before its cover has loaded. 0 for one without colour. */ val homeColour: Int? = null)
+data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false, val aiKey: String? = null, val aiModel: AiModel? = null, /** Lyrics collections that aren't asked. */ val lyricsOff: Set<String> = emptySet(), val signatures: Boolean = true, val endless: Boolean = true, /** It may use songs from addons too. */ val endlessAddons: Boolean = true, val history: Boolean = true, val evenVolume: Boolean = true, val equalizer: Equalizer = Equalizer(), /** In seconds, 0 is off. */ val crossfade: Int = 0, val brainzToken: String? = null, /** Whose it is. */ val brainzUser: String? = null, val movingCovers: Boolean = false, val playerStyle: PlayerStyle = PlayerStyle.MB, /** The colour of what Home opens with, known before its cover has loaded. 0 for one without colour. */ val homeColour: Int? = null,
+    /** For songs from addons: on Wi-Fi or a PC, on mobile data, and for downloads. */ val quality: Quality = Quality.LOSSLESS, val mobileQuality: Quality = Quality.LOSSLESS, val downloadQuality: Quality = Quality.LOSSLESS)
 
 /** Everything the app remembers besides the library. It isn't backed up anywhere, so the sign-in never leaves the device. */
 class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope) {
@@ -51,6 +52,10 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
     private val brainzUser = stringPreferencesKey(BRAINZ_USER)
     private val searches = stringPreferencesKey("recent_searches")
     private val homeColour = intPreferencesKey("home_colour")
+    private val quality = stringPreferencesKey("quality")
+    private val mobileQuality = stringPreferencesKey("quality_mobile")
+    private val savedQuality = stringPreferencesKey("quality_downloads")
+    private fun Preferences.quality(of: Preferences.Key<String>) = Quality.entries.firstOrNull { it.name == this[of] } ?: Quality.LOSSLESS
 
     /** What was searched for on this device, the last one first. */
     val searched: StateFlow<List<String>> = store.data.map { p -> p[searches]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty() }.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -64,6 +69,7 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
             p[equalizer]?.let { runCatching { json.decodeFromString(Equalizer.serializer(), it).sane() }.getOrNull() } ?: Equalizer(),
             (p[crossfade] ?: 0).coerceIn(0, Crossfade.MOST), p[brainzToken], p[brainzUser], p[moving] ?: false,
             PlayerStyle.entries.firstOrNull { it.name == p[playerStyle] } ?: PlayerStyle.MB, p[homeColour],
+            p.quality(quality), p.quality(mobileQuality), p.quality(savedQuality),
         )
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -114,6 +120,11 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
     /** Only for this device, so the computer can look different from the phone. */
     suspend fun setPlayerStyle(value: PlayerStyle) { store.edit { it[playerStyle] = value.name } }
     suspend fun setPureBlack(value: Boolean) { store.edit { it[black] = value } }
+
+    /** These three are only for this device: what's worth it depends on its connection, room and speakers. */
+    suspend fun setQuality(value: Quality) { store.edit { it[quality] = value.name } }
+    suspend fun setMobileQuality(value: Quality) { store.edit { it[mobileQuality] = value.name } }
+    suspend fun setDownloadQuality(value: Quality) { store.edit { it[savedQuality] = value.name } }
 
     suspend fun setWifiOnly(value: Boolean) { store.edit { it[wifi] = value } }
     suspend fun setLyricsFrom(collection: String, on: Boolean) { store.edit { it[lyricsOff] = it[lyricsOff].orEmpty().let { o -> if (on) o - collection else o + collection } } }

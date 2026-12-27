@@ -6,6 +6,7 @@ import android.content.Context
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -156,7 +157,7 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
         _now.value = NowPlaying(
             queue, p.currentMediaItemIndex, p.isPlaying, p.playWhenReady && p.playbackState == Player.STATE_BUFFERING,
             p.shuffleModeEnabled, p.repeatMode, p.duration.coerceAtLeast(0),
-            left(p), p.playWhenReady && p.playbackState != Player.STATE_IDLE, added, number, if (order) order(p) else before.order, jumps,
+            left(p), p.playWhenReady && p.playbackState != Player.STATE_IDLE, added, number, if (order) order(p) else before.order, jumps, sound = sound(p),
         )
     }
 
@@ -193,5 +194,19 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
         val saved = runCatching { Json.decodeFromString(SavedQueue.serializer(), file.readText()) }.getOrNull() ?: return
         if (saved.songs.isEmpty()) return
         load(saved.nowPlaying(), saved.positionMs, play = false)
+    }
+
+    /** What's being decoded. */
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun sound(player: Player): FileSound? {
+        val group = player.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_AUDIO && it.isSelected } ?: return null
+        val f = (0 until group.length).firstOrNull(group::isTrackSelected)?.let(group::getTrackFormat) ?: return null
+        val codec = when (f.sampleMimeType) {
+            MimeTypes.AUDIO_FLAC -> "FLAC"; MimeTypes.AUDIO_ALAC -> "ALAC"; MimeTypes.AUDIO_RAW, MimeTypes.AUDIO_WAV -> "WAV"
+            MimeTypes.AUDIO_MPEG -> "MP3"; MimeTypes.AUDIO_AAC -> "AAC"; MimeTypes.AUDIO_OPUS -> "Opus"; MimeTypes.AUDIO_VORBIS -> "Vorbis"
+            else -> return null
+        }
+        if (codec == "FLAC" || codec == "ALAC" || codec == "WAV") return FileSound(codec, true, hiRes = f.sampleRate > 48_000 || f.pcmEncoding == C.ENCODING_PCM_24BIT || f.pcmEncoding == C.ENCODING_PCM_32BIT)
+        return FileSound(codec, false, kbps = f.bitrate.takeIf { it > 0 }?.let { FileSound.near(it / 1000) })
     }
 }

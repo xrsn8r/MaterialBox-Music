@@ -30,6 +30,7 @@ import app.materialbox.music.data.Addition
 import app.materialbox.music.data.ReadTags
 import app.materialbox.music.data.Settings
 import app.materialbox.music.data.Song
+import app.materialbox.music.data.Quality
 import app.materialbox.music.player.AddonSource
 import app.materialbox.music.player.Offline
 import app.materialbox.music.player.PlayerConnection
@@ -65,19 +66,20 @@ class AppContainer(private val app: Application, services: Services = Services()
     override fun clearCache() { cache.keys.toList().forEach(cache::removeResource); moving.clear() }
 
     override val moving: MovingCovers = MovingCovers(http, File(app.cacheDir, "moving-covers")) { artist, album -> sync.movingCover(artist, album) }
-    override fun mayLoadClips() = online() && (settings.prefs.value?.wifiOnly == false || !app.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered)
+    override fun mayLoadClips() = online() && (settings.prefs.value?.wifiOnly == false || !metered())
 
     private fun streaming() = CacheDataSource.Factory().setCache(cache)
         .setUpstreamDataSourceFactory(TorBoxSource.Factory(OkHttpDataSource.Factory(http), links))
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
-    private fun online(torbox: DataSource.Factory) = AddonSource.Factory(OkHttpDataSource.Factory(http), torbox, addons)
+    private fun online(torbox: DataSource.Factory, saving: Boolean = false, quality: () -> Quality) = AddonSource.Factory(OkHttpDataSource.Factory(http), torbox, addons, saving, quality)
+    private fun metered() = app.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 
     /** Downloads use what was already streamed, but don't push other songs out of that cache. */
-    override val offline: Offline = Offline(app, database, File(app.filesDir, "offline"), DataSource.Factory { online(streaming().setCacheWriteDataSinkFactory(null)).createDataSource() }, scope, settings.prefs.filterNotNull().map { it.wifiOnly })
+    override val offline: Offline = Offline(app, database, File(app.filesDir, "offline"), DataSource.Factory { online(streaming().setCacheWriteDataSinkFactory(null), saving = true) { settings.prefs.value?.downloadQuality ?: Quality.LOSSLESS }.createDataSource() }, scope, settings.prefs.filterNotNull().map { it.wifiOnly })
 
     /** Where songs play from: downloaded, played before, TorBox, or the addon they came from. */
-    val audio: DataSource.Factory by lazy { offline.over(online(streaming())) }
+    val audio: DataSource.Factory by lazy { offline.over(online(streaming()) { settings.prefs.value?.let { if (metered()) it.mobileQuality else it.quality } ?: Quality.LOSSLESS }) }
     override val own = PlayerConnection(app, scope, File(app.filesDir, "queue.json"), ::known)
     override val volume = MediaVolume(app).takeIf { !it.fixed }
     override val kind get() = Connect.PHONE

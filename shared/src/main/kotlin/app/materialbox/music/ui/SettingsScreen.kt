@@ -19,9 +19,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -82,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.music.data.LibraryState
+import app.materialbox.music.data.Quality
 import app.materialbox.music.data.ThemeMode
 import app.materialbox.music.player.Crossfade
 import app.materialbox.music.update.UpdateState
@@ -120,7 +125,7 @@ fun SettingsScreen(padding: PaddingValues, scroll: ScrollState = rememberScrollS
             Group("Downloads and storage", Icons.Rounded.Download, saved.values.count { it.done }.let { if (it == 0) "Nothing downloaded yet" else "${songCount(it)} on this $thisDevice" }) { StorageSettings() },
         ))
         Section("Listening", listOf(
-            Group("Playback", Icons.Rounded.GraphicEq, "Even volume, crossfade, equalizer") { PlaybackSettings() },
+            Group("Playback", Icons.Rounded.GraphicEq, "Quality, even volume, crossfade, equalizer") { PlaybackSettings() },
             Group("Covers and lyrics", Icons.Rounded.Lyrics, "Where they come from, artist signatures") { DetailSettings() },
             Group("ListenBrainz", Icons.Rounded.CellTower, if (prefs?.brainzToken == null) "Keep a record of what you play" else brainz.problem ?: "Connected as ${prefs?.brainzUser ?: "you"}", alert = brainz.problem != null) { ListenBrainzSettings() },
             Group("AI playlists", Icons.Rounded.AutoAwesome, if (prefs?.aiKey == null) "Not set up" else prefs?.aiModel?.name ?: "No model yet") { AiSetup() },
@@ -220,6 +225,14 @@ private fun PlaybackSettings() {
     val equalizer by container.sound.equalizer.collectAsStateWithLifecycle()
     var shaping by remember { mutableStateOf(false) }
     if (shaping) EqualizerSheet { shaping = false }
+    Part("Quality")
+    Note("For songs from addons, where there's a choice. A song in TorBox is one file and always plays as it is.")
+    if (isPhone) {
+        QualityPicker("On Wi-Fi", prefs?.quality) { container.settings.setQuality(it) }
+        QualityPicker("On mobile data", prefs?.mobileQuality) { container.settings.setMobileQuality(it) }
+    } else QualityPicker("Playing", prefs?.quality) { container.settings.setQuality(it) }
+    QualityPicker("Downloads", prefs?.downloadQuality) { container.settings.setDownloadQuality(it) }
+    Note("If an addon doesn't have it, the closest one plays. A change starts with the next song.")
     Part("Sound")
     Setting("Even volume", "Plays quiet and loud songs about equally loud. An album keeps its own quiet and loud songs", prefs?.evenVolume == true) { container.settings.setEvenVolume(it) }
     CrossfadeSetting(prefs?.crossfade)
@@ -234,6 +247,27 @@ private fun PlaybackSettings() {
     if (prefs?.endless == true && prefs?.findCovers == false) Note("Looking things up is turned off under Covers and lyrics, so it only knows your own songs by the same artists.")
     Setting("Listening history", "For your most played songs, artists and albums. With sync, all your devices count together, and the server can't read it", prefs?.history == true) { container.settings.setHistory(it) }
     ClearHistory()
+}
+
+@Composable
+private fun QualityPicker(title: String, now: Quality?, set: suspend (Quality) -> Unit) {
+    val scope = LocalAppContainer.current.scope
+    Column(Modifier.padding(vertical = 4.dp).selectableGroup().semantics { contentDescription = title }) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Quality.entries.forEach { q ->
+                val on = now == q; val colors = MaterialTheme.colorScheme
+                Column(
+                    Modifier.weight(1f).clip(MaterialTheme.shapes.large).background(if (on) colors.secondaryContainer else seeThrough())
+                        .selectable(on, role = Role.RadioButton) { scope.launch { set(q) } }.padding(vertical = 10.dp, horizontal = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(q.label, style = MaterialTheme.typography.labelLarge, color = if (on) colors.onSecondaryContainer else colors.onSurface, maxLines = 1)
+                    Text(q.kbps?.let { "$it kbps" } ?: "All of it", style = MaterialTheme.typography.bodySmall, color = if (on) colors.onSecondaryContainer else colors.onSurfaceVariant, maxLines = 1)
+                }
+            }
+        }
+    }
 }
 
 @Composable

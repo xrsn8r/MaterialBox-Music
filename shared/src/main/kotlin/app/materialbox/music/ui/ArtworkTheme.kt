@@ -124,16 +124,17 @@ fun rememberArtworkSeed(url: String?): Int? {
 
 /**
  * Re-themes [content] from an artwork seed colour, animating between schemes.
- * With no seed it keeps the surrounding (wallpaper) theme.
+ * With no seed it keeps the surrounding (wallpaper) theme. [coloured]: the page itself takes a shade of it too, like Home.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ArtworkTheme(seed: Int?, content: @Composable () -> Unit) {
+fun ArtworkTheme(seed: Int?, coloured: Boolean = false, content: @Composable () -> Unit) {
     val base = MaterialTheme.colorScheme
     val dark = LocalDarkTheme.current
     val black = LocalPureBlack.current
-    val target = remember(seed, dark, black, base) {
-        seed?.let { ArtworkColors.scheme(it, dark).let { s -> if (black) s.pureBlack() else s } }
+    val target = remember(seed, dark, black, base, coloured) {
+        if (coloured && seed != null) Look.of(seed, dark, black).scheme
+        else seed?.let { ArtworkColors.scheme(it, dark).let { s -> if (black) s.pureBlack() else s } }
             // Next to the side bar, a page of another black would stand out.
             ?.let { if (isPhone) it else it.copy(background = base.background, surface = base.surface) } ?: base
     }

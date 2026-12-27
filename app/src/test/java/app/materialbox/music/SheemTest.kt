@@ -5,6 +5,7 @@ import app.materialbox.music.data.AddonException
 import app.materialbox.music.data.Addons
 import app.materialbox.music.data.CoverSearch
 import app.materialbox.music.data.LyricsFinder
+import app.materialbox.music.data.Quality
 import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.CoroutineScope
@@ -63,14 +64,15 @@ class SheemTest {
         assertEquals("The same song, found another way", song.id, album.songs.single().id); assertEquals(3, album.songs.single().track)
 
         a.remember(listOf(song))
-        val all = a.streams(song.id)
+        val all = a.streams(song.id, Quality.LOSSLESS)
         assertEquals(listOf("https://x.example/a.flac", "https://x.example/a.mp3", "https://x.example/atmos"), all.map { it.url })
         val q = log.last().second
         assertEquals(mapOf("title" to "Paper Boats", "artist" to "The Meadowlarks", "album" to "Low Tide", "duration" to "201", "isrc" to "XX1234567890", "deezer" to "77", "explicit" to "0"), q)
-        // The first one didn't open. From now on it's the MP3, also when it's asked again and after a restart.
-        a.worked(song.id, all[1])
-        assertEquals("https://x.example/a.mp3", a.stream(song.id).url)
-        clock += 3_600_000; assertEquals("https://x.example/a.mp3", a.stream(song.id).url); assertEquals("https://x.example/a.mp3", a.stream(song.id, fresh = true).url)
+        // The first one didn't open, so it goes last until there are new addresses.
+        a.failed(song.id, all[0]); assertEquals("https://x.example/a.mp3", a.stream(song.id).url)
+        clock += 3_600_000; assertEquals("https://x.example/a.flac", a.stream(song.id).url)
+        assertEquals("Only the file it began with", listOf("https://x.example/a.mp3"), a.streams(song.id, Quality.LOSSLESS, fresh = true, only = all[1].what).map { it.url })
+        assertTrue(said { a.streams(song.id, Quality.LOW, only = "ogg/////") }.broken)
         code = 401; assertTrue("login" in said { a.stream(song.id, fresh = true) }.message!!)
         code = 404; assertTrue(said { a.stream(song.id, fresh = true) }.gone)
         code = 500; said { a.stream(song.id, fresh = true) }.let { assertTrue(it.broken); assertFalse(it.gone) }

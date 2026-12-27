@@ -62,6 +62,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -77,6 +78,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.music.data.PlayerStyle
 import app.materialbox.music.data.Song
 import app.materialbox.music.player.NowPlaying
+import app.materialbox.music.player.FileSound
 import kotlin.math.PI
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -135,7 +137,7 @@ private const val WAVE_NANOS = 2.4e9f
 /** A thin line with a small upright handle that grows under the finger, or what the chosen player style has instead. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun Line(value: Float, label: String, state: String, modifier: Modifier = Modifier, enabled: Boolean = true, /** Null for a straight line. */ wave: Boolean? = null, touch: MutableInteractionSource = remember { MutableInteractionSource() }, onDone: () -> Unit = {}, onChange: (Float) -> Unit) {
+internal fun Line(value: Float, label: String, state: String, modifier: Modifier = Modifier, enabled: Boolean = true, /** Null for a straight line. */ wave: Boolean? = null, /** Where to draw it when that moves more smoothly than [value]. */ glide: (() -> Float)? = null, touch: MutableInteractionSource = remember { MutableInteractionSource() }, onDone: () -> Unit = {}, onChange: (Float) -> Unit) {
     val held by touch.collectIsDraggedAsState()
     val tall by animateDpAsState(if (held) 26.dp else 16.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "tall")
     // Waves while music plays, and straightens out under the finger so you can aim.
@@ -159,9 +161,10 @@ internal fun Line(value: Float, label: String, state: String, modifier: Modifier
         thumb = { Spacer(Modifier.height(32.dp)) },
         track = { s ->
             Canvas(Modifier.fillMaxWidth().height(32.dp)) {
-                if (!own) return@Canvas plain(style, s.value.coerceIn(0f, 1f), (tall.value - 16f) / 10f, ink)
+                val part = (glide?.invoke() ?: s.value).coerceIn(0f, 1f)
+                if (!own) return@Canvas plain(style, part, (tall.value - 16f) / 10f, ink)
                 val line = 4.dp.toPx(); val handle = 4.dp.toPx(); val gap = 5.dp.toPx(); val middle = size.height / 2
-                val x = handle / 2 + s.value.coerceIn(0f, 1f) * (size.width - handle)
+                val x = handle / 2 + part * (size.width - handle)
                 fun bar(from: Float, to: Float, color: Color) { if (to - from > line) drawLine(color, Offset(from + line / 2, middle), Offset(to - line / 2, middle), line, StrokeCap.Round) }
                 val end = x - handle / 2 - gap - line / 2; val start = line / 2
                 if (height > 0.01f && end > start) {
@@ -201,31 +204,50 @@ private fun DrawScope.plain(style: PlayerStyle, value: Float, held: Float, ink: 
 }
 
 /** Where the song is, or where the finger holds it. It only goes there once it's let go. */
-internal class Seek(val ms: Long, val length: Long, val part: Float, val held: Boolean, val drag: (Float) -> Unit, val done: () -> Unit)
+internal class Seek(val ms: Long, val length: Long, val part: Float, val held: Boolean, /** Like [part], but without steps. For drawing. */ val glide: () -> Float, val drag: (Float) -> Unit, val done: () -> Unit)
 
 @Composable
 internal fun rememberSeek(now: NowPlaying, song: Song): Seek {
     val player = LocalAppContainer.current.player
     val at = rememberPosition(now)
     val length = now.durationMs.takeIf { it > 0 } ?: song.durationMs
+    val glide = rememberGlide(now, length)
     var dragged by remember(song.id) { mutableStateOf<Float?>(null) }
     return Seek(
         dragged?.let { (it * length).toLong() } ?: if (length > 0) at.coerceAtMost(length) else at, length,
         dragged ?: if (length > 0) (at.toFloat() / length).coerceIn(0f, 1f) else 0f, dragged != null,
-        { dragged = it }, { dragged?.let { player.seekTo((it * length).toLong()) }; dragged = null },
+        { dragged ?: glide.value }, { dragged = it }, { dragged?.let { player.seekTo((it * length).toLong()) }; dragged = null },
     )
 }
 
 @Composable
 internal fun Position(now: NowPlaying, song: Song) {
     val at = rememberSeek(now, song); val held = at.held; val shown = at.ms; val length = at.length
-    Line(at.part, "Position", time(shown), enabled = length > 0, wave = now.playing, onDone = at.done, onChange = at.drag)
-    Row(Modifier.fillMaxWidth()) {
+    Line(at.part, "Position", time(shown), enabled = length > 0, wave = now.playing, glide = at.glide, onDone = at.done, onChange = at.drag)
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(time(shown), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = if (held) Color.White else Soft)
         val style = LocalPlayerStyle.current
-        if (style == PlayerStyle.TIDAL && song.format.isNotBlank()) Text(song.format.uppercase(), style = MaterialTheme.typography.labelMedium, color = Soft)
-        if (length > 0) Text(if (style == PlayerStyle.SPOTIFY) time(length) else "-" + time(length - shown), if (style == PlayerStyle.TIDAL) Modifier.weight(1f) else Modifier, textAlign = if (style == PlayerStyle.TIDAL) TextAlign.End else null, style = MaterialTheme.typography.labelMedium, color = if (held) Color.White else Soft)
+        remember(song, length, now.sound) { FileSound.of(song, length, now.sound) }?.let { SoundBadge(it) }
+        Text(if (length <= 0) "" else if (style == PlayerStyle.SPOTIFY) time(length) else "-" + time(length - shown), Modifier.weight(1f), textAlign = TextAlign.End, style = MaterialTheme.typography.labelMedium, color = if (held) Color.White else Soft)
     }
+}
+
+/** How good the file is: three bars that fill up, and a word. */
+@Composable
+private fun SoundBadge(sound: FileSound) = Row(
+    Modifier.clearAndSetSemantics { contentDescription = "Sound quality: ${sound.label}" },
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+) {
+    sound.level?.let { level ->
+        Canvas(Modifier.size(11.dp, 10.dp)) {
+            val wide = 2.6.dp.toPx(); val gap = (size.width - 3 * wide) / 2
+            repeat(3) { i ->
+                val h = size.height * (0.44f + 0.28f * i)
+                drawRoundRect(if (i < level) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.25f), Offset(i * (wide + gap), size.height - h), Size(wide, h), CornerRadius(wide / 2))
+            }
+        }
+    }
+    Text(sound.label, style = MaterialTheme.typography.labelMedium, color = Soft, maxLines = 1)
 }
 
 /** One part of the split pill. The open one rounds off into a pill of its own. */

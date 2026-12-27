@@ -37,13 +37,13 @@ fun MiniPlayer(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Float, h
     val state by container.library.state.collectAsStateWithLifecycle()
     val error by container.connect.problem.collectAsStateWithLifecycle()
     val elsewhere = rememberElsewhere()
-    val at = rememberPosition(now)
+    val at = rememberGlide(now)
     val swipe = rememberSongSwipe(song)
     val fill = MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
     Row(
         modifier.height(NavBarControlHeight).graphicsLayer { alpha = (1f - sheet.open.value * 3f).coerceIn(0f, 1f) }
             .frosted(haze)
-            .drawBehind { if (now.durationMs > 0) drawRect(fill, size = Size(size.width * (at.toFloat() / now.durationMs).coerceIn(0f, 1f), size.height)) }
+            .drawBehind { if (now.durationMs > 0) drawRect(fill, size = Size(size.width * at.value, size.height)) }
             .clickable(onClickLabel = "Open player") { sheet.open() }.dragsSheet(sheet, height).changesSongs(swipe, now).padding(start = 8.dp, end = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

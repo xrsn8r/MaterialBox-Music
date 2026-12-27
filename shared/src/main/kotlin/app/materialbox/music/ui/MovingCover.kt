@@ -23,11 +23,14 @@ import app.materialbox.music.data.Song
 import app.materialbox.music.data.attempt
 import java.io.File
 
-/** Plays a clip over and over without sound, filling its space. Calls back with true at its first picture, and false if it can't be played. */
-internal typealias ClipPlayer = @Composable (clip: File, playing: Boolean, modifier: Modifier, onShown: (Boolean) -> Unit) -> Unit
+/**
+ * Plays a clip over and over without sound, filling its space. [onShown] is called with true at its first picture, and false
+ * if it can't be played. While it plays, [onPicture] gets tiny pictures of it.
+ */
+internal typealias ClipPlayer = @Composable (clip: File, playing: Boolean, modifier: Modifier, onPicture: (suspend (Pixels) -> Unit)?, onShown: (Boolean) -> Unit) -> Unit
 
 /** Tests put something here that needs no video decoder. */
-internal val LocalClipPlayer = staticCompositionLocalOf<ClipPlayer> { { clip, playing, modifier, onShown -> MovingClip(clip, playing, modifier, onShown) } }
+internal val LocalClipPlayer = staticCompositionLocalOf<ClipPlayer> { { clip, playing, modifier, onPicture, onShown -> MovingClip(clip, playing, modifier, onPicture, onShown) } }
 
 /** True while the player hides the page, so nothing moves there unseen. */
 internal val LocalHidden = compositionLocalOf { false }
@@ -56,5 +59,5 @@ internal fun MovingCover(album: Album?, modifier: Modifier, shape: Shape, song: 
     var shown by remember(clip) { mutableStateOf(false) }
     val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(CLIP_FADE_MS), label = "clip")
     // Never quite invisible: a video that isn't drawn at all doesn't start.
-    LocalClipPlayer.current(clip, playing && !LocalHidden.current, Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.coerceAtLeast(0.01f); this.shape = shape; this.clip = true }) { shown = it }
+    LocalClipPlayer.current(clip, playing && !LocalHidden.current, Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha.coerceAtLeast(0.01f); this.shape = shape; this.clip = true }, null) { shown = it }
 }

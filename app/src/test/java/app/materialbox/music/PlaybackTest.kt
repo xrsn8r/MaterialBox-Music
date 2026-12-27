@@ -1,5 +1,6 @@
 package app.materialbox.music
 
+import app.materialbox.music.data.Quality
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
@@ -79,6 +80,9 @@ class PlaybackTest {
     private val flac = javaClass.getResource("/tagged.flac")!!.readBytes()
     private var linksGiven = 0
     @Volatile private var shelfAsked = 0
+    /** The crate has its song in three sizes. */
+    @Volatile private var sizes = false
+    private val opened = java.util.concurrent.CopyOnWriteArrayList<String>()
     @Volatile private var brokenAsked = 0
     @Volatile private var wrongCopies = 0
     @Volatile private var shelfHeader: String? = null
@@ -111,6 +115,8 @@ class PlaybackTest {
                 path == "/shelf/search" && q["q"] == "Guest Lanterns" -> 200 to """{"tracks":[{"id":"bad","title":"Lanterns","artist":"Guest","duration":4,"album":"Lanterns"},{"id":"live","title":"Lanterns (Live)","artist":"Guest","duration":4},{"id":"long","title":"Lanterns","artist":"Guest","duration":90},{"id":"1","title":"Lanterns","artist":"Guest","duration":4,"album":"Whole Year"}]}"""
                 path == "/crate/manifest.json" -> 200 to """{"sheem":1,"id":"com.example.crate","name":"Crate","resources":["stream","search"]}"""
                 path == "/crate/search" -> 200 to """{"tracks":[{"id":"a/1","title":"Borrowed","artists":[{"name":"Guest"}],"duration":4}]}"""
+                path == "/crate/stream" && sizes -> 200 to """{"streams":[{"url":"${box.url}/sized/flac","format":"flac"},{"url":"${box.url}/sized/320","format":"mp3","bitrate":320},{"url":"${box.url}/sized/128","format":"mp3","bitrate":128}]}"""
+                path.startsWith("/sized/") -> { opened += path.removePrefix("/sized/") + " " + (ex.requestHeaders.getFirst("Range") ?: ""); 200 to flac }
                 path == "/crate/stream" && q["id"] == "a/1" -> 200 to """{"streams":[{"url":"${box.url}/broken","format":"flac"},{"url":"${box.url}/cdn/1/0","format":"flac","label":"Copy"}]}"""
                 path == "/shelf/stream/bad" -> 200 to """{"url":"${box.url}/broken"}"""
                 path.startsWith("/shelf/stream/l") -> { wrongCopies++; 200 to """{"url":"${box.url}/broken"}""" }
@@ -395,7 +401,26 @@ class PlaybackTest {
         container.player.play(listOf(id))
         until("playing") { container.player.now.value.playing }
         assertEquals(1, brokenAsked); assertTrue(container.addons.stream(id).url.endsWith("/cdn/1/0"))
-        assertTrue(container.addons.songs.value.getValue(id).version!!.endsWith("Copy"))
+    }
+
+    @Test fun eachConnectionHasItsOwnQuality() {
+        sizes = true; network(NetworkCapabilities.NET_CAPABILITY_INTERNET, NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        fun set(wifi: Quality, mobile: Quality, saved: Quality) { container.scope.launch { container.settings.run { setWifiOnly(false); setQuality(wifi); setMobileQuality(mobile); setDownloadQuality(saved) } }
+            until("settings") { container.settings.prefs.value?.let { it.quality == wifi && it.mobileQuality == mobile && it.downloadQuality == saved && !it.wifiOnly } == true } }
+        set(Quality.LOW, Quality.LOW, Quality.MEDIUM)
+        var found: List<app.materialbox.music.data.Song>? = null
+        container.scope.launch { found = container.addons.search(container.addons.install("${box.url}/crate/manifest.json"), "x").songs }
+        until("search") { found != null }
+        container.addons.remember(found!!); val id = found!!.single().id
+        container.player.play(listOf(id)); until("playing") { container.player.now.value.playing }
+        assertEquals(setOf("128"), opened.map { it.substringBefore(' ') }.toSet())
+        until("what it is") { container.player.now.value.sound != null }; assertEquals("Lossless", container.player.now.value.sound!!.label)
+        // The one that plays stays as it is, and the download is another file.
+        opened.clear(); container.download(found!!); until("downloaded") { container.offline.songs.value[id]?.done == true }
+        assertEquals(setOf("320"), opened.map { it.substringBefore(' ') }.toSet()); assertTrue(container.addons.savedAs(id)!!.what.startsWith("mp3/320/"))
+        opened.clear(); container.player.play(listOf(id)); until("the download playing") { container.player.now.value.playing }
+        assertEquals("From the phone", emptyList<String>(), opened.toList())
+        set(Quality.LOSSLESS, Quality.LOSSLESS, Quality.LOSSLESS)
     }
 
     @Test fun downloadedAddonSongsPlayWithoutTheAddon() {

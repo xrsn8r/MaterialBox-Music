@@ -80,14 +80,15 @@ internal class Sheem(private val catalogue: CoverSearch, private val address: (A
         return AddonPage(songs(a, o), cards(a, o.list("albums"), "album"))
     }
 
-    /** Where the song can be played from, the best first. What few devices can play goes last. */
+    /** Where the song can be played from, as the addon lists them: the best first. */
     fun streams(a: Addon, id: String): List<AddonStream> {
         val o = ask(a, about(a, "stream", id)).asObject()
         return o.list("streams").take(MAX_STREAMS).mapNotNull { s ->
             val format = s.text("format").orEmpty().lowercase()
             val what = listOf(format, s.text("bitrate"), s.text("bitDepth"), s.text("sampleRate"), s.text("atmos"), s.text("label")).joinToString("/") { it.orEmpty() }
-            AddonStream(web(s.text("url")) ?: return@mapNotNull null, emptyMap(), s.number("expires")?.let { (it * 1000).toLong() } ?: Long.MAX_VALUE, what) to (format == "alac" || s.text("atmos") == "true")
-        }.sortedBy { it.second }.map { it.first }.ifEmpty { throw AddonException("\"${a.name}\" doesn't have this song.", gone = true) }
+            AddonStream(web(s.text("url")) ?: return@mapNotNull null, emptyMap(), s.number("expires")?.let { (it * 1000).toLong() } ?: Long.MAX_VALUE, what,
+                lossless = format in LOSSLESS, kbps = s.number("bitrate")?.toInt()?.takeIf { it > 0 }?.let { if (it > 10_000) it / 1000 else it }, rare = format == "alac" || s.text("atmos") == "true")
+        }.ifEmpty { throw AddonException("\"${a.name}\" doesn't have this song.", gone = true) }
     }
 
     /** The lyrics [a] has, as one more collection to ask. */
@@ -138,6 +139,7 @@ internal class Sheem(private val catalogue: CoverSearch, private val address: (A
         const val PATIENCE_S = 9L
         /** An album from Deezer's catalogue instead of the addon's own. */
         private const val DEEZER = "?deezer="
+        private val LOSSLESS = setOf("flac", "alac", "wav", "wave", "aiff", "aif", "ape", "wv", "dsf", "dff", "pcm")
         private const val MAX_LISTS = 20
         private const val MAX_ROWS = 8
         private const val MAX_ITEMS = 500

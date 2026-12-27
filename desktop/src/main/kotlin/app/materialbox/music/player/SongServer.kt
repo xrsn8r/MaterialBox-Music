@@ -12,13 +12,17 @@ import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import app.materialbox.music.data.Addons
+import app.materialbox.music.data.Begun
+import app.materialbox.music.data.Quality
 import java.util.concurrent.Executors
 
 /**
  * Hands songs to mpv, which can only play from an address. It listens on this PC alone, under a secret path. Songs
  * come from the downloads, the ones played before, or the internet, where a broken connection is picked up again.
  */
-class SongServer(private val source: SongSource, private val cache: SongCache, private val saved: (String) -> File?, private val onKept: (String) -> Unit = {}) : AutoCloseable {
+class SongServer(private val source: SongSource, private val cache: SongCache, private val saved: (String) -> File?, private val quality: () -> Quality = { Quality.LOSSLESS }, private val savedAs: (String) -> Begun? = { null }, private val onKept: (String) -> Unit = {}) : AutoCloseable {
     private val secret = ByteArray(18).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
     private val threads = Executors.newCachedThreadPool { Thread(it, "songs").apply { isDaemon = true } }
     private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0).apply {
@@ -28,9 +32,22 @@ class SongServer(private val source: SongSource, private val cache: SongCache, p
     }
     private val problems = ConcurrentHashMap<String, IOException>()
 
-    fun url(id: String) = "http://127.0.0.1:${server.address.port}/$secret/${URLEncoder.encode(id, Charsets.UTF_8)}"
+    /**
+     * One time that a song is played. An addon can have several files of a song, and mpv asks for pieces of it again and
+     * again, so everything it gets for one address comes from the same file, whatever is chosen or downloaded meanwhile.
+     */
+    private class Play(val quality: Quality) { @Volatile var file: File? = null; @Volatile var begun: Begun? = null; @Volatile var size = -1L }
+    private val plays = object : LinkedHashMap<String, Play>() { override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Play>?) = size > 100 }
+    private val count = AtomicLong()
+    private fun play(n: String) = synchronized(plays) { plays.getOrPut(n) { Play(quality()) } }
+
+    /** A new address each time, for playing it once. */
+    fun url(id: String) = "http://127.0.0.1:${server.address.port}/$secret/${URLEncoder.encode(id, Charsets.UTF_8)}?${count.incrementAndGet()}"
     /** The song's file on this PC, if it's here as a whole. */
-    fun local(id: String): File? = saved(id) ?: cache.file(id)
+    fun local(id: String, quality: Quality = quality()): File? = saved(id) ?: played(id, quality)
+    /** The song as it was played before in this quality. */
+    fun played(id: String, quality: Quality): File? = cache.file(name(id, quality))
+    private fun name(id: String, quality: Quality) = if (id.startsWith(Addons.PREFIX) && quality != Quality.LOSSLESS) "$id ${quality.name}" else id
     /** Why the song couldn't be opened the last time. */
     fun problem(id: String): IOException? = problems[id]
 
@@ -38,21 +55,30 @@ class SongServer(private val source: SongSource, private val cache: SongCache, p
         val id = URLDecoder.decode(x.requestURI.rawPath.substringAfterLast('/'), Charsets.UTF_8)
         val asked = x.requestHeaders.getFirst("Range")?.let { Regex("""bytes=(\d+)-(\d*)""").find(it) }
         val from = asked?.groupValues?.get(1)?.toLongOrNull() ?: 0
-        val file = local(id)
+        val play = play(x.requestURI.rawQuery.orEmpty()); val name = name(id, play.quality)
+        val file = when {
+            !id.startsWith(Addons.PREFIX) -> local(id)
+            play.begun != null -> cache.file(name)?.takeIf { it.length() == play.size }
+            else -> (play.file?.takeIf { it.isFile } ?: local(id, play.quality)).also { play.file = it }
+        }
         if (file != null) return fromDisk(x, file, asked != null, from)
-        val opened = try { source.open(id, from) } catch (e: IOException) {
+        val opened = try { source.open(id, from, play.quality, play.begun ?: if (from > 0) savedAs(id) else null) } catch (e: IOException) {
             if (e is Refused && e.code == 416) return x.sendResponseHeaders(416, -1)
+            // Better in another quality than not at all.
+            if (play.begun == null) Quality.entries.reversed().firstNotNullOfOrNull { played(id, it) }?.let { play.file = it; return fromDisk(x, it, asked != null, from) }
             problems[id] = e
             return x.sendResponseHeaders(502, -1)
         }
         problems.remove(id)
-        var answer = opened
+        play.begun = opened.file
+        var answer = opened.answer
         try {
             val left = answer.body.contentLength()
             // A server that ignored the range gave the length of the whole song.
             val size = answer.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: if (left >= 0) (if (answer.code == 206) from + left else left) else -1
             head(x, asked != null, from, size)
-            val keep = cache.collect(id, size)
+            play.size = size
+            val keep = cache.collect(name, size)
             val buffer = ByteArray(64 * 1024)
             var at = from
             var tries = 0
@@ -71,7 +97,7 @@ class SongServer(private val source: SongSource, private val cache: SongCache, p
                 answer.close()
                 if (++tries > 4) throw IOException("The connection keeps breaking")
                 Thread.sleep(500L * tries)
-                answer = source.open(id, at)
+                answer = source.open(id, at, play.quality, play.begun).answer
             }
             out.close()
         } finally { answer.close() }

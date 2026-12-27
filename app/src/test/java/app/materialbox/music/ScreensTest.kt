@@ -423,7 +423,7 @@ class ScreensTest {
         show { AppRoot(signedIn = true) }; settle()
         compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); open("Playback"); shot("settings-sound")
         compose.onNodeWithText("Even volume").performClick(); until { compose.waitForIdle(); container.settings.prefs.value?.evenVolume == false }
-        compose.onNodeWithContentDescription("Crossfade").assert(hasStateDescription("Off")).performTouchInput { down(Offset(width * 0.05f, height / 2f)); repeat(10) { moveBy(Offset(width / 20f, 0f)) }; up() }
+        compose.onNodeWithText("Listening history").performScrollTo(); compose.onNodeWithContentDescription("Crossfade").assert(hasStateDescription("Off")).performTouchInput { down(Offset(width * 0.05f, height / 2f)); repeat(10) { moveBy(Offset(width / 20f, 0f)) }; up() }
         settle(); val pulled = container.settings.prefs.value?.crossfade; assertTrue("$pulled", pulled in 4..7)
         // Six seconds exactly, the way a screen reader sets it.
         compose.onNodeWithContentDescription("Crossfade").performSemanticsAction(SemanticsActions.SetProgress) { it(6f) }
@@ -1041,8 +1041,14 @@ class ScreensTest {
 
     /** Stands in for the video: stripes from edge to edge, and whether it's playing. */
     private var clipPlays: Boolean? = null
-    private val stripes: ClipPlayer = { _, playing, modifier, onShown ->
+    private var pictures = 0
+    private val stripes: ClipPlayer = { _, playing, modifier, onPicture, onShown ->
         LaunchedEffect(Unit) { onShown(true) }
+        // The same colours, with a bright spot that wanders.
+        LaunchedEffect(playing) { var n = 0; while (playing && onPicture != null) {
+            n++; onPicture(app.materialbox.music.ui.Pixels(IntArray(48 * 64) { i -> val y = i / 48; if (kotlin.math.hypot((i % 48 - 8 - n % 32).toFloat(), y - 54f) < 8) 0xFFF4E3C1.toInt() else if (y < 32) 0xFFCE7A5B.toInt() else 0xFF6A4F8C.toInt() }, 48, 64))
+            pictures++; kotlinx.coroutines.delay(60)
+        } }
         DisposableEffect(playing) { clipPlays = playing; onDispose { clipPlays = null } }
         Box(modifier.testTag("clip").background(Brush.verticalGradient(listOf(Color(0xFFE8B04A), Color(0xFFB4456A), Color(0xFF3C5AA6)))))
     }
@@ -1063,12 +1069,12 @@ class ScreensTest {
         look(3_000); shot("moving-player")
         val clip = compose.onNodeWithTag("clip").fetchSemanticsNode(); val page = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode()
         assertEquals("From edge to edge", page.size.width, clip.size.width); assertEquals("From the very top", 0f, clip.positionInRoot.y, 1f)
-        now = now.copy(playing = false); until { look(100); clipPlays == false }; now = now.copy(playing = true)
+        now = now.copy(playing = false); until { look(100); clipPlays == false }; val seen = pictures; look(500); assertEquals("Rests while paused", seen, pictures); now = now.copy(playing = true)
         for (still in listOf(PlayerStyle.SPOTIFY, PlayerStyle.TIDAL)) {
             container.scope.launch { container.settings.setPlayerStyle(still) }; until { look(100); container.settings.prefs.value?.playerStyle == still && clipPlays == null }
             look(1_000); assertNull("$still keeps still", clipPlays)
         }
-        container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.APPLE) }; until { look(100); clipPlays == true }
+        container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.APPLE) }; until { look(100); clipPlays == true }; look(1_500); shot("moving-player-apple")
         container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.MB) }; until { look(100); container.settings.prefs.value?.playerStyle == PlayerStyle.MB && clipPlays == true }
         compose.onNodeWithText("Lyrics").performClick(); until { look(100); clipPlays == null }; look(1_500); shot("moving-player-lyrics")
         compose.onNodeWithText("Lyrics").performClick(); until { look(100); clipPlays == true }
@@ -1088,8 +1094,10 @@ class ScreensTest {
         until { container.library.state.value.albums.size == names.size }
         val album = container.library.state.value.albums.first { it.id != "loose" && it.artist != null && it.title != "Night Bus" }; clipFor(album, tall = false)
         var hidden by mutableStateOf(false)
-        show { CompositionLocalProvider(LocalClipPlayer provides stripes, LocalHidden provides hidden) { AlbumPage(album, PaddingValues(), Actions({}, {}, { _, _, _ -> })) {} } }
-        until { compose.waitForIdle(); clipPlays == true }; settle(); compose.mainClock.advanceTimeBy(1_000); shot("moving-album")
+        var black by mutableStateOf(false)
+        show { CompositionLocalProvider(LocalClipPlayer provides stripes, LocalHidden provides hidden) { MusicTheme(ThemeMode.DARK, black) { AlbumPage(album, PaddingValues(), Actions({}, {}, { _, _, _ -> })) {} } } }
+        until { compose.waitForIdle(); clipPlays == true }; settle(); compose.mainClock.advanceTimeBy(1_000); shot("moving-album"); black = true; settle(); compose.mainClock.advanceTimeBy(1_000); settle(); shot("moving-album-black"); black = false
+        assertTrue("Edge to edge", compose.onNodeWithText(album.title).fetchSemanticsNode().positionInRoot.y < compose.onRoot().fetchSemanticsNode().size.width)
         hidden = true; compose.waitForIdle(); assertEquals("Rests under the player", false, clipPlays)
         movingCovers(false); until { compose.waitForIdle(); clipPlays == null }
     }
@@ -1155,7 +1163,7 @@ class ScreensTest {
             // There the lyrics are on a card below the rest.
             val card = s == PlayerStyle.SPOTIFY && prefix == "style"
             if (card) { assertFalse(has("Lyrics")); compose.onNodeWithText("Show lyrics").performScrollTo(); look(); shot("style-spotify-card") }
-            for (label in listOf("Previous", "Pause", "Next", "Position", "Star", "More", if (card) "Show lyrics" else "Lyrics", "Queue", "Connect", "Close player")) assertTrue("$s has $label", has(label))
+            for (label in listOf("Previous", "Pause", "Next", "Position", "Sound quality: Lossless", "Star", "More", if (card) "Show lyrics" else "Lyrics", "Queue", "Connect", "Close player")) assertTrue("$s has $label", has(label))
             compose.onNodeWithContentDescription("Position").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(0.13f) }
             if (card) compose.onNodeWithText("Show lyrics").performScrollTo().performClick() else compose.onNode(hasContentDescription("Lyrics") or hasText("Lyrics")).performClick()
             until { compose.mainClock.advanceTimeBy(100); compose.onAllNodesWithText("And the rain came down on the depot").fetchSemanticsNodes().isNotEmpty() }

@@ -28,6 +28,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LongState
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.State
@@ -40,8 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
@@ -157,12 +160,14 @@ internal fun LyricsCard(now: NowPlaying, words: Lyrics?, seed: Int, modifier: Mo
     Column(modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(color).clickable(onClickLabel = "Show lyrics", onClick = onOpen).padding(20.dp)) {
         Text("Lyrics preview", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
         // Until they're found there's only the empty card.
-        if (words == null) Spacer(Modifier.height(236.dp)) else Preview(now, words)
+        if (words == null) Spacer(Modifier.height(PreviewHeight)) else Preview(now, words)
         Box(Modifier.padding(top = 8.dp).height(36.dp).background(Color.White, CircleShape).padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
             Text("Show lyrics", style = MaterialTheme.typography.labelLarge, color = Night)
         }
     }
 }
+
+private val PreviewHeight = 156.dp
 
 @Composable
 private fun Preview(now: NowPlaying, words: Lyrics) {
@@ -171,10 +176,11 @@ private fun Preview(now: NowPlaying, words: Lyrics) {
     val line = sung.lastOrNull() ?: -1
     val list = rememberLazyListState(line.coerceAtLeast(0))
     LaunchedEffect(line, words) { list.animateScrollToItem(line.coerceAtLeast(0)) }
-    LazyColumn(Modifier.fillMaxWidth().height(236.dp).fadedEdges(), list, contentPadding = PaddingValues(top = 36.dp, bottom = 200.dp), userScrollEnabled = false) {
+    LazyColumn(Modifier.fillMaxWidth().height(PreviewHeight).fadedEdges(), list, contentPadding = PaddingValues(top = 28.dp, bottom = PreviewHeight - 36.dp), userScrollEnabled = false) {
         itemsIndexed(words.lines) { i, l ->
             val ink by animateColorAsState(if (!words.timed || i <= line) Color.White else Night.copy(alpha = 0.85f), tween(350), label = "ink")
-            Text(l.text.ifEmpty { "•  •  •" }, Modifier.fillMaxWidth().padding(vertical = 5.dp), style = style, color = ink)
+            if (l.text.isEmpty()) Dots(Modifier.padding(vertical = 5.dp).height(30.dp), if (i < line) 1f else 0f, ink)
+            else Text(l.text, Modifier.fillMaxWidth().padding(vertical = 5.dp), style = style, color = ink)
         }
     }
 }
@@ -186,7 +192,8 @@ private fun TimedLines(now: NowPlaying, words: Lyrics, onFind: () -> Unit) = Box
     val still = LocalPowerSave.current
     val at = remember(words) { mutableFloatStateOf(player.positionMs.toFloat()) }
     /** Two singers can be at it at once. */
-    val sung by rememberSinging(now, words) { if (!now.playing) at.floatValue = it.toFloat() }
+    val looked = remember(words) { mutableLongStateOf(player.positionMs) }
+    val sung by rememberSinging(now, words) { if (!now.playing) at.floatValue = it.toFloat(); looked.longValue = it }
     // The first of them stays at the top until it's over, unless the others would end up out of sight.
     val line = sung.lastOrNull()?.let { maxOf(sung.first(), it - 2) } ?: -1
     if (words.byWord && !still) LaunchedEffect(words, now.playing, now.songId) {
@@ -202,8 +209,8 @@ private fun TimedLines(now: NowPlaying, words: Lyrics, onFind: () -> Unit) = Box
     val room = if (words.duet) maxWidth * 0.14f else 0.dp
     LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = maxHeight * 0.16f, bottom = maxHeight * 0.6f)) {
         itemsIndexed(words.lines) { i, l ->
-            val far = sung.minOfOrNull { abs(i - it) } ?: 0
-            Line(l, words.until(i), i in sung, room, if (still || browsing || line < 0) 0 else far, if (still) null else ({ at.floatValue + LEAD_MS })) { browsing = false; player.seekTo(l.ms) }
+            val far = sung.minOfOrNull { abs(i - it) } ?: (i + 1)
+            Line(l, words.until(i), i in sung, room, if (browsing) 1 else far, looked, if (still) null else ({ at.floatValue + LEAD_MS })) { browsing = false; player.seekTo(l.ms) }
         }
         item { Source("Lyrics from ${words.source ?: "LRCLIB"}", onFind, side = 12.dp) }
     }
@@ -230,19 +237,31 @@ internal suspend fun follow(words: Lyrics, at: MutableFloatState, player: () -> 
     }
 }
 
+/** How bright the lines are that aren't sung now, from the ones next to it outwards. */
+private val FADED = floatArrayOf(RESTING, 0.3f, 0.22f, 0.15f, 0.1f)
+
+/** A part without words. The dots light up one after the other until the singing goes on. */
 @Composable
-private fun Line(line: LyricLine, until: Long, current: Boolean, room: Dp, far: Int, /** The time in the song, or null when words don't light up one by one. */ at: (() -> Float)?, onClick: () -> Unit) {
-    val light by animateFloatAsState(if (current) 1f else RESTING, tween(350), label = "light")
+private fun Dots(modifier: Modifier, gone: Float, ink: Color = Color.White) = Row(modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+    repeat(3) { i ->
+        val light by animateFloatAsState(0.4f + 0.6f * (gone * 3 - i + 0.35f).coerceIn(0f, 1f), tween(300, easing = LinearEasing), label = "dot")
+        Box(Modifier.size(8.dp).graphicsLayer { alpha = light }.background(ink, CircleShape))
+    }
+}
+
+@Composable
+private fun Line(line: LyricLine, until: Long, current: Boolean, room: Dp, far: Int, looked: LongState, /** The time in the song, or null when words don't light up one by one. */ at: (() -> Float)?, onClick: () -> Unit) {
+    val light by animateFloatAsState(if (current) 1f else FADED[(far - 1).coerceIn(FADED.indices)], tween(350), label = "light")
     val size by animateFloatAsState(if (current) 1f else 0.95f, tween(350), label = "size")
     val text = remember(line) { SungText() }
-    Text(
-        line.text.ifEmpty { "•  •  •" },
-        Modifier.fillMaxWidth().padding(start = if (line.guest) room else 0.dp, end = if (line.guest) 0.dp else room).clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Play from here", onClick = onClick)
+    val frame = Modifier.fillMaxWidth().padding(start = if (line.guest) room else 0.dp, end = if (line.guest) 0.dp else room).clip(MaterialTheme.shapes.small).clickable(onClickLabel = "Play from here", onClick = onClick)
             .semantics { selected = current; if (line.text.isEmpty()) contentDescription = "No words here" }
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-            .then(if (far > 0) Modifier.blur((minOf(far, 4) * 0.7f).dp, BlurredEdgeTreatment.Unbounded) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 11.dp)
             .graphicsLayer { alpha = light; scaleX = size; scaleY = size; transformOrigin = TransformOrigin(if (line.guest) 1f else 0f, 0.5f) }
-            .then(if (at != null && line.words.isNotEmpty()) Modifier.sung(line, until, text, accent(), { light }, at) else Modifier),
+    if (line.text.isEmpty()) return Dots(frame.height(20.dp), if (!current || until <= line.ms) 0f else ((looked.longValue - line.ms) / (until - line.ms).toFloat()).coerceIn(0f, 1f))
+    Text(
+        line.text,
+        frame.then(if (at != null && line.words.isNotEmpty()) Modifier.sung(line, until, text, accent(), { light }, at) else Modifier),
         style = MaterialTheme.typography.headlineMedium.copy(lineHeight = 36.sp, textDirection = TextDirection.Content), color = Color.White, textAlign = if (line.guest) TextAlign.End else TextAlign.Start, onTextLayout = { text.layout = it },
     )
 }

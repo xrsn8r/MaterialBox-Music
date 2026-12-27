@@ -14,6 +14,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -108,6 +110,24 @@ internal fun rememberPosition(now: NowPlaying): Long {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             at = player.positionMs
             while (now.playing) { delay(500); at = player.positionMs }
+        }
+    }
+    return at
+}
+
+/**
+ * How far the song is, from 0 to 1, for bars that glide along. It moves on by less than a pixel at a time, so a long song
+ * needs few steps. Read it only while drawing.
+ */
+@Composable
+internal fun rememberGlide(now: NowPlaying, length: Long = now.durationMs): State<Float> {
+    val player = LocalAppContainer.current.player; val lifecycle = LocalLifecycleOwner.current; val saving = LocalPowerSave.current
+    fun part() = if (length > 0) (player.positionMs.toFloat() / length).coerceIn(0f, 1f) else 0f
+    val at = remember(now.songId, length) { mutableFloatStateOf(part()) }
+    LaunchedEffect(at, now.playing, now.jumps, saving) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            at.floatValue = part()
+            while (now.playing) { delay(if (saving) 500 else (length / 3_000).coerceIn(16, 500)); at.floatValue = part() }
         }
     }
     return at

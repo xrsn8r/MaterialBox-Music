@@ -1,5 +1,8 @@
 package app.materialbox.music.player
 
+import app.materialbox.music.data.Addons
+import app.materialbox.music.data.AddonException
+import app.materialbox.music.data.Quality
 import app.materialbox.music.data.Song
 import app.materialbox.music.data.attempt
 import app.materialbox.music.data.writeWhole
@@ -31,7 +34,7 @@ import java.io.RandomAccessFile
 class Offline(
     private val index: File, private val folder: () -> File, private val source: SongSource, private val song: (String) -> Song?, private val scope: CoroutineScope,
     /** A song that was played as a whole doesn't have to be downloaded again. */
-    private val played: (String) -> File? = { null },
+    private val played: (String, Quality) -> File? = { _, _ -> null }, private val quality: () -> Quality = { Quality.LOSSLESS }, private val addons: Addons,
 ) {
     @Serializable private data class Entry(val path: String, val done: Boolean = false)
     private class Failure(message: String) : IOException(message)
@@ -68,6 +71,7 @@ class Offline(
                 var tries = 0
                 while (true) {
                     val ok = attempt { fetch(id) }
+                    ok.getOrNull()?.let { f -> entries[id]?.let { entries = entries + (id to it.copy(path = f.path)) } }
                     if (ok.isSuccess) break
                     if (ok.exceptionOrNull() is Refused || ok.exceptionOrNull() is Failure || ++tries >= 4) { _songs.update { it + (id to Saved(false, failed = true)) }; return@launch }
                     delay(3_000L * tries)
@@ -80,19 +84,24 @@ class Offline(
     }
 
     /** Goes on where an earlier try stopped. */
-    private suspend fun fetch(id: String) = withContext(Dispatchers.IO) {
-        val to = File(entries[id]?.path ?: return@withContext)
-        if (to.isFile) return@withContext
+    private suspend fun fetch(id: String): File? = withContext(Dispatchers.IO) {
+        val to = File(entries[id]?.path ?: return@withContext null)
+        if (to.isFile) return@withContext to
         to.parentFile.mkdirs()
         if (!to.parentFile.isDirectory) throw Failure("The folder isn't there")
         val part = File(to.path + ".part")
-        val have = part.length()
-        played(id)?.let { it.copyTo(part, overwrite = true); return@withContext finish(part, to) }
-        val answer = try { source.open(id, have) } catch (e: Refused) {
+        val have = part.length(); val quality = quality()
+        played(id, quality)?.let { it.copyTo(part, overwrite = true); return@withContext finish(part, to) }
+        val opened = try { source.open(id, have, quality, if (have > 0) addons.savedAs(id) else null) } catch (e: Refused) {
             // All of it was already here.
             if (e.code == 416 && have > 0) return@withContext finish(part, to) else throw e
+        } catch (e: AddonException) {
+            // The file it was begun with is gone, so the next try starts over.
+            if (have > 0 && e.broken) part.delete()
+            throw e
         }
-        answer.use {
+        if (have == 0L) addons.setSavedAs(id, opened.file)
+        opened.answer.use {
             val size = it.body.contentLength().let { left -> if (left < 0) -1 else if (it.code == 206) have + left else left }
             if (size > 0 && to.parentFile.usableSpace < size - have) throw Failure("The drive is full")
             RandomAccessFile(part, "rw").use { out ->
@@ -111,7 +120,13 @@ class Offline(
         finish(part, to)
     }
 
-    private fun finish(part: File, to: File) { if (!part.renameTo(to)) throw IOException("Couldn't save the song") }
+    /** The name says what the file is. An addon's song can turn out to be another kind than expected. */
+    private fun finish(part: File, to: File): File {
+        val kind = part.inputStream().use { kind(it.readNBytes(12)) }
+        val name = if (kind == null || kind == to.extension) to else File(to.parentFile, "${to.nameWithoutExtension}.$kind").takeIf { !it.exists() } ?: to
+        if (!part.renameTo(name)) throw IOException("Couldn't save the song")
+        return name
+    }
 
     private fun place(id: String): File {
         val s = song(id)
@@ -152,6 +167,16 @@ class Offline(
     companion object {
         private val FORMAT = MapSerializer(String.serializer(), Entry.serializer())
         private val DEVICES = Regex("(?i)(con|prn|aux|nul|com\\d|lpt\\d)(\\..*)?")
+
+        /** The ending for a sound file that starts like this. */
+        internal fun kind(start: ByteArray): String? {
+            fun at(i: Int, text: String) = start.size >= i + text.length && text.indices.all { start[i + it] == text[it].code.toByte() }
+            return when {
+                at(0, "fLaC") -> "flac"; at(0, "ID3") -> "mp3"; at(0, "OggS") -> "ogg"; at(0, "RIFF") && at(8, "WAVE") -> "wav"; at(4, "ftyp") -> "m4a"
+                start.size > 1 && start[0] == 0xFF.toByte() && start[1].toInt() and 0xE6 == 0xE2 -> "mp3"
+                else -> null
+            }
+        }
 
         /** A name Windows accepts for a file or folder. */
         internal fun clean(name: String): String {

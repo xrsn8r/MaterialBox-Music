@@ -1,6 +1,11 @@
 package app.materialbox.music.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -115,10 +120,11 @@ internal fun PlayerHeader(song: Song, view: PlayerView, sheet: PlayerSheet, onAr
     val elsewhere = rememberElsewhere()
     Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = style.side), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
         val artist = song.artist
-        if (artist != null) Box(
+        // It makes way when the cover moves up here.
+        AnimatedVisibility(artist != null && view == PlayerView.COVER, enter = slideInHorizontally { -it * 2 } + fadeIn(), exit = slideOutHorizontally { -it * 2 } + fadeOut(), label = "artist") { if (artist != null) Box(
             Modifier.size(40.dp).clip(CircleShape).background(Disc).clickable(onClickLabel = "Go to artist") { onArtist?.invoke() }.semantics { contentDescription = artist },
             contentAlignment = Alignment.Center,
-        ) { Text(initials(artist), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.85f)) }
+        ) { Text(initials(artist), style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.85f)) } }
         Spacer(Modifier.weight(1f))
         val open = view == PlayerView.LYRICS
         Box(

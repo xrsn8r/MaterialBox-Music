@@ -11,9 +11,11 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -109,7 +111,8 @@ fun MiniPlayer(window: Window?, onOpen: () -> Unit, onClose: () -> Unit) {
                 if (song != null) {
                     val length = now.durationMs.takeIf { it > 0 } ?: song.durationMs
                     if (length > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(colors.onSurface.copy(alpha = 0.08f))) {
-                        Box(Modifier.fillMaxHeight().fillMaxWidth((rememberPosition(now).toFloat() / length).coerceIn(0f, 1f)).background(colors.primary))
+                        val at = rememberGlide(now, length)
+                        Spacer(Modifier.fillMaxSize().drawBehind { drawRect(colors.primary, size = Size(size.width * at.value, size.height)) })
                     }
                 }
             }

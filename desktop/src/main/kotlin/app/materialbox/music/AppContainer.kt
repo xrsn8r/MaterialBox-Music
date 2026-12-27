@@ -6,6 +6,7 @@ import app.materialbox.music.data.Addition
 import app.materialbox.music.data.AddonException
 import app.materialbox.music.data.ReadTags
 import app.materialbox.music.data.Settings
+import app.materialbox.music.data.Quality
 import app.materialbox.music.data.Song
 import app.materialbox.music.data.TorBoxException
 import app.materialbox.music.data.attempt
@@ -58,8 +59,8 @@ class AppContainer(private val dir: File = home(), services: Services = Services
     override val cachedBytes: Long get() = cache.bytes
     override fun clearCache() = cache.clear()
 
-    override val offline = Offline(File(dir, "offline.json"), { downloadFolder }, source, ::song, scope, played = cache::file)
-    internal val server = SongServer(source, cache, offline::file) { id -> if (id == own.now.value.songId) learn(id) }
+    override val offline = Offline(File(dir, "offline.json"), { downloadFolder }, source, ::song, scope, played = { id, q -> server.played(id, q) }, quality = { settings.prefs.value?.downloadQuality ?: Quality.LOSSLESS }, addons = addons)
+    internal val server: SongServer = SongServer(source, cache, offline::file, { settings.prefs.value?.quality ?: Quality.LOSSLESS }, addons::savedAs) { id -> if (id == own.now.value.songId) learn(id) }
     private val tags = TagReader(server::url)
 
     override val own: PlayerConnection = PlayerConnection(scope, File(dir, "queue.json"), server::url, ::song, sound, { crossfade }, desk.value.volume,

@@ -229,14 +229,14 @@ private fun BarPosition(now: NowPlaying, song: Song, modifier: Modifier) {
     val style = MaterialTheme.typography.labelMedium; val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(time(at.ms), style = style, color = quiet)
-        BarLine(at.part, "Position", time(at.ms), Modifier.weight(1f), at.length > 0, at.done, at.drag)
+        BarLine(at.part, "Position", time(at.ms), Modifier.weight(1f), at.length > 0, at.glide, at.done, at.drag)
         Text(if (at.length > 0) time(at.length) else "", style = style, color = quiet)
     }
 }
 
 @Composable
-private fun BarLine(value: Float, label: String, state: String, modifier: Modifier, enabled: Boolean = true, onDone: () -> Unit = {}, onChange: (Float) -> Unit) =
-    Line(value, label, state, modifier, enabled, onDone = onDone, onChange = onChange)
+private fun BarLine(value: Float, label: String, state: String, modifier: Modifier, enabled: Boolean = true, glide: (() -> Float)? = null, onDone: () -> Unit = {}, onChange: (Float) -> Unit) =
+    Line(value, label, state, modifier, enabled, glide = glide, onDone = onDone, onChange = onChange)
 
 @Composable
 private fun ToastLine(modifier: Modifier) {

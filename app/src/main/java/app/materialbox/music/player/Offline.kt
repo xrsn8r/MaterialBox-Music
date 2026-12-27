@@ -1,6 +1,10 @@
 package app.materialbox.music.player
 
 import android.app.Application
+import app.materialbox.music.data.Addons
+import androidx.media3.datasource.TransferListener
+import androidx.media3.datasource.DataSpec
+import android.net.Uri
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
@@ -72,9 +76,14 @@ class Offline(private val app: Application, database: DatabaseProvider, dir: Fil
 
     fun download(ids: List<String>) {
         val wanted = ids.filter { _songs.value[it].let { s -> s == null || s.failed } }.ifEmpty { return }
+        // What failed starts over: the file it was begun with may be the problem.
+        val again = wanted.filter { it.startsWith(Addons.PREFIX) && it in _songs.value }
         _songs.update { it + wanted.associateWith { Saved(false) } }
-        wanted.forEach { manager.addDownload(DownloadRequest.Builder(it, lastingUri(it)).build()) }
-        start()
+        scope.launch {
+            if (again.isNotEmpty()) withContext(Dispatchers.IO) { again.forEach { cache.removeResource(lastingUri(it).toString()) } }
+            wanted.filter { it in _songs.value }.forEach { manager.addDownload(DownloadRequest.Builder(it, lastingUri(it)).build()) }
+            start()
+        }
     }
 
     fun remove(ids: List<String>) {
@@ -111,8 +120,28 @@ class Offline(private val app: Application, database: DatabaseProvider, dir: Fil
     }
 
     /** Puts the downloaded songs in front of [online]. */
-    fun over(online: DataSource.Factory): DataSource.Factory =
-        CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(online).setCacheWriteDataSinkFactory(null)
+    fun over(online: DataSource.Factory): DataSource.Factory {
+        val cached = CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(online).setCacheWriteDataSinkFactory(null)
+        return DataSource.Factory { Whole(cached.createDataSource(), online.createDataSource()) }
+    }
+
+    /**
+     * An addon's song is played from its download only when that's complete, and stays with what it began with: a download
+     * can be another file than the one that's streamed, and the two mustn't be mixed.
+     */
+    private inner class Whole(private val cached: DataSource, private val online: DataSource) : DataSource {
+        private var uri: Uri? = null
+        private var from = cached
+        override fun open(spec: DataSpec): Long {
+            if (uri != spec.uri) { uri = spec.uri; from = if (spec.uri.scheme == "addon" && _songs.value[addonSong(spec.uri)]?.done != true) online else cached }
+            return from.open(spec)
+        }
+        override fun read(buffer: ByteArray, offset: Int, length: Int) = from.read(buffer, offset, length)
+        override fun getUri() = from.uri
+        override fun getResponseHeaders() = from.responseHeaders
+        override fun close() = from.close()
+        override fun addTransferListener(listener: TransferListener) { cached.addTransferListener(listener); online.addTransferListener(listener) }
+    }
 }
 
 /** Shows that songs are being downloaded, and keeps that going in the background. */

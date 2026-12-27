@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.media3.common.MediaItem
@@ -25,11 +26,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import java.io.File
+import kotlinx.coroutines.delay
 
 /** A player of its own, so the music's never notices. It rests while the app isn't on screen. */
 @OptIn(UnstableApi::class)
 @Composable
-internal fun MovingClip(clip: File, playing: Boolean, modifier: Modifier, onShown: (Boolean) -> Unit) = key(clip) {
+internal fun MovingClip(clip: File, playing: Boolean, modifier: Modifier, onPicture: (suspend (Pixels) -> Unit)?, onShown: (Boolean) -> Unit) = key(clip) {
     val context = LocalContext.current.applicationContext
     val tell by rememberUpdatedState(onShown)
     val view = remember { CroppedVideo(context) }
@@ -52,6 +54,11 @@ internal fun MovingClip(clip: File, playing: Boolean, modifier: Modifier, onShow
     var onScreen by remember { mutableStateOf(false) }
     LifecycleStartEffect(player) { player.prepare(); onScreen = true; onStopOrDispose { onScreen = false; player.stop() } }
     LaunchedEffect(player, playing, onScreen) { player.playWhenReady = playing && onScreen }
+    val look by rememberUpdatedState(onPicture)
+    if (onPicture != null) LaunchedEffect(player, playing, onScreen) {
+        // One picture more after it was paused, so what's shown fits.
+        do { view.picture()?.let { look?.invoke(it) }; delay(ClipGlow.PAUSE_MS) } while (playing && onScreen)
+    }
     AndroidView({ view }, modifier)
 }
 
@@ -62,6 +69,13 @@ private class CroppedVideo(context: android.content.Context) : TextureView(conte
     init { isOpaque = false }
     fun fit(width: Int, height: Int) { wide = width; high = height; crop() }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); crop() }
+    private val small by lazy { createBitmap(ClipGlow.WIDTH, ClipGlow.WIDTH * 4 / 3) }
+    /** What's on screen, very small. Null before there's anything. */
+    fun picture(): Pixels? {
+        if (!isAvailable || wide <= 0) return null
+        getBitmap(small)
+        return Pixels(IntArray(small.width * small.height).also { small.getPixels(it, 0, small.width, 0, 0, small.width, small.height) }, small.width, small.height)
+    }
     private fun crop() {
         if (wide <= 0 || high <= 0 || width <= 0 || height <= 0) return
         val scale = maxOf(width / wide.toFloat(), height / high.toFloat())

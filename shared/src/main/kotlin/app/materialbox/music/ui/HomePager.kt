@@ -158,7 +158,7 @@ private fun PickArt(front: Front, pick: Pick, width: Dp, dark: Boolean) {
 }
 
 /** Whole down to [from], and gone at [to]. */
-private fun Modifier.melt(from: Float, to: Float) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent { melted(from, to) }
+internal fun Modifier.melt(from: Float, to: Float) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent { melted(from, to) }
 private fun ContentDrawScope.melted(from: Float, to: Float) {
     drawContent()
     drawRect(Brush.verticalGradient(from to Color.Black, (from + to) / 2 to Color.Black.copy(alpha = 0.5f), to to Color.Transparent), blendMode = BlendMode.DstIn)

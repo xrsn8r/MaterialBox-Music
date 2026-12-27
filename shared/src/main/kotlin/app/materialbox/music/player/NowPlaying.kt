@@ -37,6 +37,8 @@ data class NowPlaying(
     val order: List<Int>? = null,
     /** Goes up with every jump to another place in a song. */
     val jumps: Int = 0,
+    /** What the player found in the file. Null while it loads, on Windows and on other devices. */
+    val sound: FileSound? = null,
 ) {
     val songId: String? get() = queue.getOrNull(index)
 
