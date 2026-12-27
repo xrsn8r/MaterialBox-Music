@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
@@ -35,6 +36,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.toShape
+import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
@@ -224,7 +229,7 @@ internal fun rememberSeek(now: NowPlaying, song: Song): Seek {
 internal fun Position(now: NowPlaying, song: Song) {
     val at = rememberSeek(now, song); val held = at.held; val shown = at.ms; val length = at.length
     Line(at.part, "Position", time(shown), enabled = length > 0, wave = now.playing, glide = at.glide, onDone = at.done, onChange = at.drag)
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 26.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(time(shown), Modifier.weight(1f), style = MaterialTheme.typography.labelMedium, color = if (held) Color.White else Soft)
         val style = LocalPlayerStyle.current
         remember(song, length, now.sound) { FileSound.of(song, length, now.sound) }?.let { SoundBadge(it) }
@@ -232,23 +237,28 @@ internal fun Position(now: NowPlaying, song: Song) {
     }
 }
 
-/** How good the file is: three bars that fill up, and a word. */
+/** How good the file is. The better it is, the livelier the shape in front, which holds a wave in the cover's colour. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SoundBadge(sound: FileSound) = Row(
-    Modifier.clearAndSetSemantics { contentDescription = "Sound quality: ${sound.label}" },
-    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
-) {
-    sound.level?.let { level ->
-        Canvas(Modifier.size(11.dp, 10.dp)) {
-            val wide = 2.6.dp.toPx(); val gap = (size.width - 3 * wide) / 2
-            repeat(3) { i ->
-                val h = size.height * (0.44f + 0.28f * i)
-                drawRoundRect(if (i < level) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.25f), Offset(i * (wide + gap), size.height - h), Size(wide, h), CornerRadius(wide / 2))
-            }
+private fun SoundBadge(sound: FileSound) {
+    val light = accent()
+    val shape = when { sound.hiRes -> MaterialShapes.SoftBurst; sound.lossless -> MaterialShapes.Cookie9Sided; sound.level == 2 -> MaterialShapes.Cookie4Sided; else -> MaterialShapes.Circle }.toShape()
+    Row(
+        Modifier.height(26.dp).background(Tint, CircleShape).clearAndSetSemantics { contentDescription = "Sound quality: ${sound.label}" }.padding(start = 4.dp, end = 11.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Canvas(Modifier.size(19.dp).background(if (sound.lossless) light else light.copy(alpha = 0.3f), shape)) {
+            val ink = if (sound.lossless) Night else light; val wide = 1.7.dp.toPx(); val step = 3.1.dp.toPx()
+            // More of it moves in a better file.
+            val bars = when (sound.level) { 3 -> WAVE_FULL; 2 -> WAVE_HALF; else -> WAVE_LOW }
+            bars.forEachIndexed { i, h -> val tall = h * size.height; drawRoundRect(ink, Offset(center.x + (i - 1) * step - wide / 2, center.y - tall / 2), Size(wide, tall), CornerRadius(wide / 2)) }
         }
+        Text(sound.label, style = MaterialTheme.typography.titleSmall.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.sp), color = lerp(light, Color.White, 0.4f), maxLines = 1)
     }
-    Text(sound.label, style = MaterialTheme.typography.labelMedium, color = Soft, maxLines = 1)
 }
+private val WAVE_FULL = floatArrayOf(0.3f, 0.52f, 0.36f)
+private val WAVE_HALF = floatArrayOf(0.2f, 0.4f, 0.2f)
+private val WAVE_LOW = floatArrayOf(0.12f, 0.26f, 0.12f)
 
 /** One part of the split pill. The open one rounds off into a pill of its own. */
 @Composable

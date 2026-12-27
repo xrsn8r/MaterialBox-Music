@@ -84,6 +84,7 @@ import app.materialbox.music.data.SignInCode
 import app.materialbox.music.data.Song
 import app.materialbox.music.data.PlayerStyle
 import app.materialbox.music.data.ThemeMode
+import app.materialbox.music.player.FileSound
 import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.Preset
 import app.materialbox.music.ui.Actions
@@ -1162,6 +1163,12 @@ class ScreensTest {
         until { compose.mainClock.advanceTimeBy(100); container.library.coverFile(album.id).exists() }
         for (s in PlayerStyle.entries) {
             style(s); look(); shot("$prefix-${s.name.lowercase()}")
+            val kinds = listOf(FileSound("FLAC", true, hiRes = true), FileSound("MP3", false, kbps = 320), FileSound("MP3", false, kbps = 128))
+            if (s == PlayerStyle.MB && prefix == "style") {
+                val before = container.player.now.value
+                kinds.forEach { k -> container.own.pretend(before.copy(sound = k), positionMs = 29_000); look(); assertTrue(has("Sound quality: ${k.label}")); shot("sound-${k.label.replace(' ', '-')}") }
+                container.own.pretend(before, positionMs = 29_000); look()
+            }
             // There the lyrics are on a card below the rest.
             val card = s == PlayerStyle.SPOTIFY && prefix == "style"
             if (card) { assertFalse(has("Lyrics")); compose.onNodeWithText("Show lyrics").performScrollTo(); look(); shot("style-spotify-card") }
