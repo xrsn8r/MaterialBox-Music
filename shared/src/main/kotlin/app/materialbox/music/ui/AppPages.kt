@@ -195,7 +195,7 @@ fun AppPages(app: AppNav, padding: PaddingValues, modifier: Modifier = Modifier)
         composable<SmartRoute> { entry -> SmartScreen(Smart.entries.first { it.name == entry.toRoute<SmartRoute>().kind }, padding, actions) { nav.popBackStack() } }
         composable<RecapRoute> { RecapScreen(it.toRoute<RecapRoute>().year, padding, actions) { nav.popBackStack() } }
         composable<PlaylistRoute> { PlaylistScreen(it.toRoute<PlaylistRoute>().id, padding, actions) { nav.popBackStack() } }
-        composable<AddonAlbumRoute> { e -> val r = e.toRoute<AddonAlbumRoute>(); FromCover(spots[e.id]) { AddonAlbumScreen(AddonAlbum(r.addon, r.kind, r.id, r.title, r.artist, r.year.takeIf { y -> y > 0 }, r.cover), padding, actions) { nav.popBackStack() } } }
+        composable<AddonAlbumRoute> { e -> val r = e.toRoute<AddonAlbumRoute>(); FromCover(spots[e.id]) { AddonAlbumScreen(AddonAlbum(r.addon, r.kind, r.id, r.title, r.artist, r.year.takeIf { y -> y > 0 }, r.cover), padding, actions, open) { nav.popBackStack() } } }
         composable<ArtistRoute> { ArtistScreen(it.toRoute<ArtistRoute>().name, padding, actions, open) { nav.popBackStack() } }
     } }
 }

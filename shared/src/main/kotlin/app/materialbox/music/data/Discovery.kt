@@ -79,7 +79,8 @@ class Discovery(private val file: File, private val addons: Addons, private val 
             val shown = HashSet<String>(); val failures = HashMap<String, Int>()
             fun add(title: String, albums: List<AddonAlbum>) {
                 val new = albums.filter { it !in owned && shown.add(nameKey(it.title, it.artist)) }.take(PER_ROW)
-                if (new.isNotEmpty()) rows += DiscoverRow(title, new)
+                // Addons name their own lists, so a title can come up twice.
+                if (new.isNotEmpty()) rows += DiscoverRow(generateSequence(1) { it + 1 }.map { n -> if (n == 1) title else "$title ($n)" }.first { t -> rows.none { it.title == t } }, new)
                 // Nothing on the page yet: show each row as it comes. Otherwise the page changes once, at the end.
                 if (before.isEmpty) _found.value = Discovered(0, keys, rows.toList(), songs)
             }
@@ -90,9 +91,11 @@ class Discovery(private val file: File, private val addons: Addons, private val 
             }
             suspend fun by(artist: String) = ask { addons.search(it, artist) }.merged(owned).albums.filter { it.kind == "album" && it.artist != null && CoverSearch.same(it.artist, artist) }
 
-            val offered = ask { addons.browse(it) }.merged(owned)
+            val answers = ask { addons.browse(it) }; val offered = answers.merged(owned)
             songs = offered.songs.take(SONGS)
             add("Discover", offered.albums)
+            // Lists that have a name of their own.
+            answers.flatMap { it.rows }.take(NAMED).forEach { r -> add(r.title, r.albums) }
             var more = 0
             for (artist in taste.take(4)) { val n = rows.size; add("More from $artist", by(artist)); if (rows.size > n && ++more == 2) break }
             // Another of your artists each day.
@@ -116,5 +119,6 @@ class Discovery(private val file: File, private val addons: Addons, private val 
         const val DAY_MS = 24 * 60 * 60_000L
         const val PER_ROW = 20
         const val SONGS = 8
+        const val NAMED = 12
     }
 }

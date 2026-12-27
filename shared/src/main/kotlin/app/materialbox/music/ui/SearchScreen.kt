@@ -61,7 +61,9 @@ internal fun SearchScreen(padding: PaddingValues, actions: Actions, list: LazyLi
         if (none && (more == null || more.page.isEmpty && !more.asking && more.problems.isEmpty())) item { Message("Nothing found", if (addons.isEmpty()) "Search looks through the music in your TorBox." else "It's not in your TorBox or your addons.") }
         items(r.artists, key = { "artist:${it.name}" }) { a -> ArtistRow(a) { done(); actions.artist(a.name) } }
         if (r.albums.isNotEmpty()) item("albums") { AlbumRow("Albums", r.albums, Actions({ done(); actions.album(it) }, actions.artist, actions.play)) }
-        if (more != null && more.page.albums.isNotEmpty()) item("addon albums") { AddonAlbums(if (r.albums.isEmpty()) "Albums" else "Albums from your addons", more.page.albums) { done(); onAddonAlbum(it) } }
+        val (artists, albums) = more?.page?.albums.orEmpty().partition { it.kind == "artist" }
+        if (albums.isNotEmpty()) item("addon albums") { AddonAlbums(if (r.albums.isEmpty()) "Albums" else "Albums from your addons", albums) { done(); onAddonAlbum(it) } }
+        if (artists.isNotEmpty()) item("addon artists") { AddonAlbums(if (r.artists.isEmpty()) "Artists" else "Artists from your addons", artists) { done(); onAddonAlbum(it) } }
         // A long list of your own songs would hide what the addons have.
         val mine = if (all || more == null || r.songs.size <= FEW_SONGS + 2) r.songs else r.songs.take(FEW_SONGS)
         if (r.songs.isNotEmpty()) item("songs") { RowTitle("Songs") }

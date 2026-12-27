@@ -54,6 +54,8 @@ data class Song(
     val streamUrl: String? = null,
     /** Another copy of the same song that plays in its place, because its own file is broken. */
     val standIn: String? = null,
+    /** Which of several files an addon offers for it, when the first one couldn't be opened. */
+    val version: String? = null,
 ) {
     val fromAddon get() = id.startsWith(Addons.PREFIX)
 }

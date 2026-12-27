@@ -68,6 +68,10 @@ class PlayerTest {
                         else -> { if (from > 0) ex.responseHeaders.add("Content-Range", "bytes $from-${flac.size - 1}/${flac.size}"); (if (from > 0) 206 else 200) to flac.copyOfRange(from, flac.size) }
                     }
                 }
+                path == "/crate/manifest.json" -> 200 to """{"sheem":1,"id":"com.example.crate","name":"Crate","resources":["stream","search"]}"""
+                path == "/crate/search" -> 200 to """{"tracks":[{"id":"a/1","title":"Borrowed","artists":[{"name":"Guest"}],"duration":4}]}"""
+                path == "/crate/stream" -> 200 to """{"streams":[{"url":"${box.url}/broken","format":"flac"},{"url":"${box.url}/cdn/9/0","format":"flac","label":"Copy"}]}"""
+                path == "/broken" -> 500 to "no"
                 else -> no(404, "NOT_FOUND")
             }
         }
@@ -100,6 +104,13 @@ class PlayerTest {
         until("again") { now.songId == ids[0] && now.playing && player.positionMs > 100 }
         assertEquals(before, fromCdn)
         assertArrayEquals(flac, main { File(dir, "audio").listFiles()!!.first() }.readBytes())
+    }
+
+    @Test fun theNextVersionOfAnAddonsSongPlaysWhenTheFirstDoesNotOpen() = runBlocking {
+        val found = app.addons.search(app.addons.install("${box.url}/crate/manifest.json"), "x").songs
+        main { app.addons.remember(found); player.play(found.map { it.id }) }
+        until("playing") { now.playing && player.positionMs > 100 }
+        assertTrue(app.addons.stream(found.single().id).url.endsWith("/cdn/9/0"))
     }
 
     @Test fun pauseSeekSkipAndRepeat() = runBlocking {

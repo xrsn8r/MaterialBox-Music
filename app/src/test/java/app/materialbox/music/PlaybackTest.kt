@@ -109,6 +109,9 @@ class PlaybackTest {
                     {"id":0,"name":"Ivy Lane - Night Bus/01 - a.flac","size":${flac.size}},{"id":1,"name":"Ivy Lane - Night Bus/02 - b.flac","size":${flac.size}}]}]""")
                 path == "/shelf/manifest.json" -> 200 to """{"name":"Open Shelf","resources":["search","stream"]}"""
                 path == "/shelf/search" && q["q"] == "Guest Lanterns" -> 200 to """{"tracks":[{"id":"bad","title":"Lanterns","artist":"Guest","duration":4,"album":"Lanterns"},{"id":"live","title":"Lanterns (Live)","artist":"Guest","duration":4},{"id":"long","title":"Lanterns","artist":"Guest","duration":90},{"id":"1","title":"Lanterns","artist":"Guest","duration":4,"album":"Whole Year"}]}"""
+                path == "/crate/manifest.json" -> 200 to """{"sheem":1,"id":"com.example.crate","name":"Crate","resources":["stream","search"]}"""
+                path == "/crate/search" -> 200 to """{"tracks":[{"id":"a/1","title":"Borrowed","artists":[{"name":"Guest"}],"duration":4}]}"""
+                path == "/crate/stream" && q["id"] == "a/1" -> 200 to """{"streams":[{"url":"${box.url}/broken","format":"flac"},{"url":"${box.url}/cdn/1/0","format":"flac","label":"Copy"}]}"""
                 path == "/shelf/stream/bad" -> 200 to """{"url":"${box.url}/broken"}"""
                 path.startsWith("/shelf/stream/l") -> { wrongCopies++; 200 to """{"url":"${box.url}/broken"}""" }
                 path == "/broken" -> { brokenAsked++; 500 to """{"success":false,"error":"DATABASE_ERROR"}""" }
@@ -382,6 +385,17 @@ class PlaybackTest {
         assertTrue("TorBox isn't involved", box.asked.none { "requestdl" in it || "create" in it })
         container.player.play(songs.take(1))
         until("back to TorBox") { container.player.now.value.songId == songs[0] && container.player.now.value.playing }
+    }
+
+    @Test fun theNextVersionPlaysWhenTheFirstDoesNotOpen() {
+        var found: List<app.materialbox.music.data.Song>? = null
+        container.scope.launch { found = container.addons.search(container.addons.install("${box.url}/crate/manifest.json"), "x").songs }
+        until("search") { found != null }
+        container.addons.remember(found!!); val id = found!!.single().id
+        container.player.play(listOf(id))
+        until("playing") { container.player.now.value.playing }
+        assertEquals(1, brokenAsked); assertTrue(container.addons.stream(id).url.endsWith("/cdn/1/0"))
+        assertTrue(container.addons.songs.value.getValue(id).version!!.endsWith("Copy"))
     }
 
     @Test fun downloadedAddonSongsPlayWithoutTheAddon() {

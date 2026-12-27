@@ -38,6 +38,25 @@ class CoverSearch(private val http: OkHttpClient, private val base: String = "ht
 
     suspend fun picture(address: String): ByteArray = runInterruptible(Dispatchers.IO) { get(address).use { it.body.bytes() } }
 
+    /** A song as it's in the catalogue. */
+    class Listed(val id: String, val title: String, val artist: String, val album: String, val seconds: Long, val isrc: String?, val explicit: Boolean, val cover: String?, val disc: Int?, val track: Int?)
+    class ListedAlbum(val id: String, val title: String, val artist: String, val cover: String?)
+
+    /** These three block. */
+    fun listed(query: String): List<Listed> = results("search", query, 40).mapNotNull { it.listed(null) }.distinctBy { plain(it.title) + "/" + plain(it.artist) + "/" + it.isrc }
+    fun listedAlbums(query: String): List<ListedAlbum> = results("search/album", query, 25).mapNotNull { a ->
+        ListedAlbum(a.text("id") ?: return@mapNotNull null, a.text("title") ?: return@mapNotNull null, (a["artist"] as? JsonObject)?.text("name") ?: return@mapNotNull null, a.cover("cover_big"))
+    }
+    fun listedOn(album: String, title: String): List<Listed> = results("album/$album/tracks", null, 500).mapNotNull { it.listed(title) }
+
+    private fun JsonObject.listed(on: String?): Listed? {
+        val album = this["album"] as? JsonObject
+        return Listed(
+            text("id") ?: return null, text("title") ?: return null, (this["artist"] as? JsonObject)?.text("name") ?: return null, on ?: album?.text("title").orEmpty(), text("duration")?.toLongOrNull() ?: 0,
+            text("isrc")?.ifEmpty { null }, text("explicit_lyrics") == "true", album?.cover("cover_big"), text("disk_number")?.toIntOrNull(), text("track_position")?.toIntOrNull(),
+        )
+    }
+
     class Edition(val id: String, val songs: Int)
     /** The album in each form it came out in. */
     suspend fun editions(artist: String, title: String): List<Edition> = runInterruptible(Dispatchers.IO) {

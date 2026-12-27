@@ -144,6 +144,11 @@ class ScreensTest {
                 """{"id":${i + 1},"name":"$n","download_type":"torrent","created_at":"2026-01-0${9 - i}","cached":true,"files":[${(songs + if (art(i) != null) listOf("""{"id":50,"name":"$n/cover.jpg","size":9000}""") else emptyList()).joinToString(",")}]}"""
             } )
             path == "/shelf/manifest.json" -> 200 to """{"name":"Open Shelf","resources":["search","stream","catalog"]}"""
+            path == "/crate/manifest.json" -> 200 to """{"sheem":1,"id":"com.example.crate","name":"Crate","configure":"https://example.com/setup","resources":["stream","search"]}"""
+            path == "/crate/search" -> 200 to """{"tracks":[],"albums":[],"artists":[{"type":"artist","id":"w","title":"Wren Hollow","cover":"${self()}/cdn/3/50"}]}"""
+            path == "/crate/artist/w" -> 200 to """{"item":{"type":"artist","id":"w","title":"Wren Hollow"},"albums":[{"type":"album","id":"l","title":"Lanterns","subtitle":"Wren Hollow","cover":"${self()}/cdn/3/50"}],"tracks":[${tracks.take(5).mapIndexed { i, t -> """{"id":"$i","title":"$t","artists":[{"name":"Wren Hollow"}],"duration":${200 + i}}""" }.joinToString(",")}]}"""
+            path == "/words/manifest.json" -> 200 to """{"sheem":1,"id":"com.example.words","name":"Words","resources":["lyrics"]}"""
+            path == "/new/manifest.json" -> 200 to """{"sheem":1,"id":"com.example.new","name":"My Server","resources":["stream"],"needsConfig":true,"configure":"https://example.com/setup"}"""
             path == "/other/manifest.json" -> 200 to """{"name":"Second Shelf","resources":["search","stream"]}"""
             path == "/shelf/catalog" || path == "/shelf/search" -> 200 to """{"tracks":[${tracks.take(6).mapIndexed { i, t -> """{"id":"$i","title":"$t","artist":"Wren Hollow","duration":${200 + i},"artworkURL":"${self()}/cdn/${i % 4 + 2}/50"}""" }.joinToString(",")}],"albums":[{"id":"1","title":"Lanterns","artist":"Wren Hollow","image":"${self()}/cdn/4/50"},{"id":"2","title":"Far Field","artist":"Wren Hollow","image":"${self()}/cdn/6/50"}]}"""
             path == "/shelf/album/1" -> 200 to """{"title":"Lanterns","artist":"Wren Hollow","year":2020,"tracks":[${tracks.mapIndexed { i, t -> """{"id":"$i","title":"$t","duration":${200 + i}}""" }.joinToString(",")}]}"""
@@ -852,6 +857,25 @@ class ScreensTest {
         val asked = torbox.asked.size
         compose.onNodeWithText("Lanterns").performClick(); compose.mainClock.advanceTimeBy(1_500); shows("Transfer")
         assertEquals("The addon isn't needed for this", asked, torbox.asked.size)
+    }
+
+    @Test fun addonsInSheemsFormat() {
+        show { AppRoot(signedIn = true) }
+        signIn()
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); open("Addons")
+        fun add(name: String) {
+            compose.onNode(hasSetTextAction()).performScrollTo().performTextReplacement("${torbox.url}/$name/manifest.json")
+            compose.onNodeWithText("Add addon").performScrollTo().performClick()
+        }
+        fun there(text: String) { until { compose.waitForIdle(); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }; settle() }
+        add("crate"); there("Crate"); add("words"); there("Lyrics only"); add("new"); there("has to be set up first")
+        compose.onNodeWithText("Set it up").performScrollTo().assertIsDisplayed(); settle(); shot("sheem-settings")
+        assertEquals(2, container.addons.installed.value.size)
+        compose.onNodeWithContentDescription("Search").performClick(); compose.waitForIdle()
+        compose.onNode(hasSetTextAction()).performTextInput("wren"); compose.waitForIdle()
+        until { compose.mainClock.advanceTimeBy(100); compose.waitForIdle(); compose.onAllNodesWithText("Artists").fetchSemanticsNodes().isNotEmpty() }
+        settle(); compose.onAllNodesWithText("Wren Hollow").onFirst().performClick(); shows("Yellow Coat"); compose.mainClock.advanceTimeBy(1_500); settle(); shot("sheem-artist")
+        compose.onNodeWithText("Lanterns").assertIsDisplayed()
     }
 
     @Test fun anAlbumWithOneSongIsFilledFromTheAddons() {

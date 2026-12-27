@@ -150,6 +150,8 @@ class LyricsHit(val title: String, val artist: String, val album: String, val du
  */
 class LyricsFinder(
     private val dir: File, private val collections: List<LyricsCollection>, private val now: () -> Long = System::currentTimeMillis,
+    /** Addons that have lyrics. */
+    private val more: () -> List<LyricsCollection> = { emptyList() },
     /** The names of the collections someone doesn't want asked. */
     private val off: () -> Set<String> = { emptySet() },
 ) {
@@ -160,19 +162,20 @@ class LyricsFinder(
     /** Goes up when other lyrics were chosen. */
     val changes: StateFlow<Int> = _changes
 
-    private fun on() = off().let { no -> collections.filter { it.name !in no } }
+    private fun on() = off().let { no -> collections.filter { it.name !in no } } + more()
 
     /** Throws when none of the collections can be reached. [durationMs] tells different recordings apart; 0 when it isn't known. */
     suspend fun find(artist: String, title: String, album: String, durationMs: Long): FoundLyrics = withContext(Dispatchers.IO) {
         val file = file(artist, title, album); val on = on()
         val kept = if (file.exists()) runCatching { Json.decodeFromString(Kept.serializer(), file.readText()) }.getOrNull() else null
         val upToDate = kept != null && (kept.rules == RULES || kept.rules == RULES - 1 && kept.lyrics?.byWord != true)
-        if (kept != null && (kept.chosen || upToDate && (kept.lyrics != null || now() - kept.at < TRY_AGAIN_MS && kept.asked.containsAll(on.map { it.name })))) return@withContext FoundLyrics(kept.lyrics, kept.unsure)
+        if (kept != null && (kept.chosen || upToDate && (kept.lyrics != null && (kept.lyrics.byWord || more().all { it.name in kept.asked }) || kept.lyrics == null && now() - kept.at < TRY_AGAIN_MS && kept.asked.containsAll(on.map { it.name })))) return@withContext FoundLyrics(kept.lyrics, kept.unsure)
         if (on.isEmpty()) return@withContext FoundLyrics(null)
         val song = LyricsQuery(main(artist), title, album, durationMs / 1000.0)
         // What's kept is still right, only without everything that's known by now.
-        val answers = try { everyone(on) { it.find(song) } } catch (e: IOException) { return@withContext kept?.takeIf { it.rules == RULES - 1 }?.lyrics?.let { FoundLyrics(it) } ?: throw e }
-        val found = judge(answers.flatMap { it.getOrDefault(emptyList()) }.filter { it.isOf(song) }, song.seconds)
+        val answers = try { everyone(on) { it.find(song) } } catch (e: IOException) { return@withContext kept?.takeIf { it.rules >= RULES - 1 }?.lyrics?.let { FoundLyrics(it) } ?: throw e }
+        // An addon that was added since can improve on what was there, but not take it away.
+        val found = judge(answers.flatMap { it.getOrDefault(emptyList()) }.filter { it.isOf(song) }, song.seconds).let { f -> if (f.lyrics == null && kept?.rules == RULES && kept.lyrics != null) FoundLyrics(kept.lyrics) else f }
         // Without the length less can be ruled out, so it's looked at again once that's known. The same goes when one of them didn't answer.
         if (found.lyrics != null || answers.all { it.isSuccess } && (durationMs > 0 || !found.unsure)) keep(file, Kept(found.lyrics, now(), found.unsure, rules = RULES, asked = on.map { it.name }.toSet()))
         found

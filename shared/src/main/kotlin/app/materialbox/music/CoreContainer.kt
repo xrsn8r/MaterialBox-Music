@@ -137,15 +137,15 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
 
     val torbox: TorBox = TorBox(http, services.torbox) { settings.prefs.value?.token }
     protected val links = Links(torbox)
-    val addons: Addons = Addons(http, File(files, "addons"), scope, keep = { offline.songs.value.keys + own.now.value.queue })
-    val liked = Liked(File(files, "liked.json"), scope)
     private val covers = CoverSearch(http, services.covers)
+    val addons: Addons = Addons(http, File(files, "addons"), scope, keep = { offline.songs.value.keys + own.now.value.queue }, catalogue = covers)
+    val liked = Liked(File(files, "liked.json"), scope)
     private val looksUp get() = settings.prefs.value?.findCovers == true
     val discovery = Discovery(File(files, "discover.json"), addons, { if (looksUp) covers.similar(it) else emptyList() })
     val artists = Artists(File(files, "artists"), covers, http, services.signatures)
     val newReleases = NewReleases(File(files, "releases.json"), artists)
     val brainz = ListenBrainz(http, services.brainz, File(files, "listens.json"), scope, appVersion) { settings.prefs.value?.brainzToken }
-    val lyrics = LyricsFinder(File(files, "lyrics"), listOf(LrcLib(http, services.lyrics), Unison(http, services.unison)), off = { settings.prefs.value?.lyricsOff.orEmpty() })
+    val lyrics = LyricsFinder(File(files, "lyrics"), listOf(LrcLib(http, services.lyrics), Unison(http, services.unison)), off = { settings.prefs.value?.lyricsOff.orEmpty() }, more = { addons.lyrics() })
     val airlock: Airlock = Airlock(File(files, "airlock.json"), scope, torbox, on = { settings.prefs.value?.airlock == true }, turnOff = { settings.setAirlock(false) })
     val corrections = Corrections(File(files, "corrections.json"), scope)
     val cleanUp = CleanUp(File(files, "cleanup.json"), covers)

@@ -1,5 +1,10 @@
 package app.materialbox.music.ui
 
+import app.materialbox.music.data.AddonException
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -103,7 +108,8 @@ internal fun Busy() = Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignme
 private fun AddonAlbum.shown() = Album("${Addons.PREFIX}$addon:$kind:$id", title, artist ?: if (kind == "playlist") "Playlist" else "", year, emptyList(), coverUrl = coverUrl)
 
 @Composable
-internal fun AddonAlbumScreen(of: AddonAlbum, padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
+internal fun AddonAlbumScreen(of: AddonAlbum, padding: PaddingValues, actions: Actions, onOpen: (AddonAlbum) -> Unit, onBack: () -> Unit) {
+    if (of.kind == "artist") return AddonArtistScreen(of, padding, actions, onOpen, onBack)
     val addons = LocalAppContainer.current.addons
     var tries by remember { mutableIntStateOf(0) }
     val answer by produceState<Answer<Album>>(null, of, tries) { value = null; value = attempt { addons.album(of) } }
@@ -120,6 +126,27 @@ internal fun AddonAlbumScreen(of: AddonAlbum, padding: PaddingValues, actions: A
     }
 }
 
+/** An artist as an addon knows them. */
+@Composable
+private fun AddonArtistScreen(of: AddonAlbum, padding: PaddingValues, actions: Actions, onOpen: (AddonAlbum) -> Unit, onBack: () -> Unit) {
+    val addons = LocalAppContainer.current.addons
+    var tries by remember { mutableIntStateOf(0) }
+    val answer by produceState<Answer<AddonPage>>(null, of, tries) { value = null; value = attempt { addons.artist(of) } }
+    LazyColumn(Modifier.fillMaxSize().belowStatusBar(), contentPadding = padding) {
+        item { ScreenTitle(of.title, Modifier.padding(horizontal = 16.dp), onBack = onBack) }
+        val now = answer; val page = now?.getOrNull()
+        when {
+            now == null -> item { Busy() }
+            page == null -> item { Message("That didn't work", now.exceptionOrNull()?.message ?: "Try again in a moment.") { Button({ tries++ }) { Text("Try again") } } }
+            page.isEmpty -> item { Message("Nothing here", "The addon has no music by ${of.title}.") }
+            else -> {
+                if (page.albums.isNotEmpty()) item("albums") { AddonAlbums("Albums", page.albums, onOpen) }
+                addonSongs("Songs", page.songs, actions)
+            }
+        }
+    }
+}
+
 /** The box for an addon's link, and the ones that are already here. */
 @Composable
 fun AddonSettings() {
@@ -128,29 +155,32 @@ fun AddonSettings() {
     val installed by container.addons.installed.collectAsStateWithLifecycle()
     var link by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
+    var problem by remember { mutableStateOf<Throwable?>(null) }
+    val browser = LocalUriHandler.current
+    fun open(page: String) { runCatching { browser.openUri(page) } }
     var removing by remember { mutableStateOf<Addon?>(null) }
     fun add() {
         if (link.isBlank() || busy) return
         busy = true; problem = null
         container.scope.launch {
-            attempt { container.addons.install(link) }.onSuccess { link = "" }.onFailure { problem = it.message ?: "That didn't work." }
+            attempt { container.addons.install(link) }.onSuccess { link = "" }.onFailure { problem = it }
             busy = false
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Music from other places, together with yours in Search and on Home. Paste an addon's manifest.json link.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Music from other places, together with yours in Search and on Home, and lyrics. Paste an addon's manifest.json link.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         installed.forEach { a ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(a.name, style = MaterialTheme.typography.bodyLarge, color = if (a.on) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(if (a.on) a.host else "Off", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (!a.on) "Off" else if (a.plays) a.host else "${a.host} · Lyrics only", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Box {
                     var menu by remember { mutableStateOf(false) }
                     IconButton({ menu = true }) { Icon(Icons.Rounded.MoreVert, "More for ${a.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                     GlassMenu(menu, { menu = false }) {
                         DropdownMenuItem({ Text("Copy link") }, { menu = false; copy(a.manifest) }, leadingIcon = { Icon(Icons.Rounded.ContentCopy, null) })
+                        a.setUp?.let { page -> DropdownMenuItem({ Text("Change its settings") }, { menu = false; open(page) }, leadingIcon = { Icon(Icons.Rounded.Tune, null) }) }
                         DropdownMenuItem({ Text("Remove") }, { menu = false; removing = a }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
                     }
                 }
@@ -163,9 +193,13 @@ fun AddonSettings() {
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done), keyboardActions = KeyboardActions(onDone = { add() }),
             colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest, focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest),
         )
-        problem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
+        problem?.let { p ->
+            val page = (p as? AddonException)?.setUp
+            Text(p.message ?: "That didn't work.", style = MaterialTheme.typography.bodyMedium, color = if (page != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error)
+            if (page != null) Button({ open(page) }) { Text("Set it up") }
+        }
         FilledTonalButton(::add, enabled = link.isNotBlank() && !busy) { Text(if (busy) "Checking…" else "Add addon") }
-        Text("Addons are made by other people, and see what you search for and which artists Home looks for. Only use ones whose music you have the right to play.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("Addons are made by other people, and see what you search for and play, and which artists Home looks for. For addons without a search, songs are looked up on Deezer. Only use ones whose music you have the right to play.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     removing?.let { a ->
         AlertDialog(

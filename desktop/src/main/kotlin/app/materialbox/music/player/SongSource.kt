@@ -37,10 +37,18 @@ class SongSource(private val http: OkHttpClient, private val links: Links, priva
     }
 
     private fun addon(id: String, position: Long): Response {
-        fun attempt(from: String, fresh: Boolean) = addons.stream(from, fresh).let { get(it.url, it.headers, position, torbox = false) }.also { addons.opened.tryEmit(Unit) }
+        fun attempt(from: String, fresh: Boolean): Response {
+            // Halfway through, only the file the song began with will do.
+            val all = addons.streams(from, fresh).let { if (position > 0) it.take(1) else it }
+            all.forEachIndexed { i, s ->
+                try { return get(s.url, s.headers, position, torbox = false).also { addons.worked(from, s); addons.opened.tryEmit(Unit) } }
+                catch (e: IOException) { if (i == all.lastIndex) throw e }
+            }
+            throw IOException("Nothing to play")
+        }
         val from = addons.standIn(id) ?: id
         var broken: IOException = try { return attempt(from, false) } catch (e: Refused) { if (e.code == 416) throw e else e }
-            catch (e: AddonException) { if (e.gone) e else throw e }
+            catch (e: AddonException) { if (e.gone || e.broken) e else throw e }
         // The link may just be old. Failing that, the song may well be there a second time, on another album.
         try { return attempt(from, true) } catch (e: IOException) { if (gone(e)) broken = e else if (e !is Refused && e !is AddonException) throw e }
         // Halfway through a song another copy won't do: it isn't the same file.
