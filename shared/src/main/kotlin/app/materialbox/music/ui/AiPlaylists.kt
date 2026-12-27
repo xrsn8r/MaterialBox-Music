@@ -15,8 +15,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.input.clearText
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
@@ -27,12 +25,10 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -45,7 +41,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -111,25 +106,10 @@ internal fun AiSetup() {
     val links = LocalUriHandler.current
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     var choosing by remember { mutableStateOf(false) }
-    var checking by remember { mutableStateOf(false) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    val field = rememberTextFieldState()
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Describe what you want to hear, and an AI model you choose makes a playlist from it, through your own OpenRouter account.", style = MaterialTheme.typography.bodyMedium, color = quiet)
         if (prefs?.aiKey == null) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedSecureTextField(field, Modifier.weight(1f), label = { Text("OpenRouter key") }, isError = problem != null)
-                Button({
-                    checking = true; problem = null
-                    val key = field.text.toString().trim()
-                    scope.launch { attempt { container.ai.checkKey(key); container.settings.setAiKey(key) }.onSuccess { field.clearText() }.onFailure { problem = it.message ?: "Couldn't check this key." }; checking = false }
-                }, enabled = field.text.isNotBlank() && !checking) { Text(if (checking) "Checking…" else "Save") }
-            }
-            problem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("You can give the key a spending limit there.", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = quiet)
-                TextButton({ links.openUri(OpenRouter.KEYS_URL) }) { Text("Get a key") }
-            }
+            KeyForm("OpenRouter key", "Save", "You can give the key a spending limit there.", "Get a key", OpenRouter.KEYS_URL) { container.ai.checkKey(it); container.settings.setAiKey(it) }
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("OpenRouter key saved", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
@@ -146,11 +126,6 @@ internal fun AiSetup() {
         Text("Your request goes to OpenRouter and the model's maker, along with the artists, albums and songs in your library, what you played lately and your liked songs. Your TorBox account and addon links never do.", style = MaterialTheme.typography.bodySmall, color = quiet)
     }
     if (choosing) ModelSheet(prefs?.aiModel?.id, { choosing = false; container.scope.launch { container.settings.setAiModel(it) } }) { choosing = false }
-}
-
-@Composable
-private fun quietField() = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f).let {
-    TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, disabledIndicatorColor = Color.Transparent, unfocusedContainerColor = it, focusedContainerColor = it, disabledContainerColor = it)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -1,6 +1,5 @@
 package app.materialbox.music
 
-import app.materialbox.music.data.Album
 import app.materialbox.music.data.AlbumFix
 import app.materialbox.music.data.CleanUp
 import app.materialbox.music.data.Corrections
@@ -8,7 +7,6 @@ import app.materialbox.music.data.CoverSearch
 import app.materialbox.music.data.Download
 import app.materialbox.music.data.Fixes
 import app.materialbox.music.data.MusicLibrary
-import app.materialbox.music.data.MusicParser
 import app.materialbox.music.data.RemoteFile
 import app.materialbox.music.data.SongFix
 import app.materialbox.music.data.TorBox

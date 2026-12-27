@@ -9,7 +9,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.background
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.platform.testTag
 import androidx.compose.runtime.DisposableEffect
 import app.materialbox.music.ui.AlbumPage
@@ -602,6 +601,20 @@ class ScreensTest {
         val other = container.library.state.value.albums.first { it.id != album.id && it.artist == "Saltwind" }
         kotlinx.coroutines.runBlocking { container.settings.playedAlbum(other.id) }
         until { compose.waitForIdle(); compose.onAllNodes(hasContentDescription("Play ${other.title}")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test fun homeKeepsItsColourUntilTheCoverIsThere() {
+        val red = 0xFFB3261E.toInt(); val front = app.materialbox.music.ui.Front(); var page = androidx.compose.ui.graphics.Color.Unspecified
+        kotlinx.coroutines.runBlocking { container.settings.setHomeColour(red) }; until { container.settings.prefs.value?.homeColour == red }
+        show { app.materialbox.music.ui.FrontTheme(front) { page = androidx.compose.material3.MaterialTheme.colorScheme.background } }
+        compose.waitForIdle()
+        assertEquals("Before there's any music", app.materialbox.music.ui.Look.of(red, dark = true, black = false).bottom, page)
+        // The cover's own colour takes over, and is kept for the next time.
+        signIn(); until { compose.waitForIdle(); container.settings.prefs.value?.homeColour != red }
+        assertEquals(front.looks[front.picks.first().id]!!.seed ?: 0, container.settings.prefs.value?.homeColour); assertEquals(front.look!!.bottom, page)
+        assertTrue("It stays on this device", "home_colour" !in kotlinx.coroutines.runBlocking { container.settings.sharedValues() })
+        kotlinx.coroutines.runBlocking { container.settings.setToken(null) }; until { container.settings.prefs.value?.token == null }
+        assertEquals("Signing out forgets it", null, container.settings.prefs.value?.homeColour)
     }
 
     private fun front(mode: ThemeMode, name: String, scroll: Boolean = false) {

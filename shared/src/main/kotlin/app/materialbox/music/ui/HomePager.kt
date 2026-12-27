@@ -99,7 +99,7 @@ private const val TALL = 1.065f
 internal fun FrontBackdrop(front: Front, scrolled: () -> Float) {
     val dark = LocalDarkTheme.current
     BoxWithConstraints(Modifier.fillMaxSize().drawBehind {
-        val from = front.pick?.let { front.looks[it.id] } ?: return@drawBehind
+        val from = front.look ?: return@drawBehind
         val to = front.coming?.let { front.looks[it.id] } ?: from; val p = abs(front.offset)
         drawRect(Brush.verticalGradient(0f to lerp(from.top, to.top, p), 0.6f to lerp(from.bottom, to.bottom, p)))
     }) {

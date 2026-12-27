@@ -65,7 +65,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.music.data.AddonAlbum
-import app.materialbox.music.data.Addons
 import app.materialbox.music.data.Album
 import app.materialbox.music.data.ArtistInfo
 import app.materialbox.music.data.CoverSearch

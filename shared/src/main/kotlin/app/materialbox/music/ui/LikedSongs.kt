@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.materialbox.music.data.Album
 import app.materialbox.music.data.Liked.Companion.isIn
 import app.materialbox.music.data.Liked.Companion.now
 import app.materialbox.music.data.Song
@@ -66,12 +67,15 @@ fun LikedScreen(padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
             }
         }
         items(songs, key = { it.first.id }) { (song, there) ->
-            val album = state.album(song.albumId)
-            SongRow(
-                song, { if (there) actions.play(playable, playable.indexOf(song), false) }, Modifier.alpha(if (there) 1f else 0.5f),
-                subtitle = if (there) song.artist else if (song.fromAddon) "Its addon is off or removed" else "Not in your TorBox any more",
-                onAlbum = album?.let { { actions.album(it) } }, playable = there,
-            ) { Cover(album, Modifier.size(48.dp), MaterialTheme.shapes.small, song) }
+            KeptSongRow(song, there, state.album(song.albumId), playable, actions)
         }
     }
 }
+
+/** A song from a list that was kept, which may be gone by now. [there] says whether it can be played. */
+@Composable
+internal fun KeptSongRow(song: Song, there: Boolean, album: Album?, playable: List<Song>, actions: Actions, more: @Composable (close: () -> Unit) -> Unit = {}) = SongRow(
+    song, { if (there) actions.play(playable, playable.indexOf(song), false) }, Modifier.alpha(if (there) 1f else 0.5f),
+    subtitle = if (there) song.artist else if (song.fromAddon) "Its addon is off or removed" else "Not in your TorBox any more",
+    onAlbum = album?.let { { actions.album(it) } }, playable = there, more = more,
+) { Cover(album, Modifier.size(48.dp), MaterialTheme.shapes.small, song) }

@@ -9,64 +9,30 @@ import android.provider.Settings
 import androidx.core.content.IntentCompat
 import androidx.core.net.toUri
 import app.materialbox.music.BuildConfig
-import app.materialbox.music.data.attempt
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 /**
  * Updates from this app's GitHub releases. Downloads have to match the release's SHA256SUMS.txt, and
  * Android itself refuses one that isn't signed with the same key as the installed app.
  */
-class Updates(private val context: Context, http: OkHttpClient, private val scope: CoroutineScope) {
-    private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
-    val state: StateFlow<UpdateState> = _state
-    private var lastCheck = 0L
-    private val releases = Releases(http, ".apk", BuildConfig.VERSION_NAME)
-
-    /** When the app comes to the front, at most every half hour. Debug builds never update. */
-    fun appOpened() {
-        val s = _state.value
-        if (s is UpdateState.NeedsPermission) { if (context.packageManager.canRequestPackageInstalls()) install(s.update); return }
-        if (BuildConfig.DEBUG || s !is UpdateState.Idle && s !is UpdateState.UpToDate) return
-        if (System.currentTimeMillis() - lastCheck > 30 * 60_000) check(manual = false)
+class Updates(private val context: Context, http: OkHttpClient, scope: CoroutineScope) : Updater(Releases(http, ".apk", BuildConfig.VERSION_NAME), scope, looks = !BuildConfig.DEBUG) {
+    /** Coming back from Android's question, the update goes on. */
+    override fun appOpened() {
+        val s = now.value
+        if (s !is UpdateState.NeedsPermission) super.appOpened() else if (context.packageManager.canRequestPackageInstalls()) install(s.update)
     }
 
-    fun check(manual: Boolean = true) {
-        if (_state.value is UpdateState.Checking || _state.value is UpdateState.Downloading) return
-        _state.value = UpdateState.Checking
-        lastCheck = System.currentTimeMillis()
-        scope.launch {
-            _state.value = attempt { withContext(Dispatchers.IO) { releases.newest() } }.fold(
-                { if (it == null) UpdateState.UpToDate else UpdateState.Available(it) },
-                { if (manual) UpdateState.Failed("Couldn't check for updates. Try again later.") else UpdateState.Idle },
-            )
-        }
+    override fun install(update: Update) {
+        if (context.packageManager.canRequestPackageInstalls()) return super.install(update)
+        now.value = UpdateState.NeedsPermission(update)
+        runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
     }
 
-    fun dismiss() { (_state.value as? UpdateState.Available)?.let { _state.value = it.copy(dismissed = true) } ?: run { _state.value = UpdateState.Idle } }
-
-    fun install(update: Update) {
-        if (!context.packageManager.canRequestPackageInstalls()) {
-            _state.value = UpdateState.NeedsPermission(update)
-            runCatching { context.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:${context.packageName}".toUri()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            return
-        }
-        _state.value = UpdateState.Downloading(update, 0f)
-        scope.launch {
-            attempt { withContext(Dispatchers.IO) { download(update) }; _state.value = UpdateState.Installing(update) }
-                .onFailure { _state.value = UpdateState.Failed(it.message ?: "The update failed") }
-        }
-    }
-
-    internal fun installFailed(message: String) { _state.value = UpdateState.Failed(message) }
+    internal fun installFailed(message: String) { now.value = UpdateState.Failed(message) }
 
     /** Streams the APK straight into Android's installer, which only gets the go-ahead if the checksum matches. */
-    private fun download(update: Update) {
+    override fun fetch(update: Update, progress: (Float) -> Unit) {
         val expected = releases.checksum(update)
         val installer = context.packageManager.packageInstaller
         val id = installer.createSession(PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -77,7 +43,7 @@ class Updates(private val context: Context, http: OkHttpClient, private val scop
         try {
             installer.openSession(id).use { session ->
                 session.openWrite("update.apk", 0, update.size).use { out ->
-                    releases.download(update, expected, out) { _state.value = UpdateState.Downloading(update, it) }
+                    releases.download(update, expected, out, progress)
                     session.fsync(out)
                 }
                 val result = PendingIntent.getBroadcast(context, id, Intent(context, InstallResult::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE)

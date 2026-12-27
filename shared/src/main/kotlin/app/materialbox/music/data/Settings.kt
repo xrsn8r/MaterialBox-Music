@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.Json
 
-data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false, val aiKey: String? = null, val aiModel: AiModel? = null, /** Lyrics collections that aren't asked. */ val lyricsOff: Set<String> = emptySet(), val signatures: Boolean = true, val endless: Boolean = true, /** It may use songs from addons too. */ val endlessAddons: Boolean = true, val history: Boolean = true, val evenVolume: Boolean = true, val equalizer: Equalizer = Equalizer(), /** In seconds, 0 is off. */ val crossfade: Int = 0, val brainzToken: String? = null, /** Whose it is. */ val brainzUser: String? = null, val movingCovers: Boolean = false, val playerStyle: PlayerStyle = PlayerStyle.MB)
+data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false, val aiKey: String? = null, val aiModel: AiModel? = null, /** Lyrics collections that aren't asked. */ val lyricsOff: Set<String> = emptySet(), val signatures: Boolean = true, val endless: Boolean = true, /** It may use songs from addons too. */ val endlessAddons: Boolean = true, val history: Boolean = true, val evenVolume: Boolean = true, val equalizer: Equalizer = Equalizer(), /** In seconds, 0 is off. */ val crossfade: Int = 0, val brainzToken: String? = null, /** Whose it is. */ val brainzUser: String? = null, val movingCovers: Boolean = false, val playerStyle: PlayerStyle = PlayerStyle.MB, /** The colour of what Home opens with, known before its cover has loaded. 0 for one without colour. */ val homeColour: Int? = null)
 
 /** Everything the app remembers besides the library. It isn't backed up anywhere, so the sign-in never leaves the device. */
 class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope) {
@@ -50,6 +50,7 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
     private val brainzToken = stringPreferencesKey(BRAINZ_TOKEN)
     private val brainzUser = stringPreferencesKey(BRAINZ_USER)
     private val searches = stringPreferencesKey("recent_searches")
+    private val homeColour = intPreferencesKey("home_colour")
 
     /** What was searched for on this device, the last one first. */
     val searched: StateFlow<List<String>> = store.data.map { p -> p[searches]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty() }.stateIn(scope, SharingStarted.Eagerly, emptyList())
@@ -62,7 +63,7 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
             p[aiModel]?.let { runCatching { json.decodeFromString(AiModel.serializer(), it) }.getOrNull() }, p[lyricsOff].orEmpty(), p[signatures] ?: true, p[endless] ?: true, p[endlessAddons] ?: true, p[history] ?: true, p[evenVolume] ?: true,
             p[equalizer]?.let { runCatching { json.decodeFromString(Equalizer.serializer(), it).sane() }.getOrNull() } ?: Equalizer(),
             (p[crossfade] ?: 0).coerceIn(0, Crossfade.MOST), p[brainzToken], p[brainzUser], p[moving] ?: false,
-            PlayerStyle.entries.firstOrNull { it.name == p[playerStyle] } ?: PlayerStyle.MB,
+            PlayerStyle.entries.firstOrNull { it.name == p[playerStyle] } ?: PlayerStyle.MB, p[homeColour],
         )
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -108,7 +109,7 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
         val shared = texts + switches + lists + numbers
     }
 
-    suspend fun setToken(value: String?) { store.edit { if (value == null) { it.remove(token); it.remove(recent); it.remove(airlock); it.remove(searches) } else it[token] = value } }
+    suspend fun setToken(value: String?) { store.edit { if (value == null) { it.remove(token); it.remove(recent); it.remove(airlock); it.remove(searches); it.remove(homeColour) } else it[token] = value } }
     suspend fun setTheme(value: ThemeMode) { store.edit { it[theme] = value.name } }
     /** Only for this device, so the computer can look different from the phone. */
     suspend fun setPlayerStyle(value: PlayerStyle) { store.edit { it[playerStyle] = value.name } }
@@ -140,6 +141,8 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
     /** Null forgets all of them. */
     suspend fun forgetSearch(q: String?) = keepSearches { if (q == null) emptyList() else it - q }
     private suspend fun keepSearches(change: (List<String>) -> List<String>) { store.edit { p -> change(p[searches]?.split('\n').orEmpty()).let { if (it.isEmpty()) p.remove(searches) else p[searches] = it.joinToString("\n") } } }
+
+    suspend fun setHomeColour(value: Int) { store.edit { it[homeColour] = value } }
 
     suspend fun playedAlbum(id: String) {
         store.edit { p ->

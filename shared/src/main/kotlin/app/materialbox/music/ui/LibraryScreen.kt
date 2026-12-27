@@ -1,0 +1,152 @@
+package app.materialbox.music.ui
+
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.materialbox.music.data.Addons
+import app.materialbox.music.data.Album
+import app.materialbox.music.data.Artist
+import app.materialbox.music.data.Smart
+import app.materialbox.music.data.isSameAs
+import app.materialbox.music.data.looksPartial
+
+private enum class Shelf(val label: String) { ALBUMS("Albums"), ARTISTS("Artists"), SONGS("Songs"), PLAYLISTS("Playlists"), DOWNLOADED("Downloaded") }
+
+enum class Order(val label: String) { TITLE("Title"), ARTIST("Artist"), NEWEST("Newest first"), ADDED("Recently added") }
+
+/** Without "The" and accents, so "The Meadowlarks" is under M. */
+private fun filed(s: String?) = s?.let { plain(it).removePrefix("the ") } ?: "\uffff"
+
+fun List<Album>.inOrder(order: Order): List<Album> = when (order) {
+    Order.TITLE -> sortedBy { filed(it.title) }
+    Order.ARTIST -> sortedWith(compareBy<Album> { filed(it.artist) }.thenBy { it.year ?: 0 }.thenBy { filed(it.title) })
+    Order.NEWEST -> sortedWith(compareByDescending<Album> { it.year ?: 0 }.thenBy { filed(it.title) })
+    Order.ADDED -> sortedByDescending { it.addedAt }
+}
+
+@Composable
+private fun OrderButton(order: Order, onPick: (Order) -> Unit) = Box {
+    var open by remember { mutableStateOf(false) }
+    TextButton({ open = true }) { Icon(Icons.AutoMirrored.Rounded.Sort, "Sort by", Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text(order.label) }
+    GlassMenu(open, { open = false }) { Order.entries.forEach { o -> DropdownMenuItem({ Text(o.label) }, { open = false; onPick(o) }, trailingIcon = { if (o == order) Icon(Icons.Rounded.Check, null) }) } }
+}
+
+@Composable
+fun LibraryScreen(padding: PaddingValues, actions: Actions, grid: LazyGridState = rememberLazyGridState()) {
+    val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
+    val liked by LocalAppContainer.current.liked.songs.collectAsStateWithLifecycle()
+    val playlists by LocalAppContainer.current.playlists.all.collectAsStateWithLifecycle()
+    val made by LocalAppContainer.current.made.collectAsStateWithLifecycle()
+    var shelf by rememberSaveable { mutableStateOf(Shelf.ALBUMS) }
+    var order by rememberSaveable { mutableStateOf(Order.TITLE) }
+    val saved by LocalAppContainer.current.offline.songs.collectAsStateWithLifecycle()
+    val albums = remember(state.albums, order) { state.albums.inOrder(order) }
+    val songs = remember(albums, order) { albums.flatMap { it.songs }.let { all -> if (order == Order.TITLE) all.sortedBy { filed(it.title) } else all } }
+    val here = saved.keys
+    val added = rememberDownloadedFromAddons()
+    val downloaded = remember(albums, here, added, order) {
+        // The rest of an album that's partly in TorBox belongs to that one.
+        val (rest, others) = added.partition { a -> albums.any { it.looksPartial && it.isSameAs(a.title, a.artist) } }
+        (albums.filter { a -> a.songs.any { it.id in here } || a.looksPartial && rest.any { a.isSameAs(it.title, it.artist) } } + others).inOrder(order)
+    }
+    Refreshable(state) {
+        LazyVerticalGrid(
+            GridCells.Adaptive(152.dp), Modifier.fillMaxSize().belowStatusBar(), grid,
+            contentPadding = padding.sides(), verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            fun line(key: Any, content: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) { content() }
+            line("title") { ScreenTitle("Library", Modifier.padding(horizontal = GridEdge)) { AddButton(actions) } }
+            if (state.arriving.isNotEmpty()) line("arriving") { Arrivals(state.arriving, Modifier.padding(horizontal = GridEdge)) }
+            val pinned = playlists.filter { it.pinned == true }
+            if (liked.isNotEmpty() || pinned.isNotEmpty()) line("pinned") { Pinned(liked.isNotEmpty(), pinned, actions, Modifier.padding(horizontal = GridEdge).padding(bottom = 8.dp)) }
+            if (state.albums.isEmpty() && added.isEmpty() && playlists.isEmpty()) { line("none") { NoLibrary(state, actions) }; return@LazyVerticalGrid }
+            line("shelves") {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = GridEdge, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Shelf.entries.forEach { FilterChip(shelf == it, { shelf = it }, { Text(it.label) }, shape = CircleShape) }
+                }
+            }
+            line("order") {
+                Row(Modifier.padding(horizontal = GridEdge), verticalAlignment = Alignment.CenterVertically) {
+                    val n = when (shelf) { Shelf.ALBUMS -> albums.size; Shelf.ARTISTS -> state.artists.size; Shelf.SONGS -> songs.size; Shelf.PLAYLISTS -> playlists.size; Shelf.DOWNLOADED -> downloaded.sumOf { a -> a.songs.count { saved[it.id]?.done == true } } }
+                    val what = when (shelf) { Shelf.ALBUMS -> "album"; Shelf.ARTISTS -> "artist"; Shelf.PLAYLISTS -> "playlist"; else -> "song" }
+                    Text("$n $what${if (n == 1) "" else "s"}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (shelf != Shelf.ARTISTS && shelf != Shelf.PLAYLISTS) OrderButton(order) { order = it } else Spacer(Modifier.height(48.dp))
+                }
+            }
+            when (shelf) {
+                Shelf.PLAYLISTS -> {
+                    playlists.forEach { p -> line("playlist:${p.id}") { PlaylistRow(p, GridEdge) { actions.playlist(p.id) } } }
+                    line("new") {
+                        val tools = LocalPlaylistTools.current
+                        val buttons = @Composable { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (tools != null) FilledTonalButton({ tools.make(actions.playlist) }) { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("New playlist") }
+                            TextButton(actions.add) { Text("Import from Spotify") }
+                        } }
+                        if (playlists.isEmpty()) Message("No playlists yet", "Make one from any songs you like, or paste the link of a public Spotify playlist.") { buttons() }
+                        else Box(Modifier.padding(horizontal = GridEdge, vertical = 8.dp)) { buttons() }
+                    }
+                    line("smart") { Text("These fill themselves", Modifier.padding(horizontal = GridEdge).padding(top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium.copy(fontFamily = HeaderFont)) }
+                    Smart.entries.forEach { s -> line("smart:$s") { SmartRow(s, made?.lists?.get(s).orEmpty(), state, GridEdge) { actions.smart(s) } } }
+                }
+                Shelf.DOWNLOADED -> {
+                    if (downloaded.isEmpty()) line("nothing") { Message("Nothing downloaded yet", "Open an album and tap the arrow next to Shuffle to keep it on your $thisDevice.") }
+                    items(downloaded, key = { it.id }) { AlbumCard(it, { actions.album(it) }, Modifier.padding(horizontal = GridEdge)) }
+                }
+                Shelf.ALBUMS -> items(albums, key = { it.id }) { AlbumCard(it, { actions.album(it) }, Modifier.padding(horizontal = GridEdge)) }
+                Shelf.ARTISTS -> state.artists.forEach { a -> line("artist:${a.name}") { ArtistRow(a, GridEdge) { actions.artist(a.name) } } }
+                Shelf.SONGS -> items(songs, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { s ->
+                    val album = state.album(s.albumId)
+                    CoverSongRow(s, album, { actions.play(songs, songs.indexOf(s), false) }, { album?.let(actions.album) }, GridEdge)
+                }
+            }
+        }
+    }
+}
+
+/** Albums with songs from addons that are on the phone, or on their way. They can be opened without a connection. */
+@Composable
+internal fun rememberDownloadedFromAddons(): List<Album> {
+    val container = LocalAppContainer.current
+    val songs by container.addons.songs.collectAsStateWithLifecycle()
+    val saved by container.offline.songs.collectAsStateWithLifecycle()
+    return remember(songs, saved.keys) { Addons.albums(songs.values.filter { it.id in saved }) }
+}

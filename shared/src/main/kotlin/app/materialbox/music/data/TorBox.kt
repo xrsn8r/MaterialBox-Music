@@ -29,7 +29,6 @@ import java.io.IOException
 
 /** [error] is TorBox's own name for the problem, such as BAD_TOKEN. The message is fit to show. */
 class TorBoxException(message: String, val status: Int, val error: String? = null) : IOException(message) {
-    val signedOut get() = status == 401 || error == "BAD_TOKEN" || error == "NO_AUTH"
 }
 
 data class SignInCode(val deviceCode: String, val code: String, val page: String, val everySeconds: Int, val expiresInSeconds: Int)

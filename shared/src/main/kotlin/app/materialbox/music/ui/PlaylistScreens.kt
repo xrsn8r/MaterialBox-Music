@@ -21,9 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
@@ -42,14 +39,12 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -68,7 +63,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -227,16 +221,10 @@ internal fun PlaylistScreen(id: String, padding: PaddingValues, actions: Actions
             items(rows, key = { it.first.track }) { (e, found) ->
                 if (found == null) { Waiting(e) { choosing = e.track }; return@items }
                 val (song, there) = found
-                val album = state.album(song.albumId)
-                SongRow(
-                    song, { if (there) actions.play(playable, playable.indexOf(song), false) }, Modifier.alpha(if (there) 1f else 0.5f),
-                    subtitle = if (there) song.artist else if (song.fromAddon) "Its addon is off or removed" else "Not in your TorBox any more",
-                    onAlbum = album?.let { { actions.album(it) } }, playable = there,
-                    more = { close ->
-                        DropdownMenuItem({ Text("Choose another version") }, { close(); choosing = e.track }, leadingIcon = { Icon(Icons.Rounded.SwapHoriz, null) })
-                        DropdownMenuItem({ Text("Remove from playlist") }, { close(); container.playlists.remove(p.id, e.track) }, leadingIcon = { Icon(Icons.Rounded.Close, null) })
-                    },
-                ) { Cover(album, Modifier.size(48.dp), MaterialTheme.shapes.small, song) }
+                KeptSongRow(song, there, state.album(song.albumId), playable, actions) { close ->
+                    DropdownMenuItem({ Text("Choose another version") }, { close(); choosing = e.track }, leadingIcon = { Icon(Icons.Rounded.SwapHoriz, null) })
+                    DropdownMenuItem({ Text("Remove from playlist") }, { close(); container.playlists.remove(p.id, e.track) }, leadingIcon = { Icon(Icons.Rounded.Close, null) })
+                }
             }
         }
         choosing?.let { track -> ChooseSheet(p, track, { choosing = it }) { choosing = null } }
@@ -377,13 +365,7 @@ internal fun ChooseSong(p: Playlist, track: String, onNext: (String) -> Unit, on
                 Text(entry.title, style = MaterialTheme.typography.headlineSmall)
                 Text(listOfNotNull(entry.artist.ifEmpty { null }, entry.durationMs.takeIf { it > 0 }?.let(::time)).joinToString("  ·  "), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(16.dp))
-                TextField(
-                    query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, shape = CircleShape,
-                    placeholder = { Text("Search for it") }, leadingIcon = { Icon(Icons.Rounded.Search, null) },
-                    trailingIcon = { if (query.isNotEmpty()) IconButton({ query = "" }) { Icon(Icons.Rounded.Close, "Clear") } },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
-                    colors = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.6f).let { TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, unfocusedContainerColor = it, focusedContainerColor = it) },
-                )
+                SearchBox(query, { query = it }, "Search for it") { focus.clearFocus() }
                 Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.End) {
                     TextButton({ container.playlists.remove(p.id, track); next() }) { Text("Leave it out") }
                     if (entry.unsure) TextButton(::next) { Text("Decide later") }

@@ -225,16 +225,12 @@ private fun PlayerBar(now: NowPlaying, song: Song, sheet: PlayerSheet, actions: 
 /** Straight, unlike on the big page: it's always in view, and a wave would keep the PC drawing. */
 @Composable
 private fun BarPosition(now: NowPlaying, song: Song, modifier: Modifier) {
-    val player = LocalAppContainer.current.player
-    val at = rememberPosition(now)
-    val length = now.durationMs.takeIf { it > 0 } ?: song.durationMs
-    var dragged by remember(song.id) { mutableStateOf<Float?>(null) }
-    val shown = dragged?.let { (it * length).toLong() } ?: at.coerceAtMost(length.takeIf { it > 0 } ?: Long.MAX_VALUE)
+    val at = rememberSeek(now, song)
     val style = MaterialTheme.typography.labelMedium; val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(time(shown), style = style, color = quiet)
-        BarLine(dragged ?: if (length > 0) (at.toFloat() / length).coerceIn(0f, 1f) else 0f, "Position", time(shown), Modifier.weight(1f), length > 0, { dragged?.let { player.seekTo((it * length).toLong()) }; dragged = null }) { dragged = it }
-        Text(if (length > 0) time(length) else "", style = style, color = quiet)
+        Text(time(at.ms), style = style, color = quiet)
+        BarLine(at.part, "Position", time(at.ms), Modifier.weight(1f), at.length > 0, at.done, at.drag)
+        Text(if (at.length > 0) time(at.length) else "", style = style, color = quiet)
     }
 }
 

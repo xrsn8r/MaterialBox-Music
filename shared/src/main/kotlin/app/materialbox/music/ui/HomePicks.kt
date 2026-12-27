@@ -63,7 +63,7 @@ internal data class Pick(val id: String, val title: String, val by: String?, val
 }
 
 /** The colours a pick gives the app: a page that goes from [top] to [bottom], and everything on it. */
-internal class Look(val scheme: ColorScheme, val top: Color, val bottom: Color) {
+internal class Look(val seed: Int?, val scheme: ColorScheme, val top: Color, val bottom: Color) {
     companion object {
         /** Pure. Null stands for a cover without any colour. */
         fun of(seed: Int?, dark: Boolean, black: Boolean): Look {
@@ -72,7 +72,7 @@ internal class Look(val scheme: ColorScheme, val top: Color, val bottom: Color) 
             val top = if (black) Color.Black else if (dark) tone(38.0, 17.0) else tone(26.0, 88.0)
             val bottom = if (black) Color.Black else if (dark) tone(20.0, 7.0) else tone(12.0, 95.0)
             val s = ArtworkColors.scheme(seed ?: GREY, dark, colourless = seed == null).let { if (black) it.pureBlack() else it }
-            return Look(s.copy(background = bottom, surface = bottom, secondaryContainer = s.primaryContainer, onSecondaryContainer = s.onPrimaryContainer), top, bottom)
+            return Look(seed, s.copy(background = bottom, surface = bottom, secondaryContainer = s.primaryContainer, onSecondaryContainer = s.onPrimaryContainer), top, bottom)
         }
         private const val GREY = 0xFF808080.toInt()
     }
@@ -89,6 +89,9 @@ internal class Front {
     /** The one it will be at once nothing moves any more. */
     var chosen by mutableIntStateOf(0); private set
     val looks = mutableStateMapOf<String, Look>()
+    /** What the app looked like when it was closed. */
+    var before by mutableStateOf<Look?>(null)
+    val look get() = pick?.let { looks[it.id] } ?: before.takeIf { at == 0 }
     internal var scope: CoroutineScope? = null
     private var moving: Job? = null
 
@@ -193,6 +196,8 @@ internal fun FrontTheme(front: Front, content: @Composable () -> Unit) {
     }
     val scope = rememberCoroutineScope()
     SideEffect { front.scope = scope }
+    // At once the first time, or the page would be drawn without its cover for a moment.
+    if (front.picks.isEmpty()) front.update(picks)
     LaunchedEffect(picks) { front.update(picks) }
 
     val context = LocalPlatformContext.current
@@ -205,9 +210,15 @@ internal fun FrontTheme(front: Front, content: @Composable () -> Unit) {
         }
     } }
 
+    // Until the cover has loaded, the colour it had last time.
+    val before = remember(dark, black) { prefs?.homeColour?.let { Look.of(it.takeIf { c -> c != 0 }, dark, black) } }
+    front.before = before
+    val opening = front.picks.firstOrNull()?.let { front.looks[it.id] }
+    LaunchedEffect(opening) { if (opening != null) container.settings.setHomeColour(opening.seed ?: 0) }
+
     // Every step redraws everything that uses the theme, so the finger gets a few of them and not one for each frame.
     val step by remember(front) { derivedStateOf { (abs(front.offset) * STEPS).roundToInt() } }
-    val from = front.pick?.let { front.looks[it.id] }?.scheme ?: base
+    val from = front.look?.scheme ?: base
     val to = front.coming?.let { front.looks[it.id] }?.scheme ?: from
     val scheme = remember(from, to, step) { if (step == 0) from else if (step == STEPS) to else mix(from, to, step / STEPS.toFloat()) }
     MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MaterialTheme.motionScheme, shapes = MaterialTheme.shapes, typography = MaterialTheme.typography, content = content)
