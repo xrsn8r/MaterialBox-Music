@@ -1,5 +1,12 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -181,6 +188,34 @@ private fun Preview(now: NowPlaying, words: Lyrics) {
             val ink by animateColorAsState(if (!words.timed || i <= line) Color.White else Night.copy(alpha = 0.85f), tween(350), label = "ink")
             if (l.text.isEmpty()) Dots(Modifier.padding(vertical = 5.dp).height(30.dp), if (i < line) 1f else 0f, ink)
             else Text(l.text, Modifier.fillMaxWidth().padding(vertical = 5.dp), style = style, color = ink)
+        }
+    }
+}
+
+/** As high as two short lines of text, and enough for a finger. */
+internal val LyricsRow: Dp @Composable get() = with(LocalDensity.current) { 46.sp.toDp() }.coerceAtLeast(48.dp)
+
+/** What's being sung, in small. It opens the lyrics, also those that can't be followed. Empty without any: the song's menu can search for them. */
+@Composable
+internal fun LyricsOnOneLine(now: NowPlaying, song: Song, shown: Boolean, modifier: Modifier, onOpen: () -> Unit) {
+    val answer = if (shown) rememberLyrics(now, song, rememberArtist(song)) else null
+    val found = answer?.getOrNull()
+    val words = found?.lyrics?.takeIf { it.timed && it.lines.isNotEmpty() }
+    val sung by if (words != null) rememberSinging(now, words) else remember { mutableStateOf(emptyList()) }
+    val at = sung.lastOrNull() ?: -1
+    // The number tells a line from the same words sung again.
+    val line = when {
+        words != null -> at to words.lines.getOrNull(at)?.text.orEmpty()
+        answer != null && (answer.isFailure || found?.unsure == true || found?.lyrics?.instrumental == false) -> -1 to "Lyrics"
+        else -> null
+    }
+    AnimatedContent(
+        line, modifier.fillMaxWidth().height(LyricsRow).clip(MaterialTheme.shapes.small).clickable(line != null, "Show lyrics", Role.Button, onClick = onOpen),
+        transitionSpec = { fadeIn(tween(300, 120)) togetherWith fadeOut(tween(180)) using null }, contentAlignment = Alignment.BottomStart, label = "line",
+    ) { l ->
+        Box(Modifier.fillMaxSize().padding(bottom = 4.dp), Alignment.BottomStart) {
+            if (l != null && l.second.isEmpty()) Dots(Modifier.height(23.dp).semantics { contentDescription = "Lyrics" }, 0f)
+            else if (l != null) Text(l.second, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, fontSize = 17.sp, lineHeight = 21.sp, textDirection = TextDirection.Content), color = playerInk.copy(alpha = 0.85f), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }

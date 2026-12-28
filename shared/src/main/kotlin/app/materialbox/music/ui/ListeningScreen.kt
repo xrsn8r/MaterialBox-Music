@@ -88,6 +88,8 @@ internal fun ListeningScreen(padding: PaddingValues, actions: Actions, onAddonAl
         scope.launch { container.findAlbum(Release(a.title, a.artist.orEmpty(), true, a.year, a.coverUrl))?.let(onAddonAlbum) ?: toast("Couldn't find “${a.title}”") }
     }
 
+    // Read out here: inside the list, a change could go unnoticed.
+    val ready = listening
     LazyColumn(Modifier.fillMaxSize().belowStatusBar(), contentPadding = padding) {
         item("title") { ScreenTitle("Listening history", Modifier.padding(horizontal = 16.dp), onBack) }
         if (pages.isEmpty()) {
@@ -109,7 +111,7 @@ internal fun ListeningScreen(padding: PaddingValues, actions: Actions, onAddonAl
                 Span.entries.forEach { FilterChip(span == it, { span = it }, { Text(it.label) }, shape = CircleShape) }
             }
         }
-        val l = listening ?: return@LazyColumn
+        val l = ready ?: return@LazyColumn
         if (l.plays == 0) { item("quiet") { Message("Nothing played", "Not in this time, at least. Try a longer one.") }; return@LazyColumn }
         item("sum") { Text("${plays(l.plays)}  ·  ${length(l.ms)}", Modifier.padding(horizontal = 16.dp, vertical = 12.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 

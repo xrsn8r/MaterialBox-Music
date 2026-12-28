@@ -83,7 +83,7 @@ import app.materialbox.music.player.Repeat
 internal val LocalPlayerStyle = staticCompositionLocalOf { PlayerStyle.MB }
 
 /** The corners of the large cover, and of the small one beside lyrics and the queue. */
-internal val PlayerStyle.corner: Dp get() = when (this) { PlayerStyle.SPOTIFY -> 8.dp; PlayerStyle.TIDAL, PlayerStyle.PAGE -> 0.dp; PlayerStyle.APPLE -> 12.dp; else -> 28.dp }
+internal val PlayerStyle.corner: Dp get() = when (this) { PlayerStyle.SPOTIFY -> 8.dp; PlayerStyle.TIDAL, PlayerStyle.PAGE -> 0.dp; PlayerStyle.APPLE, PlayerStyle.HAZE -> 12.dp; else -> 28.dp }
 internal val PlayerStyle.smallCorner: Dp get() = when (this) { PlayerStyle.SPOTIFY -> 6.dp; PlayerStyle.TIDAL -> 0.dp; PlayerStyle.APPLE -> 8.dp; else -> 12.dp }
 internal val PlayerStyle.side: Dp get() = when (this) { PlayerStyle.SPOTIFY, PlayerStyle.PAGE, PlayerStyle.HAZE, PlayerStyle.MELT -> 24.dp; PlayerStyle.TIDAL -> 20.dp; PlayerStyle.APPLE -> 28.dp; else -> 22.dp }
 /** These have a bar at the top, and the song menu outside the title. */
@@ -201,7 +201,9 @@ internal fun ViewRow(view: PlayerView, now: NowPlaying, menu: (@Composable () ->
     Row(Modifier.fillMaxWidth().padding(bottom = 4.dp), if (style == PlayerStyle.APPLE || style.own) Arrangement.SpaceEvenly else Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
         when (style) {
             PlayerStyle.APPLE, PlayerStyle.BLOOM, PlayerStyle.PAGE, PlayerStyle.HAZE, PlayerStyle.MELT -> {
-                part(PlayerView.LYRICS); part(PlayerView.CONNECT)
+                // Upright, Haze has a line of the lyrics to press instead.
+                if (style != PlayerStyle.HAZE || menu == null) part(PlayerView.LYRICS)
+                part(PlayerView.CONNECT)
                 Box {
                     part(PlayerView.QUEUE)
                     if (now.repeat != Repeat.OFF) Box(Modifier.align(Alignment.TopEnd).size(18.dp).background(playerInk.copy(alpha = 0.25f), CircleShape), contentAlignment = Alignment.Center) {
@@ -282,9 +284,9 @@ private fun DrawScope.sketchOwn(style: PlayerStyle, seed: Color) {
         PlayerStyle.HAZE -> {
             drawRect(dark)
             for ((x, y, r) in listOf(Triple(0.2f, 0.12f, 0.42f), Triple(0.88f, 0.26f, 0.46f), Triple(0.1f, 0.6f, 0.4f), Triple(0.75f, 0.86f, 0.5f))) Offset(x * w, y * h).let { drawCircle(Brush.radialGradient(0f to lerp(seed, Color.Black, if (x < 0.5f) 0.15f else 0.4f), 0.5f to lerp(seed, Color.Black, if (x < 0.5f) 0.15f else 0.4f).copy(alpha = 0.7f), 1f to Color.Transparent, center = it, radius = r * w), r * w, it) }
-            for ((i, part) in listOf(0.5f, 0.66f, 0.58f).withIndex()) box(0.08f, 0.39f + 0.075f * i, part, 0.055f, ink, 0.02f * w)
-            box(0.08f, 0.63f, 0.36f, 0.016f, soft); box(0.08f, 0.7f, 0.84f, 0.012f, soft); box(0.08f, 0.7f, 0.34f, 0.012f, ink)
-            for ((x, r) in listOf(0.28f to 0.04f, 0.5f to 0.065f, 0.72f to 0.04f)) drawCircle(ink, r * w, Offset(x * w, 0.81f * h)); dots()
+            drawRoundRect(Brush.linearGradient(art, Offset(0.08f * w, 0.1f * h), Offset(0.92f * w, 0.54f * h)), Offset(0.08f * w, 0.1f * h), Size(0.84f * w, 0.84f * w), CornerRadius(0.04f * w))
+            box(0.08f, 0.565f, 0.5f, 0.014f, soft); box(0.08f, 0.595f, 0.6f, 0.035f, ink, 0.02f * w); box(0.08f, 0.647f, 0.32f, 0.014f, soft); box(0.08f, 0.7f, 0.84f, 0.012f, soft); box(0.08f, 0.7f, 0.34f, 0.012f, ink)
+            for ((x, r) in listOf(0.28f to 0.04f, 0.5f to 0.065f, 0.72f to 0.04f)) drawCircle(ink, r * w, Offset(x * w, 0.81f * h)); for (x in listOf(0.34f, 0.66f)) drawCircle(soft, 0.03f * w, Offset(x * w, 0.93f * h))
         }
         else -> {
             drawRect(page); drawRect(Brush.verticalGradient(0f to seed, 0.6f to art[0], 1f to page, endY = 0.55f * h), size = Size(w, 0.55f * h))

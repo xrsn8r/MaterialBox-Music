@@ -234,15 +234,14 @@ internal fun rememberHeading(title: String, look: PlayerStyle, width: Dp, height
     val measurer = rememberTextMeasurer(); val density = LocalDensity.current
     val base = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.035).em, lineHeight = 1.em, lineBreak = LineBreak.Heading)
     return remember(title, look, width, height, density, base) {
-        val lines = if (look == PlayerStyle.HAZE) 3 else 2
-        val most = width.value * when (look) { PlayerStyle.HAZE -> 0.24f; PlayerStyle.PAGE -> 0.17f; else -> 0.148f }
+        val most = width.value * when (look) { PlayerStyle.HAZE -> 0.11f; PlayerStyle.PAGE -> 0.17f; else -> 0.148f }
         with(density) {
             var size = most.coerceAtLeast(SMALLEST)
             while (true) {
                 val style = base.copy(fontSize = size.dp.toSp())
-                val laid = measurer.measure(title, style, maxLines = lines, constraints = Constraints(maxWidth = width.roundToPx().coerceAtLeast(1)))
+                val laid = measurer.measure(title, style, maxLines = 2, constraints = Constraints(maxWidth = width.roundToPx().coerceAtLeast(1)))
                 val whole = !laid.hasVisualOverflow && (0 until laid.lineCount - 1).none { splits(title, laid.getLineEnd(it)) }
-                if (size <= SMALLEST || whole && laid.size.height.toDp() <= height) return@remember Heading(style, lines, laid.size.height.toDp())
+                if (size <= SMALLEST || whole && laid.size.height.toDp() <= height) return@remember Heading(style, 2, laid.size.height.toDp())
                 size = (size - 2f).coerceAtLeast(SMALLEST)
             }
             @Suppress("UNREACHABLE_CODE") error("")

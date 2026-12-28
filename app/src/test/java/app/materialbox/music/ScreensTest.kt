@@ -1234,12 +1234,16 @@ class ScreensTest {
             // There the lyrics are on a card below the rest.
             val card = s == PlayerStyle.SPOTIFY && prefix != "wide"
             if (card) { assertFalse(has("Lyrics")); compose.onNodeWithText("Show lyrics").performScrollTo(); look(); shot("$prefix-spotify-card") }
-            for (label in listOf("Previous", "Pause", "Next", "Position", "Sound quality: Lossless", "Star", "More", if (card) "Show lyrics" else "Lyrics", "Queue", "Connect", "Close player")) assertTrue("$s has $label", has(label))
+            // Haze has the line being sung instead of a button.
+            val line = s == PlayerStyle.HAZE && prefix != "wide"
+            if (line) { until { look(); has("And the rain came down on the depot") }; look(); assertFalse(has("Lyrics")); shot("$prefix-haze") }
+            for (label in listOf("Previous", "Pause", "Next", "Position", "Sound quality: Lossless", "Star", "More", if (card) "Show lyrics" else if (line) "And the rain came down on the depot" else "Lyrics", "Queue", "Connect", "Close player")) assertTrue("$s has $label", has(label))
             compose.onNodeWithContentDescription("Position").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(0.13f) }
-            if (card) compose.onNodeWithText("Show lyrics").performScrollTo().performClick() else compose.onNode(hasContentDescription("Lyrics") or hasText("Lyrics")).performClick()
+            if (card) compose.onNodeWithText("Show lyrics").performScrollTo().performClick() else if (line) { compose.onNodeWithText("And the rain came down on the depot").performClick(); look() } else compose.onNode(hasContentDescription("Lyrics") or hasText("Lyrics")).performClick()
             until { compose.mainClock.advanceTimeBy(100); compose.onAllNodesWithText("And the rain came down on the depot").fetchSemanticsNodes().isNotEmpty() }
             look(); shot("$prefix-${s.name.lowercase()}-lyrics")
-            if (card) { assertFalse("The card is gone while they're open", has("Show lyrics")); compose.onNode(SemanticsMatcher("the small cover") { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)?.label == "Show the cover" }).performClick(); look() }
+            if (line) assertTrue("The whole page of them", has("The rain came down on me"))
+            if (card || line) { assertFalse("The card is gone while they're open", has("Show lyrics")); compose.onNode(SemanticsMatcher("the small cover") { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)?.label == "Show the cover" }).performClick(); look() }
             else compose.onNode(hasContentDescription("Lyrics") or hasText("Lyrics")).performClick(); look()
         }
         style(PlayerStyle.MB)
@@ -1334,15 +1338,38 @@ class ScreensTest {
         fun look(ms: Int) = repeat(ms / 100) { compose.mainClock.advanceTimeBy(100); Thread.sleep(8); shadowOf(Looper.getMainLooper()).idle() }
         until { compose.mainClock.advanceTimeBy(100); container.library.coverFile(album.id).exists() }
         // The upper part, without the seek bar and the buttons.
-        fun picture(): IntArray { val b = compose.onRoot().captureToImage().asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, false); return IntArray(60 * 60) { i -> b.getPixel(b.width * (20 + i % 60) / 100, b.height * (22 + i / 60 * 20 / 60) / 100) } }
+        // Around the cover, for Haze.
+        var from = 20; var wide = 60
+        fun picture(): IntArray { val b = compose.onRoot().captureToImage().asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, false); return IntArray(60 * 60) { i -> b.getPixel(b.width * (from * 60 + i % 60 * wide) / 6000, b.height * (22 + i / 60 * 20 / 60) / 100) } }
         fun changed(ms: Int): Int { val a = picture(); look(ms); val b = picture(); return a.indices.count { a[it] != b[it] } }
         for (s in listOf(PlayerStyle.BLOOM, PlayerStyle.HAZE)) {
             container.scope.launch { container.settings.setPlayerStyle(s) }; until { look(100); container.settings.prefs.value?.playerStyle == s }
+            if (s == PlayerStyle.HAZE) { from = 0; wide = 5 }
             play(true); look(3_000); shot("motion-${s.name.lowercase()}-1"); val moving = changed(2_000); shot("motion-${s.name.lowercase()}-2")
             assertTrue("$s moves: $moving", moving > 300)
             play(false); look(3_000); assertEquals("$s rests while paused", 0, changed(2_000))
         }
         container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.MB) }; until { look(100); container.settings.prefs.value?.playerStyle == PlayerStyle.MB }
+    }
+
+    /** Haze's line follows the song, and says what it can when there's nothing to follow. */
+    @Test fun oneLineOfTheLyrics() {
+        container.scope.launch { container.signIn("tok") }
+        until { container.library.state.value.albums.size == names.size }
+        val album = container.library.state.value.albums[1]; val last = album.songs.indexOfFirst { it.title == "Last Stop" }; assertTrue(last >= 0)
+        fun play(i: Int, ms: Long) = container.own.pretend(NowPlaying(album.songs.map { it.id }, i, durationMs = 224_000, playing = false), positionMs = ms)
+        play(1, 29_000); var opened = 0
+        show {
+            val now by container.player.now.collectAsState(); val song = container.library.state.collectAsState().value.songs.getValue(now.queue[now.index])
+            app.materialbox.music.ui.LyricsOnOneLine(now, song, true, Modifier.testTag("line")) { opened++ }
+        }
+        fun look() = repeat(8) { compose.mainClock.advanceTimeBy(300); Thread.sleep(40); shadowOf(Looper.getMainLooper()).idle() }
+        fun has(label: String) = compose.onAllNodes(hasContentDescription(label) or hasText(label)).fetchSemanticsNodes().isNotEmpty()
+        until { look(); has("And the rain came down on the depot") }; compose.onNodeWithTag("line").performClick(); assertEquals(1, opened)
+        play(1, 34_000); until { look(); has("The rain came down on me") }; look(); assertFalse("Only one", has("And the rain came down on the depot"))
+        // Before the first word there are only dots, which still open them.
+        play(1, 1_000); until { look(); has("Lyrics") }; look(); assertFalse(has("The rain came down on me")); compose.onNodeWithTag("line").performClick(); assertEquals(2, opened)
+        play(last, 29_000); until { look(); !has("Lyrics") }; repeat(3) { look() }; assertFalse(has("Lyrics")); compose.onNodeWithTag("line").performClick(); assertEquals("Nothing to open", 2, opened)
     }
 
     @Test fun guestsMoveOutOfLargeTitles() {
