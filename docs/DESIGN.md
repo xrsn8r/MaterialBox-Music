@@ -1,6 +1,6 @@
 # How it's put together
 
-**Look.** Minimal, dark and a little hazy, like MaterialBox. DM Sans for titles, the system font for the rest. Corners: 12 for thumbnails in a list, 20 for covers and cards, 28 for the big cover and sheets; buttons and chips are pills. Colour comes from covers wherever there are some, and from the wallpaper elsewhere.
+**Look.** Minimal, dark and a little hazy, like MaterialBox. MB Round everywhere, our own rounded font. Corners: 12 for thumbnails in a list, 20 for covers and cards, 28 for the big cover and sheets; buttons and chips are pills. Colour comes from covers wherever there are some, and from the wallpaper elsewhere.
 
 **The background of the main pages** (`ui/Backdrop.kt`, `SoftArt.mix`) is, on a phone, the cover at the top of Home (see below), and elsewhere the cover that's playing and the ones played before it, blurred and spread over the page like lights, with dark room between them. Home glows the most, Library and Search less, Settings the least. It's one tiny picture, made once and stretched, and it's the same on every page, so nothing flickers between them. It moves only when the page is scrolled, so it costs no battery while nothing happens. Pure black stays black at the bottom. The cards of playlists and the pages of a year use the same picture.
 

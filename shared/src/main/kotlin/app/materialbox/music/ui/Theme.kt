@@ -1,6 +1,7 @@
 package app.materialbox.music.ui
 
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import com.materialkolor.hct.Hct
@@ -113,18 +114,27 @@ private val AppShapes = Shapes(
 )
 
 /**
- * Display, headline and large title styles (screen titles, catalog rows, section headers,
- * sheet titles) use bold DM Sans. Everything else is the Material default.
+ * MB Round everywhere, bold for titles. Small text has digits of one width, so clocks and counts don't jump.
+ * The font is made in the MaterialBox repository (scripts/make-font.py).
  */
 private val AppTypography: Typography = Typography().let { base ->
-    fun TextStyle.header(weight: FontWeight) = copy(fontFamily = HeaderFont, fontWeight = weight)
+    fun TextStyle.round(weight: FontWeight? = null, even: Boolean = false) =
+        copy(fontFamily = AppFont, fontWeight = weight ?: fontWeight, letterSpacing = 0.sp, fontFeatureSettings = if (even) "tnum" else null)
     base.copy(
-        displayLarge = base.displayLarge.header(FontWeight.Bold),
-        displayMedium = base.displayMedium.header(FontWeight.Bold),
-        displaySmall = base.displaySmall.header(FontWeight.Bold),
-        headlineLarge = base.headlineLarge.header(FontWeight.Bold),
-        headlineMedium = base.headlineMedium.header(FontWeight.Bold),
-        headlineSmall = base.headlineSmall.header(FontWeight.Bold),
-        titleLarge = base.titleLarge.header(FontWeight.Bold),
+        displayLarge = base.displayLarge.round(FontWeight.Bold),
+        displayMedium = base.displayMedium.round(FontWeight.Bold),
+        displaySmall = base.displaySmall.round(FontWeight.Bold),
+        headlineLarge = base.headlineLarge.round(FontWeight.Bold),
+        headlineMedium = base.headlineMedium.round(FontWeight.Bold),
+        headlineSmall = base.headlineSmall.round(FontWeight.Bold),
+        titleLarge = base.titleLarge.round(FontWeight.Bold),
+        titleMedium = base.titleMedium.round(FontWeight.SemiBold),
+        titleSmall = base.titleSmall.round(FontWeight.SemiBold),
+        bodyLarge = base.bodyLarge.round(),
+        bodyMedium = base.bodyMedium.round(even = true),
+        bodySmall = base.bodySmall.round(even = true),
+        labelLarge = base.labelLarge.round(FontWeight.SemiBold, even = true),
+        labelMedium = base.labelMedium.round(even = true),
+        labelSmall = base.labelSmall.round(even = true),
     )
 }

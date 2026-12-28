@@ -146,7 +146,7 @@ private fun Player(sheet: PlayerSheet, shortcuts: Shortcuts) {
 @Composable
 private fun SideBar(app: AppNav, at: Int, roomy: Boolean, modifier: Modifier) = Column(modifier.fillMaxHeight().width(if (roomy) 236.dp else 80.dp).padding(horizontal = 12.dp)) {
     Box(Modifier.height(TitleStrip + 12.dp).padding(start = 14.dp), contentAlignment = Alignment.CenterStart) {
-        if (roomy) Text("MB Music", style = MaterialTheme.typography.titleSmall.copy(fontFamily = HeaderFont), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (roomy) Text("MB Music", style = MaterialTheme.typography.titleSmall.copy(fontFamily = AppFont), color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     places.forEachIndexed { i, p ->
         val on = i == at

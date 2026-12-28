@@ -84,10 +84,12 @@ internal val canBlur: Boolean get() = Build.VERSION.SDK_INT >= 36
 @Composable
 internal fun systemColors(dark: Boolean): ColorScheme = LocalContext.current.let { if (dark) dynamicDarkColorScheme(it) else dynamicLightColorScheme(it) }
 
-/** DM Sans, bold weights only: used for headers; body text keeps the system font. */
-val HeaderFont = FontFamily(
-    Font(R.font.dm_sans_semibold, FontWeight.SemiBold),
-    Font(R.font.dm_sans_bold, FontWeight.Bold),
+/** Our own font: Outfit with rounded corners. */
+val AppFont = FontFamily(
+    Font(R.font.mb_round_regular, FontWeight.Normal),
+    Font(R.font.mb_round_medium, FontWeight.Medium),
+    Font(R.font.mb_round_semibold, FontWeight.SemiBold),
+    Font(R.font.mb_round_bold, FontWeight.Bold),
 )
 
 internal fun Modifier.belowStatusBar() = statusBarsPadding()

@@ -137,7 +137,7 @@ private fun Decade.covers() = albums.take(3).map { rememberCover(it) }.filterNot
 private fun DecadeCard(decade: Decade, modifier: Modifier, onClick: () -> Unit) {
     MixCard(decade.covers(), modifier.height(96.dp).clip(MaterialTheme.shapes.large).clickable(onClick = onClick), columns = 3) {
         Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.Bottom) {
-            Text(decade.name, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = HeaderFont))
+            Text(decade.name, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = AppFont))
             Text(albumCount(decade.albums.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

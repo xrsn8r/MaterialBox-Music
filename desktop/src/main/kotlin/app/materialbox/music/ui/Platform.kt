@@ -113,10 +113,12 @@ private val accentSeed: Int by lazy {
 @Composable
 internal fun systemColors(dark: Boolean): ColorScheme = remember(dark) { ArtworkColors.scheme(accentSeed, dark) }
 
-/** DM Sans, bold weights only: used for headers; body text keeps the system font. */
-val HeaderFont = FontFamily(
-    Font("font/dm_sans_semibold.ttf", FontWeight.SemiBold),
-    Font("font/dm_sans_bold.ttf", FontWeight.Bold),
+/** Our own font: Outfit with rounded corners. */
+val AppFont = FontFamily(
+    Font("font/mb_round_regular.ttf", FontWeight.Normal),
+    Font("font/mb_round_medium.ttf", FontWeight.Medium),
+    Font("font/mb_round_semibold.ttf", FontWeight.SemiBold),
+    Font("font/mb_round_bold.ttf", FontWeight.Bold),
 )
 
 /** PCs have no battery saver that apps should mind. */

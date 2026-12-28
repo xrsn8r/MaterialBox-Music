@@ -183,7 +183,7 @@ private fun Modifier.rise(shown: Boolean, order: Int): Modifier {
     return graphicsLayer { alpha = at.value; translationY = (1 - at.value) * 28.dp.toPx() }
 }
 
-private val Huge = TextStyle(fontFamily = HeaderFont, fontWeight = FontWeight.Bold, fontSize = 88.sp, lineHeight = 88.sp, letterSpacing = (-2).sp)
+private val Huge = TextStyle(fontFamily = AppFont, fontWeight = FontWeight.Bold, fontSize = 88.sp, lineHeight = 88.sp, letterSpacing = (-2).sp)
 
 @Composable
 private fun Small(text: String, modifier: Modifier = Modifier) = Text(text, modifier, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -368,7 +368,7 @@ private fun Card(recap: Recap, artist: String?, covers: List<String>, outer: Mod
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Names("Top artists", l.artists.map { it.what }, Modifier.weight(1f)); Names("Top songs", l.songs.map { it.what.title }, Modifier.weight(1f))
         }
-        Text("MB Music", style = MaterialTheme.typography.labelMedium.copy(fontFamily = HeaderFont), color = soft())
+        Text("MB Music", style = MaterialTheme.typography.labelMedium.copy(fontFamily = AppFont), color = soft())
     }
 }
 

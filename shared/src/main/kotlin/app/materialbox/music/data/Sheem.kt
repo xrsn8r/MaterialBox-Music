@@ -3,11 +3,9 @@ package app.materialbox.music.data
 import app.materialbox.music.data.AddonJson.list
 import app.materialbox.music.data.AddonJson.names
 import app.materialbox.music.data.AddonJson.number
-import app.materialbox.music.data.AddonJson.picture
 import app.materialbox.music.data.AddonJson.text
 import app.materialbox.music.data.AddonJson.web
 import java.io.IOException
-import java.util.LinkedHashMap
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject

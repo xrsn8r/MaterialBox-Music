@@ -1,6 +1,5 @@
 package app.materialbox.music
 
-import app.materialbox.music.data.AddonException
 import app.materialbox.music.data.AddonOption
 import app.materialbox.music.data.AddonStream
 import app.materialbox.music.data.Addons

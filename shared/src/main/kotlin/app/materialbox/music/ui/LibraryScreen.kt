@@ -124,7 +124,7 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions, grid: LazyGridState 
                         if (playlists.isEmpty()) Message("No playlists yet", "Make one from any songs you like, or paste the link of a public Spotify playlist.") { buttons() }
                         else Box(Modifier.padding(horizontal = GridEdge, vertical = 8.dp)) { buttons() }
                     }
-                    line("smart") { Text("These fill themselves", Modifier.padding(horizontal = GridEdge).padding(top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium.copy(fontFamily = HeaderFont)) }
+                    line("smart") { Text("These fill themselves", Modifier.padding(horizontal = GridEdge).padding(top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium.copy(fontFamily = AppFont)) }
                     Smart.entries.forEach { s -> line("smart:$s") { SmartRow(s, made?.lists?.get(s).orEmpty(), state, GridEdge) { actions.smart(s) } } }
                 }
                 Shelf.DOWNLOADED -> {
