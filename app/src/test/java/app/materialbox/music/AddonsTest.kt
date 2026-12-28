@@ -110,6 +110,26 @@ class AddonsTest {
         again.turn(shelf.key, true); assertEquals("https://cdn.example/a.mp3", again.stream(page.songs[0].id).url)
     }
 
+    @Test fun keepsYourOrder() = runBlocking {
+        val url = serve { path, _, _ -> if (path.endsWith("manifest.json")) 200 to manifest.replace("Open Shelf", path.split('/')[1]) else 200 to """{"tracks":[{"id":"1","title":"Rain","artist":"Moss","duration":200}]}""" }
+        val a = addons(); val (one, two, three) = listOf("one", "two", "three").map { a.install("$url/$it/manifest.json") }
+        fun Addons.names() = installed.value.map { it.name }
+        assertTrue("Nothing to sync until it's changed", a.installed.value.all { it.place == null })
+        a.move(three.key, 0); assertEquals(listOf("three", "one", "two"), a.names())
+        a.move(one.key, 9); a.turn(two.key, true); a.install("$url/two/manifest.json"); assertEquals("Turning or updating one leaves it where it is", listOf("three", "two", "one"), a.names())
+        val again = addons(); again.load(); assertEquals(listOf("three", "two", "one"), again.names())
+
+        // When a song can't play, the others are tried in that order.
+        val rain = a.search(one, "rain").songs.single(); a.remember(listOf(rain))
+        assertEquals(listOf(three.key, two.key), a.others(rain.id).map(Addons::addonOf))
+
+        // Another device: it takes over the order, and one with an older version of the app doesn't undo it.
+        val phone = Addons(OkHttpClient(), java.io.File(dir, "phone"), scope); listOf("one", "two", "three").forEach { phone.install("$url/$it/manifest.json") }
+        phone.merge(a.installed.value, emptySet()); assertEquals(listOf("three", "two", "one"), phone.names())
+        phone.merge(listOf(three.copy(on = false, place = null)), emptySet()); assertEquals(listOf("three", "two", "one"), phone.names()); assertFalse(phone.installed.value[0].on)
+        phone.install("$url/four/manifest.json"); assertEquals("A new one goes last", "four", phone.names().last()); assertEquals(3, phone.installed.value.last().place)
+    }
+
     @Test fun rememberedSongsSurviveARestart() = runBlocking {
         val url = serve { path, _, _ -> 200 to if (path.endsWith("manifest.json")) manifest else """{"tracks":[{"id":"1","title":"Rain"}]}""" }
         val a = addons(); val song = a.search(a.install("$url/manifest.json"), "x").songs.single()

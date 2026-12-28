@@ -1,5 +1,6 @@
 package app.materialbox.music
 
+import app.materialbox.music.data.Matching
 import app.materialbox.music.data.AddonPage
 import app.materialbox.music.data.AddonAlbum
 import app.materialbox.music.data.Addons
@@ -67,6 +68,19 @@ class DiscoveryTest {
         // Without an answer the old suggestions stay.
         down = true; now += 13 * 60 * 60_000L
         later.refresh(library, listOf("Ivy Lane")); assertEquals(d.found.value, later.found.value)
+    }
+
+    @Test fun theFirstAddonsCopyIsUsed() {
+        fun song(addon: String, id: String, title: String, ms: Long = 200_000) = Song("addon:$addon:$id", title, "The Drifts", "addon:$addon", "", null, null, "", 0, ms)
+        // The second addon finds it at once, the first only further down.
+        val pages = listOf(AddonPage(listOf(song("a", "1", "Other"), song("a", "2", "Rain"))), AddonPage(listOf(song("b", "1", "Rain"), song("b", "2", "More"))))
+        assertEquals(listOf("addon:a:1", "addon:a:2", "addon:b:2"), pages.merged().songs.map { it.id })
+        assertEquals(listOf("addon:b:1", "addon:a:1", "addon:b:2"), pages.reversed().merged().songs.map { it.id })
+        // A second more or less is the same take. A longer one isn't, however high the addon is.
+        fun pick(vararg s: Song) = Matching.judge("Rain", listOf("The Drifts"), 200_000, s.toList()).sure?.id
+        assertEquals("addon:a:1", pick(song("a", "1", "Rain", 201_000), song("b", "1", "Rain")))
+        assertEquals("addon:b:1", pick(song("a", "1", "Rain", 203_500), song("b", "1", "Rain")))
+        assertEquals("addon:a:2", pick(song("a", "1", "Rain", 201_000), song("a", "2", "Rain"), song("b", "1", "Rain")))
     }
 
     @Test fun addonsTakeTurnsWithoutRepeating() {

@@ -147,6 +147,7 @@ class ScreensTest {
                 val songs = tracks.mapIndexed { t, s -> """{"id":$t,"name":"$n/0${t + 1} - $s.flac","size":${flac.size}}""" }
                 """{"id":${i + 1},"name":"$n","download_type":"torrent","created_at":"2026-01-0${9 - i}","cached":true,"files":[${(songs + if (art(i) != null) listOf("""{"id":50,"name":"$n/cover.jpg","size":9000}""") else emptyList()).joinToString(",")}]}"""
             } )
+            path == "/attic/manifest.json" -> 200 to """{"name":"The Attic","resources":["search","stream"]}"""
             path == "/shelf/manifest.json" -> 200 to """{"name":"Open Shelf","resources":["search","stream","catalog"]}"""
             path == "/crate/manifest.json" -> 200 to """{"sheem":1,"id":"com.example.crate","name":"Crate","configure":"https://example.com/setup","resources":["stream","search"]}"""
             path == "/crate/search" -> 200 to """{"tracks":[],"albums":[],"artists":[{"type":"artist","id":"w","title":"Wren Hollow","cover":"${self()}/cdn/3/50"}]}"""
@@ -888,6 +889,24 @@ class ScreensTest {
         compose.onNodeWithText("Sync key").performScrollTo().performTextInput("ABCD"); tap("Unlock"); there("A sync key has 24"); settle(); shot("sync-locked")
         compose.onNodeWithText("Sync key").performTextReplacement(key.lowercase()); tap("Unlock"); there("Synced just now")
         assertEquals(key, container.sync.state.value.key)
+    }
+
+    @Test fun puttingAddonsInOrder() {
+        runBlocking { listOf("shelf", "attic").forEach { container.addons.install("${torbox.url}/$it/manifest.json") } }
+        show { AppRoot(signedIn = true) }
+        signIn()
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); open("Addons")
+        fun names() = container.addons.installed.value.map { it.name }
+        fun top(name: String) = compose.onNodeWithText(name).fetchSemanticsNode().boundsInRoot.top
+        val handle = compose.onNodeWithContentDescription("Drag Open Shelf", useUnmergedTree = true).performScrollTo(); settle(); shot("addon-order")
+        assertTrue(top("Open Shelf") < top("The Attic"))
+        val far = top("The Attic") - top("Open Shelf")
+        // Not far enough: it goes back.
+        handle.performTouchInput { down(center); repeat(8) { moveBy(androidx.compose.ui.geometry.Offset(0f, far / 25)) }; up() }; settle(); assertEquals(listOf("Open Shelf", "The Attic"), names())
+        handle.performTouchInput { down(center); repeat(20) { moveBy(androidx.compose.ui.geometry.Offset(0f, far / 18)) } }; settle(); shot("addon-dragging")
+        handle.performTouchInput { up() }
+        until { compose.mainClock.advanceTimeBy(100); compose.waitForIdle(); names() == listOf("The Attic", "Open Shelf") }; settle(); shot("addon-ordered")
+        assertTrue(top("The Attic") < top("Open Shelf")); assertTrue(kotlin.math.abs(top("Open Shelf") - top("The Attic") - far) < 2f)
     }
 
     @Test fun addingAndUsingAnAddon() {

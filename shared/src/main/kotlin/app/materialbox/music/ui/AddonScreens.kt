@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -169,8 +170,12 @@ fun AddonSettings() {
     }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Music from other places, together with yours in Search and on Home, and lyrics. Paste an addon's manifest.json link.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        installed.forEach { a ->
+        if (installed.size > 1) Text("When several have the same song, the one highest in this list is used. The others step in when it can't play.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val byKey = installed.associateBy { it.key }
+        DragColumn(remember(installed) { installed.map { it.key } }, 12.dp, { key, to -> container.scope.launch { container.addons.move(key, to) } }) { key, handle ->
+            val a = byKey[key] ?: return@DragColumn
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (installed.size > 1) Box(handle.size(width = 40.dp, height = 48.dp), contentAlignment = Alignment.CenterStart) { Icon(Icons.Rounded.DragHandle, "Drag ${a.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
                 Column(Modifier.weight(1f)) {
                     Text(a.name, style = MaterialTheme.typography.bodyLarge, color = if (a.on) Color.Unspecified else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(if (!a.on) "Off" else if (a.plays) a.host else "${a.host} · Lyrics only", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -40,15 +40,17 @@ class Owned(albums: List<Album>) {
     operator fun contains(s: Song) = nameKey(s.title, s.artist) in songs
 }
 
-/** The answers of several addons as one: they take turns, and the same album or song is only listed once. */
+/** The answers of several addons as one: they take turns, and the same album or song is only listed once, from the first addon that has it. */
 fun List<AddonPage>.merged(owned: Owned? = null): AddonPage = AddonPage(
-    takingTurns { it.songs }.distinctBy { nameKey(it.title, it.artist) }.filter { owned == null || it !in owned },
-    takingTurns { it.albums }.distinctBy { if (it.kind == "album") nameKey(it.title, it.artist) else "${it.addon}:${it.id}" }.filter { owned == null || it !in owned },
+    takingTurns({ it.songs }) { nameKey(it.title, it.artist) }.filter { owned == null || it !in owned },
+    takingTurns({ it.albums }) { if (it.kind == "album") nameKey(it.title, it.artist) else "${it.addon}:${it.id}" }.filter { owned == null || it !in owned },
 )
 
-private fun <T> List<AddonPage>.takingTurns(of: (AddonPage) -> List<T>): List<T> {
+private fun <T> List<AddonPage>.takingTurns(of: (AddonPage) -> List<T>, key: (T) -> String): List<T> {
     val lists = map(of)
-    return (0 until (lists.maxOfOrNull { it.size } ?: 0)).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } }
+    val best = HashMap<String, T>()
+    lists.forEach { l -> l.forEach { best.putIfAbsent(key(it), it) } }
+    return (0 until (lists.maxOfOrNull { it.size } ?: 0)).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } }.map(key).distinct().map(best::getValue)
 }
 
 /** Finds albums you don't have yet in the addons that are on, starting from the artists you play. */
@@ -66,11 +68,11 @@ class Discovery(private val file: File, private val addons: Addons, private val 
 
     suspend fun clear() = oneAtATime.withLock { _found.value = Discovered(); withContext(Dispatchers.IO) { file.delete() }; Unit }
 
-    /** Asks again after half a day, when the addons changed, or when you ask for it. */
+    /** Asks again after half a day, when the addons or their order changed, or when you ask for it. */
     suspend fun refresh(library: List<Album>, taste: List<String>, force: Boolean = false) = oneAtATime.withLock {
         val on = addons.installed.value.filter { it.on }
         val keys = on.map { it.key }.toSet(); val before = _found.value
-        if (!force && before.from == keys && now() - before.at in 0 until GOOD_FOR_MS) return@withLock
+        if (!force && before.from.toList() == keys.toList() && now() - before.at in 0 until GOOD_FOR_MS) return@withLock
         if (on.isEmpty()) return@withLock
         _busy.value = true
         try {

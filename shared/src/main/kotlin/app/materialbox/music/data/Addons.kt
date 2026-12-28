@@ -43,6 +43,7 @@ data class Addon(
     /** It speaks Sheem's format, which says what it [can] do and which [lists] it has. */
     val sheem: Boolean = false, val can: List<String> = emptyList(), val lists: List<AddonList> = emptyList(), /** Its page for changing settings. */ val setUp: String? = null,
     /** Only in the older format: the qualities it can be asked for, or null when that isn't known yet. */ val qualities: List<AddonOption>? = null,
+    /** Where it stands in your order. Null until you change that. */ val place: Int? = null,
 ) {
     /** Some addons only have lyrics. */
     val plays get() = !sheem || "stream" in can
@@ -85,6 +86,7 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
     private val quick = http.newBuilder().callTimeout(Sheem.PATIENCE_S, TimeUnit.SECONDS).build()
     private val sheem = Sheem(catalogue, { a, path -> address(a, *path) }, { a, url -> askNow(url, a) })
     private val json = Json { ignoreUnknownKeys = true }
+    /** In your order: the first one's copy of a song goes before the others'. */
     private val _installed = MutableStateFlow<List<Addon>>(emptyList())
     val installed: StateFlow<List<Addon>> = _installed
 
@@ -120,8 +122,8 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         val theirs = new.associateBy { it.key }
         _installed.update { all -> all.filter { it.key !in gone }.map { a ->
             // An older version of the app sends an addon back without what it doesn't know.
-            theirs[a.key]?.let { if (a.sheem && !it.sheem) a.copy(on = it.on) else it } ?: a
-        }.let { mine -> mine + new.filter { n -> mine.none { it.key == n.key } } } }
+            theirs[a.key]?.let { if (a.sheem && !it.sheem) a.copy(on = it.on) else it.copy(place = it.place ?: a.place) } ?: a
+        }.let { mine -> mine + new.filter { n -> mine.none { it.key == n.key } } }.inOrder() }
         (gone + new.filter { !it.on }.map { it.key }).forEach(::forget)
         saveAddons()
     }
@@ -149,7 +151,7 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
     }
 
     private suspend fun keepAddon(addon: Addon) {
-        _installed.update { all -> if (all.any { it.key == addon.key }) all.map { if (it.key == addon.key) addon else it } else all + addon }
+        _installed.update { all -> if (all.any { it.key == addon.key }) all.map { if (it.key == addon.key) addon.copy(place = it.place) else it } else all + addon.copy(place = all.mapNotNull { it.place }.maxOrNull()?.plus(1)) }
         saveAddons()
     }
 
@@ -158,6 +160,19 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         forget(key)
         saveAddons()
     }
+
+    /** Puts an addon at another place in your order. */
+    suspend fun move(key: String, to: Int) {
+        _installed.update { all ->
+            val one = all.firstOrNull { it.key == key } ?: return
+            (all - one).toMutableList().apply { add(to.coerceIn(0, size), one) }.mapIndexed { i, a -> a.copy(place = i) }
+        }
+        wholes.clear()
+        saveAddons()
+    }
+
+    /** Two devices can give the same place to different addons, and still have to agree. */
+    private fun List<Addon>.inOrder() = if (all { it.place == null }) this else sortedWith(compareBy({ it.place ?: Int.MAX_VALUE }, { it.key }))
 
     /** An addon that's off stays in the list, but isn't asked for anything. */
     suspend fun turn(key: String, on: Boolean) {
@@ -223,13 +238,13 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         }.filter { mine.filledFrom(it) != null }.maxByOrNull { it.songs.size }?.also { wholes[mine.id] = it }
     }
 
-    /** Other copies of the same recording, for when its own file can't be opened. Empty when that can't be told for sure. */
+    /** Other copies of the same recording, for when its own file can't be opened, in your order. Empty when that can't be told for sure. */
     fun others(songId: String): List<String> {
         val song = _songs.value[songId] ?: return emptyList()
         val artist = song.artist ?: return emptyList()
         if (song.durationMs <= 0) return emptyList()
         val query = Matching.query(song.title, listOf(mainArtist(artist)))
-        val found = _installed.value.filter { it.on }.sortedByDescending { songId.startsWith("$PREFIX${it.key}:") }.flatMap { a ->
+        val found = _installed.value.filter { it.on }.flatMap { a ->
             if (a.sheem && "search" !in a.can) emptyList()
             else try { if (a.sheem) sheem.search(a, query).songs else page(a, askNow(address(a, "search").addQueryParameter("q", query).build())).songs } catch (_: AddonException) { emptyList() }
         }
@@ -237,7 +252,8 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         val described = _installed.value.filter { it.on && it.sheem && it.plays }.map { songId(it, Sheem.describe(song.title, listOf(mainArtist(artist)), song.album, song.durationMs / 1000)) }
             .filter { !songId.startsWith(it.substringBeforeLast(':')) || !unpack(songId.substringAfterLast(':')).startsWith("?") }
         val same = found.filter { it.id != songId && it.durationMs > 0 && Matching.judge(song.title, listOf(mainArtist(artist)), song.durationMs, listOf(it)).sure != null }.map { it.id }
-        return (described + same).distinct().take(MAX_OTHERS)
+        val order = _installed.value.map { it.key }
+        return (described + same).distinct().sortedBy { order.indexOf(addonOf(it)) }.take(MAX_OTHERS)
     }
 
     /** What plays when [songId] is asked for. Remembered, so a song is never pieced together from two files. */
@@ -375,6 +391,8 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         fun isMixed(albumId: String) = albumId.startsWith(PREFIX) && ':' !in albumId.removePrefix(PREFIX)
 
         const val PREFIX = "addon:"
+        /** The key of the addon a song comes from. */
+        internal fun addonOf(songId: String) = songId.removePrefix(PREFIX).substringBefore(':')
         private const val PLUGIN = "That's a plugin that runs its own code. Only web addons work here for now."
         internal const val ODD = "The addon sent an answer this app doesn't understand."
         private const val ASKED = "quality="
