@@ -180,17 +180,17 @@ internal fun rememberPicturePicker(onPicked: (ByteArray?) -> Unit): () -> Unit {
     return { pick.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
 }
 
-/** Dark on a light page, and white on a dark one like most players are, in light mode too. [bar] is what the open page asks for, if it does. */
+/** Dark in light mode, but white on the player, which is always dark. */
 @Composable
-internal fun StatusIcons(sheet: PlayerSheet, bar: PageBar?) {
+internal fun StatusIcons(sheet: PlayerSheet) {
     val window = LocalActivity.current?.window ?: return
-    val app = !LocalDarkTheme.current; val light = bar?.light ?: app
+    val light = !LocalDarkTheme.current
     val covering by remember { derivedStateOf { sheet.open.value > 0.9f } }
-    DisposableEffect(window, light, app, covering, sheet.light) {
+    DisposableEffect(window, light, covering) {
         val bars = WindowCompat.getInsetsController(window, window.decorView)
         fun set(on: Boolean) { bars.isAppearanceLightStatusBars = on; bars.isAppearanceLightNavigationBars = on }
-        set(if (covering) sheet.light else light)
-        onDispose { set(app) }
+        set(!covering && light)
+        onDispose { set(light) }
     }
 }
 

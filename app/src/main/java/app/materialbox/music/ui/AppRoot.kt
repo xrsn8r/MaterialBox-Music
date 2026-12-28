@@ -10,13 +10,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -25,16 +24,15 @@ import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +41,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -52,9 +51,10 @@ import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
 
 private val tabs = listOf(
-    HomeRoute to NavBarItem("Home", Icons.Outlined.Home, Icons.Rounded.Home),
-    LibraryRoute to NavBarItem("Library", Icons.Outlined.LibraryMusic, Icons.Rounded.LibraryMusic),
-    SettingsRoute to NavBarItem("Settings", Icons.Outlined.Settings, Icons.Rounded.Settings),
+    HomeRoute to DockItem("Home", Icons.Outlined.Home, Icons.Rounded.Home),
+    SearchRoute to DockItem("Search", Icons.Rounded.Search, Icons.Rounded.Search),
+    LibraryRoute to DockItem("Library", Icons.Outlined.LibraryMusic, Icons.Rounded.LibraryMusic),
+    SettingsRoute to DockItem("Settings", Icons.Outlined.Settings, Icons.Rounded.Settings),
 )
 
 @Composable
@@ -74,19 +74,16 @@ private fun Player() {
 @Composable
 private fun Player(app: AppNav) {
     val container = LocalAppContainer.current
-    val actions = app.actions
     val entry by app.nav.currentBackStackEntryAsState()
     val destination = entry?.destination
-    val onSearch = destination?.hasRoute(SearchRoute::class) == true
     val tab = tabs.indexOfFirst { destination?.hasRoute(it.first::class) == true }
-    val showBar = onSearch || tab >= 0
-    var compact by remember { mutableStateOf(false) }
-    var lastTab by rememberSaveable { mutableIntStateOf(0) }
-    LaunchedEffect(tab, onSearch) { compact = false; if (tab >= 0) lastTab = tab }
-    val shrink = remember {
+    val searching = destination?.hasRoute(SearchRoute::class) == true
+    var folded by remember { mutableStateOf(false) }
+    LaunchedEffect(entry?.id) { folded = false }
+    val fold = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available.y < -6f) compact = true else if (available.y > 6f) compact = false
+                if (available.y < -6f) folded = true else if (available.y > 6f) folded = false
                 return Offset.Zero
             }
         }
@@ -99,16 +96,17 @@ private fun Player(app: AppNav) {
     LaunchedEffect(now.songId, library.loaded) { if (now.songId == null) sheet.close() }
 
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val padding = PaddingValues(bottom = inset + 32.dp + (if (showBar) NavBarControlHeight else 0.dp) + (if (song != null) NavBarControlHeight + 12.dp else 0.dp))
+    val keys = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val padding = PaddingValues(bottom = inset + dockHeight(searching || song != null) + 20.dp)
     AskToNotify()
     SkippedNotice()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = constraints.maxHeight.toFloat()
         val hidden by remember { derivedStateOf { sheet.open.value > 0.99f } }
-        // The page of an album can have another colour than the app.
+        // The page of an album has the shade of its cover.
         val bar = remember { mutableStateOf<PageBar?>(null) }
-        StatusIcons(sheet, bar.value)
-        CompositionLocalProvider(LocalHidden provides hidden, LocalPageBar provides bar) { AppPages(app, padding, Modifier.hazeSource(haze).nestedScroll(shrink)) }
+        StatusIcons(sheet)
+        CompositionLocalProvider(LocalHidden provides hidden, LocalPageBar provides bar) { AppPages(app, padding, Modifier.hazeSource(haze).nestedScroll(fold)) }
         // Nothing is behind the status bar while a page is at its top, so the background goes all the way up.
         val main = destination.tab()
         val clear by remember(main) { derivedStateOf { main != null && app.scrolls.of(main) == 0f } }
@@ -116,19 +114,18 @@ private fun Player(app: AppNav) {
         val behind by animateColorAsState(bar.value?.page ?: MaterialTheme.colorScheme.background, label = "behind")
         StatusBarScrim(Modifier.align(Alignment.TopCenter).graphicsLayer { alpha = scrim }, behind)
 
-        // Scrolled down, the tabs shrink to one button and the mini-player moves in beside it.
-        val beside = compact && showBar
-        val side by animateDpAsState(if (beside) NavBarCompactInset else NavBarSideMargin, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "side")
-        val bottom by animateDpAsState(inset + if (showBar && !beside) NavBarControlHeight + 24.dp else 12.dp, MaterialTheme.motionScheme.defaultSpatialSpec(), label = "bottom")
-        if (showBar) FloatingNavBar(
-            tabs.map { it.second }, tab, { app.go(tabs[it].first) }, onSearch, { app.go(SearchRoute) }, haze, Modifier.align(Alignment.BottomCenter),
-            compact = beside, onExpand = { compact = false }, lastIndex = lastTab,
+        val focus = LocalFocusManager.current
+        val typing = searching && keys > inset
+        Dock(
+            tabs.map { it.second }, tab, { focus.clearFocus(); app.go(tabs[it].first) }, haze, folded || typing,
+            Modifier.align(Alignment.BottomCenter).padding(start = DockMargin, end = DockMargin, bottom = (if (typing) keys else inset) + DockMargin),
+            top = when {
+                searching -> ({ DockSearch(app.query, { app.query = it }, { focus.clearFocus(); app.searched() }, song?.let { { DockCover(it, sheet) } }) })
+                song != null -> ({ DockPlayer(now, song, sheet, height) })
+                else -> null
+            },
         )
-        if (song != null) {
-            val place = Modifier.align(Alignment.BottomCenter).padding(start = side, end = side, bottom = bottom.coerceAtLeast(0.dp)).fillMaxWidth()
-            OverPageTheme(bar.value?.page) { MiniPlayer(now, song, sheet, height, haze, place) }
-            if (sheet.shown) NowPlayingPage(now, song, sheet, height, actions)
-        }
+        if (song != null && sheet.shown) NowPlayingPage(now, song, sheet, height, app.actions)
     }
     AppSheets(app)
 }

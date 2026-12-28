@@ -1,5 +1,7 @@
 package app.materialbox.music.ui
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.MutableState
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -72,7 +74,11 @@ internal fun SkippedNotice() {
 
 /** The app's pages and the ways between them. What's around them, such as the tabs, differs per platform. */
 @Stable
-class AppNav internal constructor(internal val nav: NavHostController, private val container: AppContainer, internal val scrolls: Scrolls) {
+class AppNav internal constructor(internal val nav: NavHostController, private val container: AppContainer, internal val scrolls: Scrolls, typed: MutableState<String>) {
+    /** What the search field holds. */
+    internal var query by typed
+    /** Only a search that led somewhere is worth keeping. */
+    internal fun searched() { val q = query; container.scope.launch { container.settings.search(q) } }
     internal val spots = CoverSpots()
     internal val front = Front()
     internal var adding by mutableStateOf(false)
@@ -122,7 +128,8 @@ class AppNav internal constructor(internal val nav: NavHostController, private v
 fun rememberAppNav(): AppNav {
     val nav = rememberNavController(); val container = LocalAppContainer.current
     val scrolls = Scrolls(rememberLazyListState(), rememberLazyListState(), rememberLazyGridState(), rememberScrollState())
-    return remember(nav) { AppNav(nav, container, scrolls) }
+    val typed = rememberSaveable { mutableStateOf("") }
+    return remember(nav) { AppNav(nav, container, scrolls, typed) }
 }
 
 /** Where each of the main pages is scrolled to. */
@@ -192,7 +199,7 @@ fun AppPages(app: AppNav, padding: PaddingValues, modifier: Modifier = Modifier)
         composable<HomeRoute> { Home(app) { front, opening -> Beside(padding) { HomeScreen(it, actions, app.scrolls.home, open, front, opening) } } }
         composable<LibraryRoute> { Main(app, Tab.LIBRARY) { Beside(padding) { LibraryScreen(it, actions, app.scrolls.library) } } }
         composable<SettingsRoute> { Main(app, Tab.SETTINGS) { Beside(padding) { SettingsScreen(it, app.scrolls.settings) { nav.navigate(CleanUpRoute) { launchSingleTop = true } } } } }
-        composable<SearchRoute> { Main(app, Tab.SEARCH) { Beside(padding) { SearchScreen(it, actions, app.scrolls.search, open) } } }
+        composable<SearchRoute> { Main(app, Tab.SEARCH) { Beside(padding) { SearchScreen(it, actions, app, open) } } }
         composable<DecadeRoute> { DecadeScreen(it.toRoute<DecadeRoute>().from, padding, actions) { nav.popBackStack() } }
         composable<AlbumRoute> { e -> FromCover(spots[e.id]) { AlbumScreen(e.toRoute<AlbumRoute>().id, padding, actions) { nav.popBackStack() } } }
         composable<LikedRoute> { LikedScreen(padding, actions) { nav.popBackStack() } }

@@ -1,10 +1,10 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -62,18 +62,17 @@ fun LikedScreen(padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
     val playable = songs.filter { it.second }.map { it.first }
     val covers = rememberCoversOf(remember(songs) { songs.map { it.first } }, state)
     CoverPage(
-        covers, padding, onBack, 0.56f, { HeadHaze(covers, if (isPhone) 480.dp else 372.dp) },
-        art = { m, shape -> if (covers.isEmpty()) LikedCover(m.aspectRatio(1f), shape, 104.dp) else MixCard(covers, m.aspectRatio(1f), shape) { Badge(Icons.Rounded.Star, MaterialShapes.Cookie9Sided.toShape(), 104.dp, Modifier.align(Alignment.Center)) } },
-        buttons = {},
-        head = { align ->
-            PageTitle("Liked Songs", align)
+        covers, padding, onBack,
+        art = { m -> if (covers.isEmpty()) LikedCover(m, RectangleShape, 104.dp) else MixCard(covers, m, RectangleShape) { Badge(Icons.Rounded.Star, MaterialShapes.Cookie9Sided.toShape(), 104.dp, Modifier.align(Alignment.Center)) } },
+                head = {
+            PageTitle("Liked Songs")
             if (songs.isEmpty()) Message("No liked songs yet", "Tap the star on the player, and the song goes here.")
             else Text(songsAndLength(songs.map { it.first }), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(16.dp))
             if (playable.isNotEmpty()) PageButtons(playable, actions)
         },
     ) {
-        itemsIndexed(songs, key = { _, s -> s.first.id }) { i, (song, there) -> KeptSongRow(song, there, state.album(song.albumId), playable, actions, Modifier.cardPart(i, songs.size)) }
+        itemsIndexed(songs, key = { _, s -> s.first.id }) { i, (song, there) -> KeptSongRow(song, there, state.album(song.albumId), playable, actions, Modifier) }
     }
 }
 
@@ -82,5 +81,5 @@ fun LikedScreen(padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
 internal fun KeptSongRow(song: Song, there: Boolean, album: Album?, playable: List<Song>, actions: Actions, modifier: Modifier = Modifier, more: @Composable (close: () -> Unit) -> Unit = {}) = SongRow(
     song, { if (there) actions.play(playable, playable.indexOf(song), false) }, modifier.alpha(if (there) 1f else 0.5f),
     subtitle = if (there) song.artist else if (song.fromAddon) "Its addon is off or removed" else "Not in your TorBox any more",
-    onAlbum = album?.let { { actions.album(it) } }, inset = 12.dp, playable = there, more = more,
+    onAlbum = album?.let { { actions.album(it) } }, playable = there, more = more,
 ) { Cover(album, Modifier.size(48.dp), MaterialTheme.shapes.small, song) }

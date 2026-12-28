@@ -1,5 +1,7 @@
 package app.materialbox.music.ui
 
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.runtime.CompositionLocalProvider
 import coil3.compose.LocalPlatformContext
 import coil3.PlatformContext
 import app.materialbox.music.data.attempt
@@ -45,6 +47,9 @@ object ArtworkColors {
         seeds[url] = seed ?: NONE
         return seed
     }
+
+    /** What [seed] found earlier; 0 for a picture without a colour. */
+    fun known(url: String?): Int? = url?.let(seeds::get)
 
     /** Pure: the most suitable theme colour in these ARGB pixels (null if all grey). */
     fun seedFromPixels(pixels: IntArray): Int? {
@@ -137,13 +142,15 @@ fun ArtworkTheme(seed: Int?, content: @Composable () -> Unit) {
             // Next to the side bar, a page of another black would stand out.
             ?.let { if (isPhone) it else it.copy(background = base.background, surface = base.surface) } ?: base
     }
-    MaterialExpressiveTheme(
-        colorScheme = animateScheme(target),
-        motionScheme = MotionScheme.expressive(),
-        shapes = MaterialTheme.shapes,
-        typography = MaterialTheme.typography,
-        content = content,
-    )
+    SchemeTheme(target, content)
+}
+
+/** Only the colours of the app are others in [content]. They fade into it. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun SchemeTheme(scheme: ColorScheme, content: @Composable () -> Unit) {
+    val shown = animateScheme(scheme)
+    MaterialExpressiveTheme(shown, MotionScheme.expressive(), MaterialTheme.shapes, MaterialTheme.typography) { CompositionLocalProvider(LocalContentColor provides shown.onSurface, content = content) }
 }
 
 /**

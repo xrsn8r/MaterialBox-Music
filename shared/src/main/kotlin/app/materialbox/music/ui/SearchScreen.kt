@@ -7,11 +7,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -21,7 +19,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
@@ -36,27 +33,28 @@ import app.materialbox.music.data.Song
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun SearchScreen(padding: PaddingValues, actions: Actions, list: LazyListState = rememberLazyListState(), onAddonAlbum: (AddonAlbum) -> Unit = {}) {
+internal fun SearchScreen(padding: PaddingValues, actions: Actions, app: AppNav, onAddonAlbum: (AddonAlbum) -> Unit = {}) {
     val container = LocalAppContainer.current
     val installed by container.addons.installed.collectAsStateWithLifecycle()
     val addons = remember(installed) { installed.filter { it.on } }
     val state by container.library.state.collectAsStateWithLifecycle()
-    var query by rememberSaveable { mutableStateOf("") }
+    val query = app.query
     val focus = LocalFocusManager.current
-    val found by remember { derivedStateOf { search(state, query) } }
+    val found by remember { derivedStateOf { search(state, app.query) } }
     val owned = remember(state.albums) { Owned(state.albums) }
     val more = rememberEverywhere(addons, query, owned)
     var all by remember(query) { mutableStateOf(false) }
     val start = rememberSearchStart(state)
-    // Only a search that led somewhere is worth keeping.
-    fun done() { focus.clearFocus(); val q = query; container.scope.launch { container.settings.search(q) } }
-    LazyColumn(Modifier.fillMaxSize().belowStatusBar(), list, padding) {
+    val opening = rememberOpening(actions, onAddonAlbum)
+    fun done() { focus.clearFocus(); app.searched() }
+    LazyColumn(Modifier.fillMaxSize().belowStatusBar(), app.scrolls.search, padding) {
         item { ScreenTitle("Search", Modifier.padding(horizontal = 16.dp)) }
-        item {
-            SearchBox(query, { query = it }, "Songs, albums and artists", Modifier.padding(horizontal = 16.dp), seeThrough()) { done() }
+        // On a phone it's in the bar at the bottom.
+        if (!isPhone) item {
+            SearchBox(query, { app.query = it }, SEARCH_HINT, Modifier.padding(horizontal = 16.dp), seeThrough()) { done() }
             Spacer(Modifier.height(16.dp))
         }
-        val r = found ?: return@LazyColumn searchStart(start, actions, { focus.clearFocus(); query = it }) { q -> container.scope.launch { container.settings.forgetSearch(q) } }
+        val r = found ?: return@LazyColumn searchStart(start, actions, { focus.clearFocus(); app.query = it }, { q -> container.scope.launch { container.settings.forgetSearch(q) } }, opening.open)
         val none = r.albums.isEmpty() && r.artists.isEmpty() && r.songs.isEmpty()
         if (none && (more == null || more.page.isEmpty && !more.asking && more.problems.isEmpty())) item { Message("Nothing found", if (addons.isEmpty()) "Search looks through the music in your TorBox." else "It's not in your TorBox or your addons.") }
         items(r.artists, key = { "artist:${it.name}" }) { a -> ArtistRow(a) { done(); actions.artist(a.name) } }
@@ -80,6 +78,7 @@ internal fun SearchScreen(padding: PaddingValues, actions: Actions, list: LazyLi
 }
 
 private const val FEW_SONGS = 5
+internal const val SEARCH_HINT = "Songs, albums and artists"
 
 class Found(val artists: List<Artist>, val albums: List<Album>, val songs: List<Song>)
 

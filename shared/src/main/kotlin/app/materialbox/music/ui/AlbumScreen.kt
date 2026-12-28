@@ -1,12 +1,14 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onPlaced
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,26 +57,30 @@ internal fun AlbumPage(album: Album, padding: PaddingValues, actions: Actions, o
     val discs = remember(album) { album.songs.groupBy { it.disc ?: 1 } }
     val library by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
     val others = remember(library, album) { if (album.artist == null) emptyList() else library.albums.filter { it.id != album.id && it.artist == album.artist && !album.isSameAs(it.title, it.artist) }.take(OTHERS) }
+    var part by rememberSaveable(album.id) { mutableIntStateOf(0) }
+    val parts = listOfNotNull(0 to "Songs", 1 to "About", (2 to "More by ${album.artist}").takeIf { others.isNotEmpty() })
     CoverPage(
-        listOfNotNull(cover), padding, onBack, 0.68f, { CoverHaze(cover, 560.dp) },
-        art = { m, shape -> MovingCover(album, m.onPlaced(LocalPageCover.current), shape) },
+        listOfNotNull(cover), padding, onBack,
+        art = { m -> MovingCover(album, m.onPlaced(LocalPageCover.current), RectangleShape) },
         buttons = { ShareAlbumButton(album); EditAlbumButton(album); AddToPlaylistButton(album.songs) },
-        head = { AlbumHead(album, actions, it) },
+        head = { AlbumHead(album, actions) },
     ) {
-        discs.forEach { (disc, songs) ->
-            if (discs.size > 1) item("disc$disc") { Text("Disc $disc", Modifier.padding(start = 20.dp, top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            itemsIndexed(songs, key = { _, s -> s.id }) { i, song ->
-                val (title, guests) = remember(song.title) { withoutGuests(song.title) }
-                SongRow(
-                    song, { actions.play(album.songs, album.songs.indexOf(song), false) }, Modifier.cardPart(i, songs.size),
-                    subtitle = guests ?: song.artist?.takeIf { it != album.artist }, inset = 12.dp, title = title,
-                ) { if (album.id == MusicParser.LOOSE || Addons.isMixed(album.id)) Cover(album, Modifier.size(48.dp), MaterialTheme.shapes.small, song) else TrackNumber(song, it) }
+        item("parts") { Pills(parts, part, Modifier.padding(bottom = 8.dp), 20.dp) { part = it } }
+        when (part) {
+            1 -> item("about") { About(album) }
+            2 -> item("others") {
+                LazyRow(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(others, key = { it.id }) { a -> AlbumCard(a, { actions.album(a) }, Modifier.width(148.dp)) } }
             }
-        }
-        item("about") { About(album) }
-        if (others.isNotEmpty()) item("others") {
-            Text("More by ${album.artist}", Modifier.padding(start = 20.dp, top = 28.dp, end = 20.dp, bottom = 12.dp), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(others, key = { it.id }) { a -> AlbumCard(a, { actions.album(a) }, Modifier.width(148.dp)) } }
+            else -> discs.forEach { (disc, songs) ->
+                if (discs.size > 1) item("disc$disc") { Text("Disc $disc", Modifier.padding(start = 20.dp, top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                itemsIndexed(songs, key = { _, s -> s.id }) { _, song ->
+                    val (title, guests) = remember(song.title) { withoutGuests(song.title) }
+                    SongRow(
+                        song, { actions.play(album.songs, album.songs.indexOf(song), false) },
+                        subtitle = guests ?: song.artist?.takeIf { it != album.artist }, title = title,
+                    ) { if (album.id == MusicParser.LOOSE || Addons.isMixed(album.id)) Cover(album, Modifier.size(48.dp), MaterialTheme.shapes.small, song) else TrackNumber(song.track, it) }
+                }
+            }
         }
     }
 }
@@ -90,26 +95,31 @@ internal fun withoutGuests(title: String): Pair<String, String?> {
 
 /** Its name, who made it, and the buttons. */
 @Composable
-private fun ColumnScope.AlbumHead(album: Album, actions: Actions, align: TextAlign) {
-    PageTitle(album.title, align)
-    Row(Modifier.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun ColumnScope.AlbumHead(album: Album, actions: Actions) {
+    PageTitle(album.title)
+    Row(Modifier.padding(top = 2.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         album.artist?.let { a ->
-            Text(a, Modifier.weight(1f, fill = false).offset(x = if (align == TextAlign.Start) (-8).dp else 0.dp).clickableRow { actions.artist(a) }.padding(horizontal = 8.dp, vertical = 4.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(a, Modifier.weight(1f, fill = false).offset(x = (-8).dp).clickableRow { actions.artist(a) }.padding(horizontal = 8.dp, vertical = 6.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        val facts = listOfNotNull(album.year?.toString(), album.songs.map { it.format }.distinct().singleOrNull()?.ifEmpty { null }).joinToString("  ·  ")
-        if (facts.isNotEmpty()) Text(facts, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        val facts = listOfNotNull(album.year?.toString(), songCount(album.songs.size), album.formats).joinToString("  ·  ")
+        Text(facts, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
-    Spacer(Modifier.height(16.dp))
     PageButtons(album.songs, actions)
 }
 
-/** Below the songs: how many, how long, and where they're from. */
+private val Album.formats get() = songs.map { it.format }.distinct().singleOrNull()?.ifEmpty { null }
+
+/** How many songs, how long, and where they're from. */
 @Composable
-private fun About(album: Album) = Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp)) {
+private fun About(album: Album) = Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
     val lent = if (album.fromAddon) 0 else album.songs.count { it.fromAddon }
-    val style = MaterialTheme.typography.bodyMedium; val ink = MaterialTheme.colorScheme.onSurfaceVariant
-    Text(songsAndLength(album.songs), style = style, color = ink)
-    if (lent > 0) Text("${album.songs.size - lent} from your TorBox, $lent from your addons", Modifier.padding(top = 2.dp), style = style, color = ink)
+    listOfNotNull(
+        "Length" to songsAndLength(album.songs), album.year?.let { "Released" to "$it" }, album.formats?.let { "Files" to it },
+        "From" to if (lent > 0) "${album.songs.size - lent} from your TorBox, $lent from your addons" else if (album.fromAddon) "Your addons" else "Your TorBox",
+    ).forEach { (what, value) -> Column {
+        Text(what, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(value, style = MaterialTheme.typography.bodyLarge)
+    } }
 }
 
 private const val OTHERS = 10

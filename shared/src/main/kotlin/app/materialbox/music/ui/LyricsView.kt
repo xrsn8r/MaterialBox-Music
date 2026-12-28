@@ -107,16 +107,16 @@ internal fun LyricsView(now: NowPlaying, song: Song, onFind: () -> Unit) {
     var tries by remember { mutableIntStateOf(0) }
     val got = rememberLyrics(now, song, artist, tries)
     val words = got?.getOrNull()?.lyrics
-    val find: @Composable () -> Unit = { TextButton(onFind) { Text("Search lyrics", color = playerInk) } }
+    val find: @Composable () -> Unit = { TextButton(onFind) { Text("Search lyrics", color = Color.White) } }
     when {
-        got == null -> Centred { LoadingIndicator(color = playerInk) }
-        got.isFailure -> Centred { Say("Couldn't look up the lyrics", "Check your connection."); TextButton({ tries++ }) { Text("Try again", color = playerInk) } }
+        got == null -> Centred { LoadingIndicator(color = Color.White) }
+        got.isFailure -> Centred { Say("Couldn't look up the lyrics", "Check your connection."); TextButton({ tries++ }) { Text("Try again", color = Color.White) } }
         words == null && got.getOrNull()?.unsure == true -> Centred { Say("Not sure about the lyrics", "Some were found, but they may be for another song."); find() }
         words == null -> Centred { Say("No lyrics for this song", if (artist == null) "The app doesn't know who it's by." else null); find() }
         words.instrumental -> Centred { Say("Just the music", "This one has no words."); find() }
         words.timed -> TimedLines(now, words, onFind)
         else -> LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = 28.dp, vertical = 28.dp)) {
-            itemsIndexed(words.lines) { _, l -> Text(l.text, Modifier.padding(vertical = 3.dp), style = MaterialTheme.typography.titleLarge.copy(lineHeight = 30.sp), color = playerInk.copy(alpha = 0.9f)) }
+            itemsIndexed(words.lines) { _, l -> Text(l.text, Modifier.padding(vertical = 3.dp), style = MaterialTheme.typography.titleLarge.copy(lineHeight = 30.sp), color = Color.White.copy(alpha = 0.9f)) }
             item { Source("Not timed. From ${words.source ?: "LRCLIB"}", onFind) }
         }
     }
@@ -136,7 +136,7 @@ private fun Say(title: String, more: String?) {
 @Composable
 private fun Source(text: String, onFind: () -> Unit, side: Dp = 0.dp) = Column(Modifier.padding(start = side, top = 24.dp)) {
     Text(text, style = MaterialTheme.typography.bodySmall, color = Soft)
-    TextButton(onFind, contentPadding = PaddingValues(0.dp)) { Text("Not the right ones?", color = playerInk) }
+    TextButton(onFind, contentPadding = PaddingValues(0.dp)) { Text("Not the right ones?", color = Color.White) }
 }
 
 /** Which lines are being sung, as [Lyrics.singing] gives them. [onLook] gets the time in the song whenever that's looked at. */
@@ -195,7 +195,7 @@ private fun Preview(now: NowPlaying, words: Lyrics) {
 /** As high as two short lines of text, and enough for a finger. */
 internal val LyricsRow: Dp @Composable get() = with(LocalDensity.current) { 46.sp.toDp() }.coerceAtLeast(48.dp)
 
-/** What's being sung, in small. It opens the lyrics, also those that can't be followed. Empty without any: the song's menu can search for them. */
+/** What's being sung, in small. It opens the lyrics. Empty for those that can't be followed, which have their own button too. */
 @Composable
 internal fun LyricsOnOneLine(now: NowPlaying, song: Song, shown: Boolean, modifier: Modifier, onOpen: () -> Unit) {
     val answer = if (shown) rememberLyrics(now, song, rememberArtist(song)) else null
@@ -206,7 +206,6 @@ internal fun LyricsOnOneLine(now: NowPlaying, song: Song, shown: Boolean, modifi
     // The number tells a line from the same words sung again.
     val line = when {
         words != null -> at to words.lines.getOrNull(at)?.text.orEmpty()
-        answer != null && (answer.isFailure || found?.unsure == true || found?.lyrics?.instrumental == false) -> -1 to "Lyrics"
         else -> null
     }
     AnimatedContent(
@@ -214,8 +213,8 @@ internal fun LyricsOnOneLine(now: NowPlaying, song: Song, shown: Boolean, modifi
         transitionSpec = { fadeIn(tween(300, 120)) togetherWith fadeOut(tween(180)) using null }, contentAlignment = Alignment.BottomStart, label = "line",
     ) { l ->
         Box(Modifier.fillMaxSize().padding(bottom = 4.dp), Alignment.BottomStart) {
-            if (l != null && l.second.isEmpty()) Dots(Modifier.height(23.dp).semantics { contentDescription = "Lyrics" }, 0f)
-            else if (l != null) Text(l.second, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, fontSize = 17.sp, lineHeight = 21.sp, textDirection = TextDirection.Content), color = playerInk.copy(alpha = 0.85f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (l != null && l.second.isEmpty()) Dots(Modifier.height(23.dp).semantics { contentDescription = "Show lyrics" }, 0f)
+            else if (l != null) Text(l.second, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, fontSize = 17.sp, lineHeight = 21.sp, textDirection = TextDirection.Content), color = accent(), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -277,7 +276,7 @@ private val FADED = floatArrayOf(RESTING, 0.3f, 0.22f, 0.15f, 0.1f)
 
 /** A part without words. The dots light up one after the other until the singing goes on. */
 @Composable
-private fun Dots(modifier: Modifier, gone: Float, ink: Color = playerInk) = Row(modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+private fun Dots(modifier: Modifier, gone: Float, ink: Color = Color.White) = Row(modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
     repeat(3) { i ->
         val light by animateFloatAsState(0.4f + 0.6f * (gone * 3 - i + 0.35f).coerceIn(0f, 1f), tween(300, easing = LinearEasing), label = "dot")
         Box(Modifier.size(8.dp).graphicsLayer { alpha = light }.background(ink, CircleShape))
@@ -297,6 +296,6 @@ private fun Line(line: LyricLine, until: Long, current: Boolean, room: Dp, far: 
     Text(
         line.text,
         frame.then(if (at != null && line.words.isNotEmpty()) Modifier.sung(line, until, text, accent(), { light }, at) else Modifier),
-        style = MaterialTheme.typography.headlineMedium.copy(lineHeight = 36.sp, textDirection = TextDirection.Content), color = playerInk, textAlign = if (line.guest) TextAlign.End else TextAlign.Start, onTextLayout = { text.layout = it },
+        style = MaterialTheme.typography.headlineMedium.copy(lineHeight = 36.sp, textDirection = TextDirection.Content), color = Color.White, textAlign = if (line.guest) TextAlign.End else TextAlign.Start, onTextLayout = { text.layout = it },
     )
 }

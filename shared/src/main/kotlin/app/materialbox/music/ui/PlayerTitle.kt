@@ -1,6 +1,6 @@
 package app.materialbox.music.ui
 
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
@@ -50,7 +50,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,10 +64,10 @@ import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.Repeat
 
 @Composable
-internal fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: PlayerSheet, actions: Actions, large: Boolean, wide: Boolean, heading: Heading?, onFindLyrics: () -> Unit, onSleep: () -> Unit, onEqualizer: () -> Unit, modifier: Modifier) {
+internal fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: PlayerSheet, actions: Actions, large: Boolean, wide: Boolean, onFindLyrics: () -> Unit, onSleep: () -> Unit, onEqualizer: () -> Unit, modifier: Modifier) {
     val container = LocalAppContainer.current
     val style = LocalPlayerStyle.current
-    val own = style.own
+    val own = style == PlayerStyle.MB
     val error by container.connect.problem.collectAsStateWithLifecycle()
     val artist = song.artist
     val toArtist: (() -> Unit)? = if (artist == null) null else ({ sheet.close(); actions.artist(container.library.state.value.artistOf(song) ?: artist) })
@@ -79,90 +78,54 @@ internal fun SongTitle(now: NowPlaying, song: Song, album: Album?, sheet: Player
     }
     val menu = @Composable { SongMenu(now, song, album, sheet, actions, onFindLyrics, onSleep, onEqualizer) }
     val problem = @Composable { Text(error.orEmpty(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-    val by = @Composable { who: String?, look: TextStyle, color: Color -> if (who != null) Text(who, Modifier.clip(MaterialTheme.shapes.small).clickable { toArtist?.invoke() }, style = look, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    if (heading != null) {
-        val title = @Composable { Text(headline(song.title).first, Modifier.fillMaxWidth(), style = heading.style, maxLines = heading.lines, overflow = TextOverflow.Ellipsis) }
-        val row = @Composable { Row(Modifier.fillMaxWidth().height(HeadRow), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { if (error != null) problem() else by(credit(song.title, artist), MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), playerInk.copy(alpha = 0.8f)) }
-            Row { menu(); star() }
-        } }
-        return Column(modifier.fillMaxWidth(), if (style == PlayerStyle.PAGE) Arrangement.Top else Arrangement.Bottom) { if (style == PlayerStyle.PAGE) { row(); title() } else { title(); row() } }
-    }
-    if (large && !wide && style == PlayerStyle.BLOOM) return Row(modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        star()
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(song.title, Modifier.basicMarquee(), style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1)
-            if (error != null) problem() else by(artist, MaterialTheme.typography.bodyLarge, Soft)
-        }
-        menu()
-    }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(Modifier.weight(1f)) {
-            Text(song.title, Modifier.basicMarquee(), style = if (large) (if (own) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.titleLarge).copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
+            Text(song.title, Modifier.basicMarquee(), style = if (large) (if (own) MaterialTheme.typography.headlineLarge.copy(fontSize = 34.sp, lineHeight = 40.sp) else MaterialTheme.typography.headlineSmall) else MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
             if (error != null) problem()
             else Row(verticalAlignment = Alignment.CenterVertically) {
                 if (artist != null) Text(
                     artist, Modifier.clip(MaterialTheme.shapes.small).clickable { toArtist?.invoke() },
-                    style = if (large) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium, color = if (large && own) playerInk.copy(alpha = 0.85f) else Soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = if (large) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium, color = if (large && own) Color.White.copy(alpha = 0.85f) else Soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
                 // Not when it only repeats the title.
                 val from = listOfNotNull(song.album.takeIf { album?.id != MusicParser.LOOSE && it.isNotBlank() && !sameTitle(it, song.title) }, album?.year?.toString())
-                if (large && (own || wide) && from.isNotEmpty()) Text(
-                    (if (artist != null) "  ·  " else "") + from.joinToString(" · ").uppercase(), Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace), color = Soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                if (large && wide && from.isNotEmpty()) Text(
+                    (if (artist != null) "  ·  " else "") + from.joinToString(" · "), Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.bodyLarge, color = Soft, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         Row {
-            // That menu is somewhere else already in some styles.
-            if (style != PlayerStyle.APPLE && (!style.header || wide)) menu()
+            // Upright, most styles have that menu somewhere else.
+            if (style != PlayerStyle.APPLE && wide) menu()
             star()
             if (style == PlayerStyle.APPLE) menu()
         }
     }
 }
 
-/** A title for where it's the largest thing on the page, and the guests that were in it. */
-internal fun headline(title: String): Pair<String, String?> {
-    val found = IN_BRACKETS.find(title) ?: AT_END.find(title) ?: return title to null
-    val rest = title.removeRange(found.range).trim().ifEmpty { return title to null }
-    return rest to found.groupValues[1].trim()
-}
-private val IN_BRACKETS = Regex("""\s*[(\[]\s*(?:feat|ft|featuring)\b\.?\s*([^)\]]+)[)\]]""", RegexOption.IGNORE_CASE)
-private val AT_END = Regex("""\s+(?:feat|ft|featuring)\b\.?\s+([^(\[]+)$""", RegexOption.IGNORE_CASE)
-
-/** Who it's by, with the guests that [headline] left out unless they're named already. */
-internal fun credit(title: String, artist: String?): String? {
-    val guests = headline(title).second ?: return artist
-    val first = guests.split(',', '&').first().trim()
-    return if (artist == null) "feat. $guests" else if (artist.contains(first, ignoreCase = true)) artist else "$artist feat. $guests"
-}
-
-/** The artist and the buttons beside a large title. */
-internal val HeadRow = 48.dp
-
 @Composable
-internal fun SongMenu(now: NowPlaying, song: Song, album: Album?, sheet: PlayerSheet, actions: Actions, onFindLyrics: () -> Unit, onSleep: () -> Unit, onEqualizer: () -> Unit) {
+internal fun SongMenu(now: NowPlaying, song: Song, album: Album?, sheet: PlayerSheet, actions: Actions, onFindLyrics: () -> Unit, onSleep: () -> Unit, onEqualizer: () -> Unit, disc: Boolean = LocalPlayerStyle.current.fills) {
     val library = LocalAppContainer.current.library
     val artist = song.artist
-    More(now, song, artist?.let { a -> { sheet.close(); actions.artist(library.state.value.artistOf(song) ?: a) } }, album?.let { a -> { sheet.close(); actions.album(a) } }, onFindLyrics, onSleep, onEqualizer)
+    More(now, song, artist?.let { a -> { sheet.close(); actions.artist(library.state.value.artistOf(song) ?: a) } }, album?.let { a -> { sheet.close(); actions.album(a) } }, onFindLyrics, onSleep, onEqualizer, disc)
 }
 
 /** The circle is small, but what you can hit isn't. */
 @Composable
-internal fun Round(icon: ImageVector, label: String, modifier: Modifier = Modifier, tint: Color? = null, onClick: () -> Unit) = IconButton(onClick, modifier.size(width = 44.dp, height = 48.dp)) {
-    Box(Modifier.size(34.dp).background(playerInk.copy(alpha = if (LocalPlayerStyle.current.let { it.own && it != PlayerStyle.HAZE }) 0.1f else 0f), CircleShape), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(if (LocalPlayerStyle.current.let { it.own && it != PlayerStyle.HAZE }) 22.dp else 26.dp), tint = tint ?: LocalContentColor.current) }
+internal fun Round(icon: ImageVector, label: String, modifier: Modifier = Modifier, tint: Color? = null, disc: Boolean = LocalPlayerStyle.current.fills, onClick: () -> Unit) = IconButton(onClick, modifier.size(width = 44.dp, height = 48.dp)) {
+    Box(Modifier.size(34.dp).background(Color.White.copy(alpha = if (disc) 0.1f else 0f), CircleShape), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(if (disc) 22.dp else 26.dp), tint = tint ?: LocalContentColor.current) }
 }
 
 @Composable
-private fun More(now: NowPlaying, song: Song, toArtist: (() -> Unit)?, toAlbum: (() -> Unit)?, onFindLyrics: () -> Unit, onSleep: () -> Unit, onEqualizer: () -> Unit) {
+private fun More(now: NowPlaying, song: Song, toArtist: (() -> Unit)?, toAlbum: (() -> Unit)?, onFindLyrics: () -> Unit, onSleep: () -> Unit, onEqualizer: () -> Unit, disc: Boolean) {
     val container = LocalAppContainer.current
     val player = container.player
     val offline = container.offline
     val saved = offline.songs.collectAsStateWithLifecycle().value[song.id]
     var open by remember { mutableStateOf(false) }
     Box {
-        Round(Icons.Rounded.MoreHoriz, "More") { open = true }
+        Round(Icons.Rounded.MoreHoriz, "More", disc = disc) { open = true }
         GlassMenu(open, { open = false }) {
             // These two stay open, so you can see what you've set.
             DropdownMenuItem({ Text("Shuffle") }, { player.shuffle(!now.shuffle) }, Modifier.semantics { stateDescription = if (now.shuffle) "On" else "Off" }, leadingIcon = { Icon(Icons.Rounded.Shuffle, null) }, trailingIcon = { if (now.shuffle) Icon(Icons.Rounded.Check, null) })

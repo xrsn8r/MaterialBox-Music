@@ -101,7 +101,7 @@ internal fun Modifier.sung(line: LyricLine, until: Long, text: SungText, color: 
     val edge = with(LocalDensity.current) { 14.dp.toPx() }
     val layout = text.layout
     val sweep = remember(line, until, layout, edge) { layout?.takeIf { it.layoutInput.text.text == line.words.joinToString("") { w -> w.text } }?.let { Sweep.of(line, until, it, edge) } }
-    val halo = rememberGraphicsLayer(); val ink = playerInk
+    val halo = rememberGraphicsLayer(); val ink = Color.White
     val soft = with(LocalDensity.current) { 11.dp.toPx() }
     remember(halo, soft) { halo.renderEffect = BlurEffect(soft, soft, TileMode.Decal); soft }
     return drawWithContent { if (layout == null || sweep == null || light() <= RESTING) drawContent() else glide(layout, sweep, at(), light(), edge, halo, color, ink) }

@@ -1,5 +1,7 @@
 package app.materialbox.music.ui
 
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.AnimatedVisibility
@@ -14,7 +16,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,8 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -34,7 +33,6 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LibraryMusic
@@ -65,7 +63,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
@@ -130,8 +127,8 @@ private fun Player(sheet: PlayerSheet, shortcuts: Shortcuts) {
         AnimatedContent(entry?.destination.tab(), Modifier.fillMaxSize().hazeSource(haze), { fadeIn(tween(400)) togetherWith fadeOut(tween(400)) }, label = "background") { tab ->
             if (tab != null) Backdrop(tab, { app.scrolls.of(tab) }) else Box(Modifier.fillMaxSize())
         }
-        AppPages(app, PaddingValues(start = MenuGap + if (roomy) MenuWidth else SmallMenuWidth, bottom = bar + 12.dp), Modifier.hazeSource(haze))
-        SideMenu(app, places.indexOfFirst { entry?.destination?.hasRoute(it.route::class) == true }, roomy, haze, Modifier.padding(start = MenuGap, top = MenuGap, bottom = bar))
+        AppPages(app, PaddingValues(start = MenuGap + PillWidth, bottom = bar + 12.dp), Modifier.hazeSource(haze))
+        SidePill(app, places.indexOfFirst { entry?.destination?.hasRoute(it.route::class) == true }, haze, Modifier.align(Alignment.CenterStart).padding(start = MenuGap))
         if (song != null) {
             PlayerBar(now, song, sheet, app.actions, haze, roomy, Modifier.align(Alignment.BottomCenter).padding(12.dp))
             if (sheet.shown) NowPlayingPage(now, song, sheet, height, app.actions)
@@ -141,41 +138,17 @@ private fun Player(sheet: PlayerSheet, shortcuts: Shortcuts) {
 }
 
 private val MenuGap = 12.dp
-private val MenuWidth = 220.dp
-private val SmallMenuWidth = 64.dp
+private val PillWidth = 64.dp
 
-/** The way around the app, on the same glass as the player bar. Pages go on behind it. */
+/** The way around the app: a slim pill beside every page, on the same glass as the player bar. */
 @Composable
-private fun SideMenu(app: AppNav, at: Int, roomy: Boolean, haze: HazeState, modifier: Modifier) = Column(modifier.fillMaxHeight().width(if (roomy) MenuWidth else SmallMenuWidth).frosted(haze, RoundedCornerShape(28.dp)).padding(horizontal = 8.dp)) {
-    if (roomy) Box(Modifier.height(52.dp).padding(start = 14.dp), contentAlignment = Alignment.CenterStart) { Text("MB Music", style = MaterialTheme.typography.titleMedium) }
-    else Spacer(Modifier.height(8.dp))
+private fun SidePill(app: AppNav, at: Int, haze: HazeState, modifier: Modifier) = Column(modifier.width(PillWidth).frosted(haze, CircleShape).padding(7.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
+    val colors = MaterialTheme.colorScheme
     places.forEachIndexed { i, p ->
         val on = i == at
-        BarItem(roomy, p.label, on, { app.go(p.route) }) { Icon(if (on) p.chosen else p.icon, if (roomy) null else p.label, Modifier.size(24.dp)) }
-        Spacer(Modifier.height(4.dp))
-    }
-    val container = LocalAppContainer.current
-    val playlists by container.playlists.all.collectAsStateWithLifecycle()
-    val liked by container.liked.songs.collectAsStateWithLifecycle()
-    val tools = LocalPlaylistTools.current
-    Spacer(Modifier.height(12.dp))
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (roomy) Arrangement.Start else Arrangement.Center) {
-        if (roomy) Text("Playlists", Modifier.weight(1f).padding(start = 14.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (tools != null) IconButton({ tools.make(app.actions.playlist) }, Modifier.size(40.dp)) { Icon(Icons.Rounded.Add, "New playlist", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-    }
-    LazyColumn(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)), contentPadding = PaddingValues(bottom = 8.dp)) {
-        if (liked.isNotEmpty()) item { BarItem(roomy, "Liked Songs", false, app.actions.liked, inset = 8.dp) { LikedCover(36.dp, RoundedCornerShape(10.dp)) } }
-        items(playlists, key = { it.id }) { p -> BarItem(roomy, p.name, false, { app.actions.playlist(p.id) }, inset = 8.dp) { PlaylistCover(p, Modifier.size(36.dp), RoundedCornerShape(10.dp)) } }
-    }
-}
-
-@Composable
-private fun BarItem(roomy: Boolean, label: String, on: Boolean, onClick: () -> Unit, inset: androidx.compose.ui.unit.Dp = 14.dp, icon: @Composable () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(onClick, Modifier.fillMaxWidth(), shape = CircleShape.takeIf { inset > 8.dp } ?: MaterialTheme.shapes.medium, color = if (on) colors.onSurface else Color.Transparent, contentColor = if (on) colors.surface else colors.onSurface) {
-        Row(Modifier.height(48.dp).padding(horizontal = inset), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (roomy) Arrangement.spacedBy(14.dp) else Arrangement.Center) {
-            icon()
-            if (roomy) Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val fill = if (on) colors.onSurface else colors.onSurface.copy(alpha = 0f)
+        Box(Modifier.fillMaxWidth().height(52.dp).clip(CircleShape).background(fill).selectable(on, role = Role.Tab) { app.go(p.route) }, contentAlignment = Alignment.Center) {
+            Icon(if (on) p.chosen else p.icon, p.label, Modifier.size(24.dp), tint = if (on) colors.surface else colors.onSurfaceVariant)
         }
     }
 }

@@ -1,5 +1,10 @@
 package app.materialbox.music.ui
 
+import app.materialbox.music.data.Owned
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.background
+import app.materialbox.music.data.Release
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,7 +73,7 @@ internal fun List<Artist>.favouritesFirst(played: List<String>): List<Artist> {
 private const val ARTISTS = 20
 
 /** What the search page shows before anything is typed. */
-internal class SearchStart(val recent: List<String>, val artists: List<Artist>, val decades: List<Decade>)
+internal class SearchStart(val recent: List<String>, /** Releases you don't have, as albums. */ val new: List<Release>, val artists: List<Artist>, val decades: List<Decade>)
 
 @Composable
 internal fun rememberSearchStart(state: LibraryState): SearchStart {
@@ -79,10 +84,12 @@ internal fun rememberSearchStart(state: LibraryState): SearchStart {
         value = withContext(Dispatchers.Default) { state.artists.favouritesFirst(Listening.since(0, pages, state).artists.map { it.what }).take(ARTISTS) }
     }
     val decades = remember(state.albums) { state.decades() }
-    return remember(recent, artists, decades) { SearchStart(recent, artists, decades) }
+    val found by container.newReleases.found.collectAsStateWithLifecycle()
+    val new = remember(found, state.albums) { val owned = Owned(state.albums); found.filter { it !in owned }.take(NUMBERED) }
+    return remember(recent, new, artists, decades) { SearchStart(recent, new, artists, decades) }
 }
 
-internal fun LazyListScope.searchStart(start: SearchStart, actions: Actions, onSearch: (String) -> Unit, onForget: (String?) -> Unit) {
+internal fun LazyListScope.searchStart(start: SearchStart, actions: Actions, onSearch: (String) -> Unit, onForget: (String?) -> Unit, onRelease: (Release) -> Unit) {
     if (start.recent.isNotEmpty()) item("recent") {
         Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Recent searches", Modifier.weight(1f).padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
@@ -95,6 +102,10 @@ internal fun LazyListScope.searchStart(start: SearchStart, actions: Actions, onS
             Text(q, Modifier.weight(1f).padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             IconButton({ onForget(q) }) { Icon(Icons.Rounded.Close, "Forget “$q”", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
+    }
+    if (start.new.size >= NUMBERED_LEAST) item("new") {
+        val shown = remember(start.new) { start.new.associateBy { it.shown(it.artist) } }
+        NumberedRow("New for you", shown.keys.toList()) { a -> shown[a]?.let(onRelease) }
     }
     if (start.artists.isNotEmpty()) item("your artists") {
         Column(Modifier.padding(top = if (start.recent.isEmpty()) 0.dp else 12.dp, bottom = 12.dp)) {
@@ -133,12 +144,15 @@ internal fun albumCount(n: Int) = if (n == 1) "1 album" else "$n albums"
 @Composable
 private fun Decade.covers() = albums.take(3).map { rememberCover(it) }.filterNotNull().distinct()
 
+/** Its colour is that of its newest album, whose cover stands in the corner. */
 @Composable
 private fun DecadeCard(decade: Decade, modifier: Modifier, onClick: () -> Unit) {
-    MixCard(decade.covers(), modifier.height(96.dp).clip(MaterialTheme.shapes.large).clickable(onClick = onClick), columns = 3) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.Bottom) {
-            Text(decade.name, style = MaterialTheme.typography.headlineSmall.copy(fontFamily = AppFont))
-            Text(albumCount(decade.albums.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val first = decade.albums.first()
+    Box(modifier.height(96.dp).clip(RoundedCornerShape(24.dp)).background(rememberShade(rememberCover(first), first.title)).clickable(onClick = onClick)) {
+        Cover(first, Modifier.align(Alignment.BottomEnd).offset(x = 14.dp, y = 20.dp).size(86.dp).graphicsLayer { rotationZ = 14f }, RoundedCornerShape(12.dp))
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+            Text(decade.name, style = MaterialTheme.typography.titleLarge)
+            Text(albumCount(decade.albums.size), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f))
         }
     }
 }
@@ -153,16 +167,16 @@ internal fun DecadeScreen(from: Int, padding: PaddingValues, actions: Actions, o
     // It stays behind the covers of the albums, and leaves with the title.
     Box(Modifier.graphicsLayer { val gone = if (grid.firstVisibleItemIndex > 0) size.height else grid.firstVisibleItemScrollOffset.toFloat(); translationY = -gone }) { HeadHaze(covers, 320.dp) }
     LazyVerticalGrid(
-        GridCells.Adaptive(152.dp), Modifier.fillMaxSize().belowStatusBar().padding(start = padding.side), grid,
-        contentPadding = padding.sides(), verticalArrangement = Arrangement.spacedBy(4.dp),
+        GridCells.Adaptive(328.dp), Modifier.fillMaxSize().belowStatusBar().padding(start = padding.side), grid,
+        contentPadding = padding.sides(), 
     ) {
         item("title", { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.padding(horizontal = GridEdge)) {
                 ScreenTitle(decade.name, onBack = onBack)
                 Text("${albumCount(decade.albums.size)}  ·  ${songCount(songs.size)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (songs.isNotEmpty()) PlayButtons(songs, actions, Modifier.padding(vertical = 16.dp))
+                if (songs.isNotEmpty()) PlayRow(songs, actions, Modifier.padding(vertical = 16.dp))
             }
         }
-        items(decade.albums, key = { it.id }) { AlbumCard(it, { actions.album(it) }, Modifier.padding(horizontal = GridEdge)) }
+        items(decade.albums, key = { it.id }) { AlbumBanner(it, Modifier.padding(horizontal = GridEdge, vertical = 5.dp)) { actions.album(it) } }
     }
 }

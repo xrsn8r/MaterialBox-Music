@@ -10,7 +10,6 @@ import android.net.NetworkCapabilities
 import android.os.Looper
 import android.view.View
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
@@ -33,11 +32,10 @@ import app.materialbox.music.player.Repeat
 import app.materialbox.music.player.SavedQueue
 import app.materialbox.music.player.SleepTimer
 import app.materialbox.music.ui.LocalAppContainer
-import app.materialbox.music.ui.MiniPlayer
+import app.materialbox.music.ui.DockPlayer
 import app.materialbox.music.ui.MusicTheme
 import app.materialbox.music.ui.rememberPlayerSheet
 import app.materialbox.music.widget.PlayerWidget
-import dev.chrisbanes.haze.rememberHazeState
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -498,7 +496,7 @@ class PlaybackTest {
         compose.setContent {
             CompositionLocalProvider(LocalAppContainer provides container) { MusicTheme(ThemeMode.DARK) {
                 val now by container.player.now.collectAsState(); val sheet = rememberPlayerSheet(); val song = now.songId?.let(container::song) ?: return@MusicTheme
-                Box(Modifier.fillMaxSize()) { MiniPlayer(now, song, sheet, 2000f, rememberHazeState(), Modifier.testTag("bar").fillMaxWidth()) }
+                Box(Modifier.testTag("bar").fillMaxWidth()) { DockPlayer(now, song, sheet, 2000f) }
             } }
         }
         val bar = compose.onNodeWithTag("bar"); fun at() = container.player.now.value.index

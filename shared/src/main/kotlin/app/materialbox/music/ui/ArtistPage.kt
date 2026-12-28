@@ -1,10 +1,8 @@
 package app.materialbox.music.ui
 
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.Image
@@ -12,7 +10,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -24,7 +21,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -48,19 +44,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -146,20 +134,23 @@ internal fun ArtistScreen(name: String, padding: PaddingValues, actions: Actions
     val cover = rememberCover(albums.firstOrNull())
     val picture = photo ?: cover.takeIf { info != null }
     // No way from here to here in the menus of the songs.
-    CompositionLocalProvider(LocalOpenArtist provides null) { ArtworkTheme(rememberArtworkSeed(picture)) {
+    CompositionLocalProvider(LocalOpenArtist provides null) {
         var all by rememberSaveable(name) { mutableStateOf(false) }
-        LazyColumn(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background), contentPadding = padding) {
-            item("header") {
-                Header(mine?.name ?: about?.name ?: name, picture, tall = picture != null || info == null, signature, listOfNotNull(
-                    albums.size.takeIf { it > 0 }?.let { if (it == 1) "1 album" else "$it albums" }, songs.size.takeIf { it > 0 }?.let(::songCount),
-                ).joinToString("  ·  "), padding.side, onBack) {
-                    val playing = songs.ifEmpty { top.mapNotNull { it.song } }
-                    if (playing.isNotEmpty()) PlayButtons(playing, actions, Modifier.padding(top = 20.dp))
-                }
-            }
+        val playing = songs.ifEmpty { top.mapNotNull { it.song } }
+        CoverPage(
+            listOfNotNull(picture), padding, onBack, PHOTO_TALL, hold = info == null,
+            art = { m -> AsyncImage(picture, null, m, contentScale = ContentScale.Crop) },
+            head = {
+                Signature(signature, name)
+                PageTitle(mine?.name ?: who)
+                val line = listOfNotNull(albums.size.takeIf { it > 0 }?.let(::albumCount), songs.size.takeIf { it > 0 }?.let(::songCount)).joinToString("  ·  ")
+                Text(if (line.isEmpty()) "" else "$line in your library", Modifier.padding(top = 4.dp, bottom = 16.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (playing.isNotEmpty()) PlayRow(playing, actions) { if (rememberElsewhere() == null) RoundButton(Icons.Rounded.Radio, "Start radio") { container.startRadio(playing.random()); say("Radio: songs that go with $who") } }
+            },
+        ) {
             if (top.isNotEmpty()) {
                 item("top") { RowTitle("Top songs") }
-                itemsIndexed(if (all) top else top.take(SHOWN), key = { i, _ -> "top $i" }) { _, t -> TopRow(t, t.song?.let { state.album(it.albumId) }, looking == t.about, actions) { play(t) } }
+                itemsIndexed(if (all) top else top.take(SHOWN), key = { i, _ -> "top $i" }) { i, t -> TopRow(i + 1, t, t.song?.let { state.album(it.albumId) }, looking == t.about, actions) { play(t) } }
                 if (!all && top.size > SHOWN) item("more") { TextButton({ all = true }, Modifier.padding(horizontal = 4.dp)) { Text("Show all") } }
             }
             if (albums.isNotEmpty()) item("mine") {
@@ -189,7 +180,7 @@ internal fun ArtistScreen(name: String, padding: PaddingValues, actions: Actions
                 if (asking) Busy() else if (info?.isFailure == true) Message("Couldn't look up this artist", "Check your connection.") else Message("Nothing here yet", "Albums by this artist show up here once you have some.")
             }
         }
-    } }
+    }
 }
 
 private const val SHOWN = 5
@@ -197,37 +188,11 @@ private const val SHOWN = 5
 @Composable
 private fun CardRow(content: LazyListScope.() -> Unit) = SideRow(Modifier.padding(bottom = 8.dp), content)
 
-/** The photo from edge to edge, continued as its own blurred reflection that melts into the page. */
 @Composable
-private fun Header(name: String, picture: String?, /** Leaves room for a photo. */ tall: Boolean, signature: String?, line: String, /** The room for the menu, which the picture goes on behind. */ side: Dp, onBack: () -> Unit, buttons: @Composable () -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth()) {
-    val page = MaterialTheme.colorScheme.background
-    val ink = MaterialTheme.colorScheme.onBackground
-    // Not the whole screen on a tablet or a phone on its side.
-    val size = min(maxWidth, 460.dp); val left = (maxWidth - size) / 2
-    if (tall) Box(Modifier.fillMaxWidth().height(size * 1.24f)) {
-        Dissolve(rememberSoftArt(picture), 600, Modifier.behindMenu(side).fillMaxSize()) { art, alpha ->
-            val fill = rememberMirrored(art, size, left + side)
-            Box(Modifier.fillMaxSize().drawBehind { drawRect(fill, alpha = alpha()) })
-        }
-        Crossfade(picture, Modifier.align(Alignment.TopCenter).size(size), animationSpec = tween(600), label = "photo") { p ->
-            if (p != null) AsyncImage(p, null, Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
-                drawContent()
-                drawRect(Brush.verticalGradient(0.7f to Color.Black, 0.98f to Color.Transparent), blendMode = BlendMode.DstIn)
-                if (left > 0.dp) drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.12f to Color.Black, 0.88f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
-            }, contentScale = ContentScale.Crop)
-        }
-        // Dark enough for the clock at the top, and the page's own colour behind the name.
-        Box(Modifier.behindMenu(side).fillMaxSize().background(Brush.verticalGradient(0f to page.copy(alpha = 0.45f), 0.16f to page.copy(alpha = 0f), 0.42f to page.copy(alpha = 0f), 0.66f to page.copy(alpha = 0.55f), 0.84f to page.copy(alpha = 0.9f), 1f to page)))
-    }
-    Box(Modifier.belowStatusBar().padding(16.dp)) { BackButton(onBack) }
-    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().then(if (tall) Modifier.padding(top = size * 0.62f) else Modifier.belowStatusBar().padding(top = 80.dp)).padding(horizontal = 16.dp).padding(bottom = 12.dp).heightIn(min = if (tall) size * 0.5f else 0.dp), verticalArrangement = Arrangement.Bottom) {
-        val strokes = rememberInk(signature)
-        AnimatedVisibility(strokes != null, enter = fadeIn(tween(700))) {
-            if (strokes != null) Image(strokes, "Signature of $name", Modifier.padding(bottom = 10.dp).size(signatureSize(strokes.width, strokes.height)), colorFilter = ColorFilter.tint(ink.copy(alpha = 0.92f)), alignment = Alignment.CenterStart)
-        }
-        Text(name, style = MaterialTheme.typography.displaySmall, color = ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (line.isNotEmpty()) Text(line, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        buttons()
+private fun Signature(path: String?, of: String) {
+    val strokes = rememberInk(path)
+    AnimatedVisibility(strokes != null, enter = fadeIn(tween(700))) {
+        if (strokes != null) Image(strokes, "Signature of $of", Modifier.padding(bottom = 10.dp).size(signatureSize(strokes.width, strokes.height)), colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.92f)), alignment = Alignment.CenterStart)
     }
 }
 
@@ -241,19 +206,14 @@ private fun signatureSize(w: Int, h: Int): androidx.compose.ui.unit.DpSize {
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun TopRow(top: Top, album: Album?, looking: Boolean, actions: Actions, onClick: () -> Unit) {
+private fun TopRow(place: Int, top: Top, album: Album?, looking: Boolean, actions: Actions, onClick: () -> Unit) {
     val song = top.song
-    // Your own song shows your own cover.
-    val picture: @Composable () -> Unit = {
-        if (song != null && !song.fromAddon) Cover(album, Modifier.size(48.dp), MaterialTheme.shapes.small, song)
-        else AsyncImage(top.about.coverUrl, null, Modifier.size(48.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerHighest), contentScale = ContentScale.Crop)
-    }
-    if (song != null) return SongRow(song, onClick, subtitle = song.album.ifEmpty { top.about.album }, onAlbum = album?.takeIf { it.id != MusicParser.LOOSE }?.let { { actions.album(it) } }) { picture() }
+    if (song != null) return SongRow(song, onClick, subtitle = song.album.ifEmpty { top.about.album }, onAlbum = album?.takeIf { it.id != MusicParser.LOOSE }?.let { { actions.album(it) } }) { TrackNumber(place, it) }
     Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = "Play", role = Role.Button, onClick = onClick).padding(horizontal = 16.dp).heightIn(min = 64.dp),
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Play", role = Role.Button, onClick = onClick).padding(horizontal = 16.dp).heightIn(min = 58.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        picture()
+        TrackNumber(place, false)
         Column(Modifier.weight(1f)) {
             Text(top.about.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(top.about.album, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -283,12 +243,4 @@ private fun Similar(artist: OtherArtist, onClick: () -> Unit) = Column(Modifier.
         else Icon(Icons.Rounded.Person, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Text(artist.name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
-}
-
-/** The picture at the photo's place and size, continued as its own mirror image in every direction. */
-@Composable
-private fun rememberMirrored(art: ImageBitmap, size: Dp, left: Dp): Brush {
-    val density = LocalDensity.current
-    // Photos are shown square, whatever shape the file has.
-    return remember(art, size, left, density) { with(density) { mirrored(art, size.toPx() / minOf(art.width, art.height), left.toPx()) } }
 }

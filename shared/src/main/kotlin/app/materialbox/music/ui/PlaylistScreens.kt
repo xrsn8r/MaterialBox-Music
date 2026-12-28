@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -94,20 +93,6 @@ internal fun PlaylistCover(p: Playlist, modifier: Modifier, shape: Shape) = Box(
         else -> Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, Modifier.fillMaxSize(0.4f), tint = MaterialTheme.colorScheme.onSecondaryContainer)
     }
 }
-
-@Composable
-internal fun PlaylistRow(p: Playlist, inset: Dp, onClick: () -> Unit) = Pinnable(p) { hold -> Row(
-    Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).combinedClickable(onClick = onClick, onLongClickLabel = "Pin or unpin", onLongClick = hold).padding(horizontal = inset, vertical = 8.dp),
-    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
-) {
-    PlaylistCover(p, Modifier.size(56.dp), MaterialTheme.shapes.small)
-    Column(Modifier.weight(1f)) {
-        Text(p.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        val state = if (p.looking > 0) "finding songs" else p.unsure.size.takeIf { it > 0 }?.let { "$it to choose" }
-        Text(listOfNotNull(songCount(p.entries.size), state).joinToString("  ·  "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-    if (p.pinned == true) Icon(Icons.Rounded.PushPin, "Pinned", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-} }
 
 /** Holding the playlist offers to pin or unpin it. */
 @Composable
@@ -202,14 +187,14 @@ internal fun PlaylistScreen(id: String, padding: PaddingValues, actions: Actions
     val covers = p.cover?.let(::listOf) ?: rememberCoversOf(pictured, state)
     Box {
         CoverPage(
-            covers, padding, onBack, 0.56f, { CoverHaze(covers.firstOrNull(), 480.dp) },
-            art = { m, shape -> PlaylistCover(p, m.aspectRatio(1f), shape) },
+            covers, padding, onBack,
+            art = { m -> PlaylistCover(p, m, RectangleShape) },
             buttons = { PlaylistMenu(p, { editing = true }, onBack) },
-            head = { align ->
+            head = {
                 val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-                PageTitle(p.name, align)
+                PageTitle(p.name)
                 if (p.entries.isNotEmpty()) Text(songsAndLength(rows.mapNotNull { it.second?.first }, rows.size), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = quiet)
-                p.prompt?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = quiet, textAlign = align, maxLines = 3, overflow = TextOverflow.Ellipsis) }
+                p.prompt?.let { Text(it, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, color = quiet, maxLines = 3, overflow = TextOverflow.Ellipsis) }
                 if (p.prompt != null && p.entries.isEmpty()) Message("None of its songs turned up", "Try describing it differently, or let it choose from your addons too.")
                 if (p.prompt == null && p.entries.isEmpty()) Message("No songs in it yet", "Open the menu next to any song and choose \"Add to playlist\".")
                 Spacer(Modifier.height(16.dp))
@@ -218,7 +203,7 @@ internal fun PlaylistScreen(id: String, padding: PaddingValues, actions: Actions
             },
         ) {
             itemsIndexed(rows, key = { _, r -> r.first.track }) { i, (e, found) ->
-                val part = Modifier.cardPart(i, rows.size)
+                val part = Modifier
                 if (found == null) { Waiting(e, part) { choosing = e.track }; return@itemsIndexed }
                 val (song, there) = found
                 KeptSongRow(song, there, state.album(song.albumId), playable, actions, part) { close ->
@@ -261,7 +246,7 @@ private fun Progress(p: Playlist, onChoose: (String) -> Unit) {
 /** A song that hasn't been found yet, or that you have to pick. */
 @Composable
 private fun Waiting(e: Entry, modifier: Modifier, onChoose: () -> Unit) = Row(
-    modifier.fillMaxWidth().clickable(enabled = e.unsure, onClick = onChoose).padding(horizontal = 12.dp).heightIn(min = 64.dp),
+    modifier.fillMaxWidth().clickable(enabled = e.unsure, onClick = onChoose).padding(horizontal = 16.dp).heightIn(min = 58.dp),
     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
 ) {
     Box(Modifier.size(48.dp).clip(MaterialTheme.shapes.small).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {

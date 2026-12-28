@@ -57,7 +57,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -74,7 +73,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -109,31 +107,27 @@ fun SettingsScreen(padding: PaddingValues, scroll: ScrollState = rememberScrollS
     val update by container.updates.state.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().verticalScroll(scroll).wrapContentWidth().widthIn(max = 720.dp).belowStatusBar().padding(horizontal = 16.dp).padding(padding)) {
         ScreenTitle("Settings")
-        Section("Your music", listOf(
+        listOf(
+            Group("Appearance", Icons.Rounded.Palette, listOfNotNull(prefs?.theme?.label, "Pure black".takeIf { prefs?.pureBlack == true }).joinToString()) { LookSettings() },
             Group("TorBox", Icons.Rounded.CloudQueue, if (library.refreshing) "Looking for new music…" else library.error ?: airlock.problem ?: libraryLine(library)) { TorBoxSettings(onCleanUp) },
             Group("Addons", Icons.Rounded.Extension, when {
                 addons.isEmpty() -> "None yet"
                 addons.none { it.on } -> "Off"
                 else -> addons.filter { it.on }.joinToString { it.name }
             }) { AddonSettings() },
+            Group("Playback", Icons.Rounded.GraphicEq, "Quality, even volume, crossfade, equalizer") { PlaybackSettings() },
+            Group("Covers and lyrics", Icons.Rounded.Lyrics, "Where they come from, artist signatures") { DetailSettings() },
+            Group("AI playlists", Icons.Rounded.AutoAwesome, if (prefs?.aiKey == null) "Not set up" else prefs?.aiModel?.name ?: "No model yet") { AiSetup() },
+            Group("Downloads and storage", Icons.Rounded.Download, saved.values.count { it.done }.let { if (it == 0) "Nothing downloaded yet" else "${songCount(it)} on this $thisDevice" }) { StorageSettings() },
             Group("Sync", Icons.Rounded.Sync, when {
                 !sync.signedIn -> "Off"
                 sync.profile == null -> "Choose a profile"
                 sync.locked -> "Needs your sync key"
                 else -> sync.error ?: "On"
             }) { SyncSettings() },
-            Group("Downloads and storage", Icons.Rounded.Download, saved.values.count { it.done }.let { if (it == 0) "Nothing downloaded yet" else "${songCount(it)} on this $thisDevice" }) { StorageSettings() },
-        ))
-        Section("Listening", listOf(
-            Group("Playback", Icons.Rounded.GraphicEq, "Quality, even volume, crossfade, equalizer") { PlaybackSettings() },
-            Group("Covers and lyrics", Icons.Rounded.Lyrics, "Where they come from, artist signatures") { DetailSettings() },
             Group("ListenBrainz", Icons.Rounded.CellTower, if (prefs?.brainzToken == null) "Keep a record of what you play" else brainz.problem ?: "Connected as ${prefs?.brainzUser ?: "you"}", alert = brainz.problem != null) { ListenBrainzSettings() },
-            Group("AI playlists", Icons.Rounded.AutoAwesome, if (prefs?.aiKey == null) "Not set up" else prefs?.aiModel?.name ?: "No model yet") { AiSetup() },
-        ))
-        Section("App", listOf(
-            Group("Appearance", Icons.Rounded.Palette, listOfNotNull(prefs?.theme?.label, "Pure black".takeIf { prefs?.pureBlack == true }).joinToString()) { LookSettings() },
             Group("Updates", Icons.Rounded.SystemUpdateAlt, updateLine(update), alert = update is UpdateState.Available || update is UpdateState.NeedsPermission) { UpdateDetails(update, container.updates) },
-        ))
+        ).forEach { key(it.title) { Folder(it) } }
     }
 }
 
@@ -141,44 +135,31 @@ private class Group(val title: String, val icon: ImageVector, /** How things sta
 
 private fun libraryLine(state: LibraryState) = "${songCount(state.songs.size)} in ${state.albums.size} albums"
 
-@Composable
-private fun Section(title: String, groups: List<Group>) {
-    Text(title, Modifier.padding(start = 16.dp, top = 12.dp, bottom = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        groups.forEachIndexed { i, g ->
-            val top = if (i == 0) 20.dp else 6.dp; val bottom = if (i == groups.lastIndex) 20.dp else 6.dp
-            key(g.title) { Folder(g, RoundedCornerShape(top, top, bottom, bottom)) }
-        }
-    }
-}
-
 /** A row that opens in place. */
 @Composable
-private fun Folder(group: Group, shape: Shape) {
+private fun Folder(group: Group) {
     var open by rememberSaveable { mutableStateOf(false) }
     val turn by animateFloatAsState(if (open) 180f else 0f, label = "arrow")
     val view = remember { BringIntoViewRequester() }; val scope = rememberCoroutineScope(); var size by remember { mutableStateOf(IntSize.Zero) }
     val under = with(LocalDensity.current) { 160.dp.toPx() }
-    Surface(Modifier.fillMaxWidth().bringIntoViewRequester(view).onSizeChanged { size = it }, shape = shape, color = seeThrough()) {
-        Column {
-            Row(
-                Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Close" else "Open") {
-                    open = !open
-                    // Once it's open. The small player and the bar cover the bottom of the page.
-                    if (open) scope.launch { delay(350); view.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + under)) }
-                }.heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Icon(group.icon, null, tint = if (open || group.alert) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                Column(Modifier.weight(1f)) {
-                    Text(group.title, style = MaterialTheme.typography.titleMedium)
-                    Text(group.line, style = MaterialTheme.typography.bodyMedium, color = if (group.alert) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Icon(Icons.Rounded.ExpandMore, null, Modifier.graphicsLayer { rotationZ = turn }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    Column(Modifier.fillMaxWidth().bringIntoViewRequester(view).onSizeChanged { size = it }) {
+        Row(
+            Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).clickable(role = Role.Button, onClickLabel = if (open) "Close" else "Open") {
+                open = !open
+                // Once it's open. The small player and the bar cover the bottom of the page.
+                if (open) scope.launch { delay(350); view.bringIntoView(Rect(0f, 0f, size.width.toFloat(), size.height + under)) }
+            }.heightIn(min = 68.dp).padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            Icon(group.icon, null, tint = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f)) {
+                Text(group.title, style = MaterialTheme.typography.titleMedium)
+                Text(group.line, style = MaterialTheme.typography.bodyMedium, color = if (group.alert) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
-                Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = group.content)
-            }
+            Icon(Icons.Rounded.ExpandMore, null, Modifier.graphicsLayer { rotationZ = turn }, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        AnimatedVisibility(open, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            Column(Modifier.padding(top = 4.dp, bottom = 16.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(seeThrough()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp), content = group.content)
         }
     }
 }

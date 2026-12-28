@@ -43,6 +43,8 @@ import kotlin.math.sign
 
 /** One of the things at the top of Home: an album, a playlist, or else Liked Songs. */
 internal data class Pick(val id: String, val title: String, val by: String?, val album: Album? = null, val playlist: Playlist? = null) {
+    /** Why it's here. [last]: it's what was played last. */
+    fun label(last: Boolean) = if (last) "Last played" else if (playlist != null) "Pinned" else if (album != null) "In your library" else "For you"
     val hasSongs get() = playlist == null || playlist.entries.any { it.song != null }
 
     companion object {
@@ -65,11 +67,11 @@ internal data class Pick(val id: String, val title: String, val by: String?, val
 /** The colours a pick gives the app: a page that goes from [top] to [bottom], and everything on it. */
 internal class Look(val seed: Int?, val scheme: ColorScheme, val top: Color, val bottom: Color) {
     companion object {
-        /** Pure. Null stands for a cover without any colour. */
+        /** Pure. Null stands for a cover without any colour. Pure black stays black where most of the page is, below the cover. */
         fun of(seed: Int?, dark: Boolean, black: Boolean): Look {
             val hct = Hct.fromInt(seed ?: GREY)
             fun tone(chroma: Double, tone: Double) = Color(Hct.from(hct.hue, if (seed == null) 0.0 else minOf(chroma, hct.chroma), tone).toInt())
-            val top = if (black) Color.Black else if (dark) tone(38.0, 17.0) else tone(26.0, 88.0)
+            val top = if (dark) tone(38.0, if (black) 13.0 else 17.0) else tone(26.0, 88.0)
             val bottom = if (black) Color.Black else if (dark) tone(20.0, 7.0) else tone(12.0, 95.0)
             val s = ArtworkColors.scheme(seed ?: GREY, dark, colourless = seed == null).let { if (black) it.pureBlack() else it }
             return Look(seed, s.copy(background = bottom, surface = bottom, secondaryContainer = s.primaryContainer, onSecondaryContainer = s.onPrimaryContainer), top, bottom)

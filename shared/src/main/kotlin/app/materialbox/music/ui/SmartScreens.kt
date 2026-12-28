@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -9,7 +10,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,7 +36,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
@@ -141,13 +140,7 @@ internal fun SmartRow(smart: Smart, songs: List<SmartSong>, state: LibraryState,
 
 /** The colours of [covers] at the top of a page, fading into it. */
 @Composable
-internal fun HeadHaze(covers: List<String>, height: Dp) {
-    val page = MaterialTheme.colorScheme.background
-    Box(Modifier.fillMaxWidth().height(height)) {
-        Haze(rememberMix(covers, 2, 2), Modifier.fillMaxSize())
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to page.copy(alpha = 0f), 0.5f to page.copy(alpha = 0.5f), 1f to page)))
-    }
-}
+internal fun HeadHaze(covers: List<String>, height: Dp) = Haze(rememberMix(covers, 2, 2), Modifier.fillMaxWidth().height(height).melt(0.1f, 1f))
 
 @Composable
 internal fun SmartScreen(smart: Smart, padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
@@ -159,12 +152,12 @@ internal fun SmartScreen(smart: Smart, padding: PaddingValues, actions: Actions,
     val songs = remember(all) { all.map { it.song } }
     val covers = rememberCoversOf(songs, state)
     CoverPage(
-        covers, padding, onBack, 0.56f, { HeadHaze(covers, if (isPhone) 480.dp else 372.dp) },
-        art = { m, shape -> SmartCover(smart, all, state, m.aspectRatio(1f), shape, 104.dp, titled = false) },
+        covers, padding, onBack,
+        art = { m -> SmartCover(smart, all, state, m, RectangleShape, 104.dp, titled = false) },
         buttons = { if (songs.isNotEmpty()) AddToPlaylistButton(songs) },
-        head = { align ->
-            PageTitle(smart.title, align)
-            Text(smart.about, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = align)
+        head = {
+            PageTitle(smart.title)
+            Text(smart.about, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (songs.isNotEmpty()) Text(songsAndLength(songs), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             else Message("Nothing here yet", if (prefs?.history == false && smart != Smart.NEW) "It needs the listening history, which is off. Turn it on under Settings → Playback." else smart.later)
             Spacer(Modifier.height(16.dp))
@@ -174,8 +167,8 @@ internal fun SmartScreen(smart: Smart, padding: PaddingValues, actions: Actions,
         itemsIndexed(all, key = { _, s -> s.song.id }) { i, s ->
             val album = state.album(s.song.albumId)
             SongRow(
-                s.song, { actions.play(songs, songs.indexOf(s.song), false) }, Modifier.animateItem().cardPart(i, all.size), subtitle = listOfNotNull(s.song.artist, s.line(smart)).joinToString("  ·  "),
-                onAlbum = album?.let { { actions.album(it) } }, inset = 12.dp,
+                s.song, { actions.play(songs, songs.indexOf(s.song), false) }, Modifier.animateItem(), subtitle = listOfNotNull(s.song.artist, s.line(smart)).joinToString("  ·  "),
+                onAlbum = album?.let { { actions.album(it) } },
             ) { Cover(album, Modifier.size(48.dp), MaterialTheme.shapes.small, s.song) }
         }
     }

@@ -1,5 +1,7 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.foundation.background
@@ -66,7 +68,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.coerceAtMost
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.music.data.Album
@@ -179,12 +180,12 @@ fun SongRow(
     fun next() { addons.remember(listOf(song)); player.playNext(listOf(song.id)) }
     fun queue() { addons.remember(listOf(song)); player.addToQueue(listOf(song.id)) }
     SwipeToQueue(playable, ::queue, ::next, modifier) { Row(
-        Modifier.fillMaxWidth().onMenuClick { menu = true }.clickable(onClick = onClick).padding(start = inset, end = (inset - 12.dp).coerceAtLeast(0.dp)).heightIn(min = 64.dp),
+        Modifier.fillMaxWidth().onMenuClick { menu = true }.clickable(onClick = onClick).padding(start = inset, end = (inset - 12.dp).coerceAtLeast(0.dp)).heightIn(min = 58.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         leading(current)
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (current) MaterialTheme.colorScheme.primary else Color.Unspecified, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = if (current) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!subtitle.isNullOrEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         saved?.let { SavedMark(it) }
@@ -225,7 +226,7 @@ private fun SavedMark(saved: Saved) = when {
 
 /** Downloads a whole album; while that runs it shows how far along it is, and afterwards removes it again. */
 @Composable
-fun DownloadButton(songs: List<Song>, modifier: Modifier = Modifier, shape: Shape = CircleShape) {
+fun DownloadButton(songs: List<Song>, modifier: Modifier = Modifier) {
     val container = LocalAppContainer.current
     val offline = container.offline
     val all by offline.songs.collectAsStateWithLifecycle()
@@ -234,11 +235,12 @@ fun DownloadButton(songs: List<Song>, modifier: Modifier = Modifier, shape: Shap
     val running = mine.any { !it.done && !it.failed }
     val done = songs.isNotEmpty() && mine.size == songs.size && mine.all { it.done }
     val ids = songs.map { it.id }
-    FilledTonalIconButton({ if (running || done) ask = true else container.download(songs) }, modifier, shape = shape) {
+    val label = if (running) "Downloading album" else if (done) "Downloaded" else "Download album"
+    Box(modifier.size(ButtonHeight).clip(CircleShape).background(roundFill()).clickable(role = Role.Button) { if (running || done) ask = true else container.download(songs) }.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         when {
-            running -> CircularProgressIndicator({ mine.sumOf { (if (it.done) 1f else it.progress).toDouble() }.toFloat() / songs.size }, Modifier.size(28.dp).semantics { contentDescription = "Downloading album" }, strokeWidth = 3.dp)
-            done -> Icon(Icons.Rounded.DownloadDone, "Downloaded")
-            else -> Icon(Icons.Rounded.Download, "Download album")
+            running -> CircularProgressIndicator({ mine.sumOf { (if (it.done) 1f else it.progress).toDouble() }.toFloat() / songs.size }, Modifier.size(28.dp), strokeWidth = 3.dp)
+            done -> Icon(Icons.Rounded.DownloadDone, null)
+            else -> Icon(Icons.Rounded.Download, null)
         }
     }
     if (ask) AlertDialog(
@@ -250,21 +252,9 @@ fun DownloadButton(songs: List<Song>, modifier: Modifier = Modifier, shape: Shap
 }
 
 @Composable
-fun TrackNumber(song: Song, current: Boolean) = Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
-    if (current) Icon(Icons.Rounded.GraphicEq, null, Modifier.size(20.dp).semantics { contentDescription = "Now playing" }, tint = MaterialTheme.colorScheme.primary)
-    else Text(song.track?.toString() ?: "–", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-}
-
-/** The cover, blurred into a haze that fades into the page. */
-@Composable
-fun CoverHaze(path: String?, height: Dp, modifier: Modifier = Modifier, strength: Float = if (LocalDarkTheme.current) 0.55f else 0.4f) {
-    val art = rememberSoftArt(path) ?: return
-    val page = MaterialTheme.colorScheme.background
-    // On a PC what stands on it is less tall.
-    Box(modifier.fillMaxWidth().height(if (isPhone) height else height.coerceAtMost(372.dp))) {
-        androidx.compose.foundation.Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = strength)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to page.copy(alpha = 0.1f), 0.6f to page.copy(alpha = 0.6f), 1f to page)))
-    }
+fun TrackNumber(number: Int?, current: Boolean) = Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
+    if (current) Icon(Icons.Rounded.GraphicEq, null, Modifier.size(22.dp).semantics { contentDescription = "Now playing" })
+    else Text(number?.toString() ?: "–", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
 }
 
 /** Keeps the status bar icons readable over whatever scrolls behind them. */

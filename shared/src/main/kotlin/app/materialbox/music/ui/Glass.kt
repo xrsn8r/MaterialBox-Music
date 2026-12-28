@@ -25,11 +25,10 @@ internal fun seeThrough(): Color = with(MaterialTheme.colorScheme) { if (LocalDa
 
 /** Frosted glass over the app: Haze blur on Android 16+ (API 36), a translucent surface elsewhere and in Battery Saver. */
 @Composable
-internal fun Modifier.frosted(hazeState: HazeState, shape: Shape = CircleShape): Modifier {
-    val tint = glassTint()
+internal fun Modifier.frosted(hazeState: HazeState, shape: Shape = CircleShape, tint: Color = glassTint(), /** For glass with text on it, over pages full of text. */ thick: Boolean = false): Modifier {
     val base = clip(shape)
-    val filled = if (canBlur && !LocalPowerSave.current) base.hazeBlur(HazeInput.Sources(hazeState), HazeMaterials.thin(tint))
-    else base.background(tint.copy(alpha = 0.94f))
+    val filled = if (canBlur && !LocalPowerSave.current) base.hazeBlur(HazeInput.Sources(hazeState), if (thick) HazeMaterials.thick(tint) else HazeMaterials.thin(tint))
+    else base.background(tint.copy(alpha = if (thick) 0.97f else 0.94f))
     // A thin light edge, so it stands out from what's behind it.
     return filled.border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f), shape)
 }

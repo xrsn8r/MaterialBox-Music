@@ -1,17 +1,27 @@
 package app.materialbox.music.ui
 
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -26,12 +36,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.staggeredgrid.LazyHorizontalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.History
@@ -41,7 +45,6 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,7 +64,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toPixelMap
@@ -74,7 +76,6 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -88,8 +89,13 @@ import kotlin.math.sin
 private val Over = 16.dp
 /** Wider than this, the page has no room for a cover as wide as itself. */
 internal val FrontWidth = 600.dp
-/** The height of the swipe area for each part of the page's width. */
-private const val TALL = 1.065f
+/** The height of the cover on Home for each part of the page's width, and of the screen's height at most. */
+private const val TALL = 1.4f
+private const val TALL_MOST = 0.64f
+
+/** The side of the cover on Home. What's cut off is at its sides. */
+@Composable
+private fun frontSide(width: Dp): Dp = min(width * TALL, with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() } * TALL_MOST).coerceAtLeast(width)
 
 /**
  * Behind Home: the cover of the pick that's shown, as wide as the page, which melts into a deep shade of its own
@@ -103,23 +109,22 @@ internal fun FrontBackdrop(front: Front, scrolled: () -> Float) {
         val to = front.coming?.let { front.looks[it.id] } ?: from; val p = abs(front.offset)
         drawRect(Brush.verticalGradient(0f to lerp(from.top, to.top, p), 0.6f to lerp(from.bottom, to.bottom, p)))
     }) {
-        val width = maxWidth
-        Box(Modifier.fillMaxWidth().height(width + Over * 2).graphicsLayer {
+        val side = frontSide(maxWidth) + Over * 2
+        Box(Modifier.fillMaxWidth().height(side).graphicsLayer {
             val y = scrolled()
-            alpha = (1f - y / 420.dp.toPx()).coerceIn(0f, 1f)
+            alpha = (1f - y / 560.dp.toPx()).coerceIn(0f, 1f)
             translationY = if (y.isFinite()) -y * 0.45f else 0f
         }) {
-            front.near.forEach { pick -> key(pick.id) { PickArt(front, pick, width, dark) } }
+            front.near.forEach { pick -> key(pick.id) { PickArt(front, pick, side, dark) } }
         }
     }
 }
 
 @Composable
-private fun PickArt(front: Front, pick: Pick, width: Dp, dark: Boolean) {
+private fun PickArt(front: Front, pick: Pick, side: Dp, dark: Boolean) {
     val soft = rememberSoftArt(rememberPickCover(pick))
     val look = front.looks[pick.id]
     val pale = remember(soft) { soft?.let(::brightness) ?: 0f }
-    val side = width + Over * 2
     fun d() = front.distance(pick.id) ?: 2f
     // Largest halfway, when both covers are on the screen.
     fun meet(d: Float) = if (abs(d) >= 1f) 0f else sin(Math.PI * abs(d)).toFloat()
@@ -127,7 +132,7 @@ private fun PickArt(front: Front, pick: Pick, width: Dp, dark: Boolean) {
         val d = d()
         alpha = if (abs(d) >= 1f) 0f else 1f
         compositingStrategy = CompositingStrategy.Offscreen
-        translationX = d * width.toPx() - d.sign * 95.dp.toPx() * meet(d)
+        translationX = d * (side - Over * 2).toPx() - d.sign * 95.dp.toPx() * meet(d)
     }.drawWithContent {
         drawContent()
         // Text needs something dark (or light) behind it, more so on a pale cover. Many small steps, or the bends show as lines.
@@ -144,8 +149,8 @@ private fun PickArt(front: Front, pick: Pick, width: Dp, dark: Boolean) {
         )
     }) {
         val slide = Modifier.graphicsLayer { translationX = -d() * 70.dp.toPx() }
-        if (soft != null) Image(soft, null, Modifier.fillMaxSize().melt(0.68f, 0.95f).then(slide), contentScale = ContentScale.Crop)
-        Box(Modifier.fillMaxSize().melt(0.48f, 0.9f).then(slide)) {
+        if (soft != null) Image(soft, null, Modifier.fillMaxSize().melt(0.62f, 0.97f).then(slide), contentScale = ContentScale.Crop)
+        Box(Modifier.fillMaxSize().melt(0.46f, 0.92f).then(slide)) {
             PickPicture(front, pick, side)
         }
     }
@@ -164,13 +169,6 @@ internal fun PickPicture(front: Front, pick: Pick, side: Dp) {
     }
 }
 
-/** Whole down to [from], and gone at [to]. */
-internal fun Modifier.melt(from: Float, to: Float) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent { melted(from, to) }
-private fun ContentDrawScope.melted(from: Float, to: Float) {
-    drawContent()
-    drawRect(Brush.verticalGradient(from to Color.Black, (from + to) / 2 to Color.Black.copy(alpha = 0.5f), to to Color.Transparent), blendMode = BlendMode.DstIn)
-}
-
 /** How bright the brighter parts of a picture are, from 0 to 1. */
 private fun brightness(art: ImageBitmap): Float {
     val map = art.toPixelMap()
@@ -179,10 +177,10 @@ private fun brightness(art: ImageBitmap): Float {
     return luma[luma.size * 7 / 10]
 }
 
-/** The top of Home on a phone: swipe the cover for another pick, or tap one of the pills below it. */
+/** The top of Home on a phone: swipe the cover for another pick, or tap one of the cards below it. */
 @Composable
 internal fun FrontPager(front: Front, actions: Actions, title: @Composable () -> Unit) {
-    val container = LocalAppContainer.current; val haptics = LocalHapticFeedback.current; val spots = LocalCoverSpots.current
+    val haptics = LocalHapticFeedback.current; val spots = LocalCoverSpots.current
     var area by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val pick = front.picks.getOrNull(front.chosen) ?: return
     fun open(p: Pick) { if (p.album != null) spots.tap(area); actions.open(p) }
@@ -190,7 +188,7 @@ internal fun FrontPager(front: Front, actions: Actions, title: @Composable () ->
         val width = constraints.maxWidth.toFloat()
         val drag = rememberDraggableState { front.drag(-it / width) }
         Box(
-            Modifier.fillMaxWidth().height(maxWidth * TALL).draggable(drag, Orientation.Horizontal, enabled = front.picks.size > 1, onDragStopped = { speed ->
+            Modifier.fillMaxWidth().height(frontSide(maxWidth)).draggable(drag, Orientation.Horizontal, enabled = front.picks.size > 1, onDragStopped = { speed ->
                 if (front.release(-speed / width)) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
             }).semantics {
                 customActions = listOf(CustomAccessibilityAction("Next") { front.next(1); true }, CustomAccessibilityAction("Previous") { front.next(-1); true })
@@ -199,77 +197,96 @@ internal fun FrontPager(front: Front, actions: Actions, title: @Composable () ->
             // The part of the cover that isn't hidden, which is where an album's page grows from.
             Box(Modifier.fillMaxWidth().aspectRatio(1f).onPlaced { area = it })
             Box(Modifier.belowStatusBar()) { title() }
-            listOfNotNull(front.pick, front.coming).forEach { p -> key(p.id) {
-                Column(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, end = 96.dp, bottom = 20.dp).graphicsLayer {
-                    val d = front.distance(p.id) ?: 1f
-                    alpha = (1f - 2f * abs(d)).coerceIn(0f, 1f); translationX = d * 150.dp.toPx()
-                }.then(if (p.id == pick.id) Modifier else Modifier.clearAndSetSemantics {})) {
-                    Text(p.title, style = MaterialTheme.typography.headlineLarge.copy(fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    p.by?.let { Text(it, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            Column(Modifier.align(Alignment.BottomStart)) {
+                Box {
+                    listOfNotNull(front.pick, front.coming).forEach { p -> key(p.id) {
+                        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp).graphicsLayer {
+                            val d = front.distance(p.id) ?: 1f
+                            alpha = (1f - 2f * abs(d)).coerceIn(0f, 1f); translationX = d * 150.dp.toPx()
+                        }.then(if (p.id == pick.id) Modifier else Modifier.clearAndSetSemantics {})) { PickText(p, wide = false) }
+                    } }
                 }
-            } }
-            if (pick.hasSongs) PlayPick(pick, Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 18.dp)) {
-                container.songsOf(pick).takeIf { it.isNotEmpty() }?.let { actions.from(pick.id).play(it, 0, false) }
+                PickButtons(pick, actions, Modifier.padding(start = 20.dp, top = 16.dp, bottom = 22.dp))
             }
         }
     }
 }
 
+/** What it is, its name, and who it's by. */
+@Composable
+internal fun PickText(p: Pick, wide: Boolean) {
+    val prefs by LocalAppContainer.current.settings.prefs.collectAsStateWithLifecycle()
+    Text(p.label(prefs?.recent?.firstOrNull() == p.id), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+    val size = if (wide) 64 else if (p.title.length <= 16) 42 else 34
+    Text(p.title, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.headlineLarge.copy(fontSize = size.sp, lineHeight = (size * 1.08f).sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+    p.by?.let { Text(it, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+}
+
+/** Playing the pick, in order or not, and asking for something else. */
+@Composable
+internal fun PickButtons(pick: Pick, actions: Actions, modifier: Modifier) = Row(modifier, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    val container = LocalAppContainer.current
+    if (pick.hasSongs) {
+        fun play(shuffled: Boolean) { container.songsOf(pick).takeIf { it.isNotEmpty() }?.let { actions.from(pick.id).play(it, 0, shuffled) } }
+        PlayPick(pick) { play(false) }
+        RoundButton(Icons.Rounded.Shuffle, "Shuffle ${pick.title}") { play(true) }
+    }
+    RoundButton(Icons.Rounded.AutoAwesome, "Describe a playlist", onClick = actions.ask)
+}
+
 internal fun Actions.open(p: Pick) = when { p.album != null -> album(p.album); p.playlist != null -> playlist(p.playlist.id); else -> liked() }
 
-/** The one bright button on the page. It pauses while the pick is what's playing. */
+/** It pauses while the pick is what's playing. */
 @Composable
-internal fun PlayPick(pick: Pick, modifier: Modifier, play: () -> Unit) {
+private fun PlayPick(pick: Pick, play: () -> Unit) {
     val container = LocalAppContainer.current
     val now by container.player.now.collectAsStateWithLifecycle()
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
     val last = prefs?.recent?.firstOrNull() == pick.id
     val mine = last && remember(pick, now.songId) { now.songId != null && container.songsOf(pick).any { it.id == now.songId } }
-    val playing = mine && now.wanted
-    val touch = remember { MutableInteractionSource() }; val pressed by touch.collectIsPressedAsState()
-    val corner by animateDpAsState(if (pressed) 20.dp else if (playing) 22.dp else 32.dp, MaterialTheme.motionScheme.fastSpatialSpec(), label = "corner")
-    Surface({ if (mine) container.player.toggle() else play() }, modifier.size(64.dp), shape = RoundedCornerShape(corner.coerceIn(0.dp, 32.dp)), color = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary, interactionSource = touch) {
-        Box(contentAlignment = Alignment.Center) { Icon(if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, "${if (playing) "Pause" else "Play"} ${pick.title}", Modifier.size(32.dp)) }
-    }
+    val what = if (mine && now.wanted) "Pause" else "Play"
+    BrightButton(what, if (what == "Pause") Icons.Rounded.Pause else Icons.Rounded.PlayArrow, label = "$what ${pick.title}") { if (mine) container.player.toggle() else play() }
 }
 
-/** The other picks in two rows, the next ones first. They glide to their new places when another one is shown. */
+/** All the picks. The one that's shown has a line around it, and tapping that opens it. */
 @Composable
-internal fun FrontPills(front: Front) {
-    val haptics = LocalHapticFeedback.current
-    val rest = (1 until front.picks.size).map { front.picks[(front.chosen + it) % front.picks.size] }
-    if (rest.isEmpty()) return
-    val grid = rememberLazyStaggeredGridState()
-    // It would otherwise scroll along with the pill that was first.
-    LaunchedEffect(front.chosen) { grid.requestScrollToItem(0) }
-    LazyHorizontalStaggeredGrid(
-        StaggeredGridCells.Fixed(if (rest.size > 2) 2 else 1),
-        Modifier.fillMaxWidth().height(if (rest.size > 2) 92.dp else 42.dp).graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
-            drawContent(); drawRect(Brush.horizontalGradient(0.88f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
-        },
-        grid, PaddingValues(start = 16.dp, end = 48.dp), verticalArrangement = Arrangement.spacedBy(8.dp), horizontalItemSpacing = 8.dp,
-    ) {
-        items(rest, key = { it.id }) { p ->
-            val tap = { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); front.go(p.id) }
-            Box(Modifier.animateItem(tween(200), tween(380), tween(120))) {
-                if (p.playlist != null) Pinnable(p.playlist) { hold -> Pill(p, tap, hold) } else Pill(p, tap, null)
-            }
+internal fun FrontCards(front: Front, actions: Actions, side: Dp) {
+    val haptics = LocalHapticFeedback.current; val row = rememberLazyListState()
+    if (front.picks.size < 2) return
+    // Also when something new comes in at the start.
+    LaunchedEffect(front.chosen, front.picks.first().id) { row.animateScrollToItem(front.chosen) }
+    LazyRow(state = row, contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        itemsIndexed(front.picks, key = { _, p -> p.id }) { i, p ->
+            val shown = i == front.chosen
+            val tap = { if (shown) actions.open(p) else { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); front.go(p.id) } }
+            if (p.playlist != null) Pinnable(p.playlist) { hold -> PickCard(p, shown, side, tap, hold) } else PickCard(p, shown, side, tap, null)
         }
     }
 }
 
 @Composable
-private fun Pill(pick: Pick, onClick: () -> Unit, onHold: (() -> Unit)?) = Row(
-    Modifier.height(42.dp).clip(CircleShape).background(seeThrough()).border(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.14f), CircleShape)
-        .combinedClickable(onClick = onClick, onClickLabel = "Show", onLongClickLabel = onHold?.let { "Pin or unpin" }, onLongClick = onHold).padding(start = 4.5.dp, end = 14.dp),
-    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
-) {
-    when {
-        pick.album != null -> Cover(pick.album, Modifier.size(33.dp), CircleShape)
-        pick.playlist != null -> PlaylistCover(pick.playlist, Modifier.size(33.dp), CircleShape)
-        else -> LikedCover(33.dp, CircleShape)
+private fun PickCard(pick: Pick, shown: Boolean, side: Dp, onClick: () -> Unit, onHold: (() -> Unit)?) {
+    val line by animateFloatAsState(if (shown) 1f else 0f, MaterialTheme.motionScheme.fastEffectsSpec(), label = "line")
+    val ink = MaterialTheme.colorScheme.onSurface
+    Box(Modifier.drawBehind {
+        if (line > 0f) { val w = 3.dp.toPx(); drawRoundRect(ink, Offset(w / 2, w / 2), Size(size.width - w, size.height - w), CornerRadius(28.dp.toPx()), Stroke(w), alpha = line) }
+    }.padding(6.dp)) {
+        Box(
+            Modifier.size(side).clip(RoundedCornerShape(23.dp)).combinedClickable(onClick = onClick, onClickLabel = if (shown) "Open" else "Show", onLongClickLabel = onHold?.let { "Pin or unpin" }, onLongClick = onHold)
+                .semantics { selected = shown },
+        ) {
+            when {
+                pick.album != null -> Cover(pick.album, Modifier.fillMaxSize(), RectangleShape)
+                pick.playlist != null -> PlaylistCover(pick.playlist, Modifier.fillMaxSize(), RectangleShape)
+                else -> LikedCover(side, RectangleShape)
+            }
+            // White on dark, whatever the cover and the theme.
+            Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.78f))).padding(start = 14.dp, end = 14.dp, top = 30.dp, bottom = 12.dp)) {
+                Text(pick.title, style = MaterialTheme.typography.titleSmall, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                pick.by?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            }
+        }
     }
-    Text(pick.title, Modifier.widthIn(max = 190.dp), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable

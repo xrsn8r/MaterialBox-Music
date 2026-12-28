@@ -50,8 +50,6 @@ class PlayerSheet(private val scope: CoroutineScope) {
     val open = Animatable(0f)
     /** Lyrics or the queue, when that's what the page was opened for. */
     var asked by mutableStateOf<PlayerView?>(null)
-    /** Whether the page is light behind the clock. */
-    var light by mutableStateOf(false)
     val shown get() = open.value > 0f || open.targetValue > 0f
     fun open() { scope.launch { open.animateTo(1f) } }
     fun close() { scope.launch { open.animateTo(0f) } }

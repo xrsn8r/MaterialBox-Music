@@ -47,10 +47,10 @@ import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.launch
 
 /** Opens a release where it can be played: your own album, or an addon's. Without either there's still the artist's page. */
-private class Opening(val looking: Release?, val open: (Release) -> Unit)
+internal class Opening(val looking: Release?, val open: (Release) -> Unit)
 
 @Composable
-private fun rememberOpening(actions: Actions, onAddonAlbum: (AddonAlbum) -> Unit): Opening {
+internal fun rememberOpening(actions: Actions, onAddonAlbum: (AddonAlbum) -> Unit): Opening {
     val container = LocalAppContainer.current; val scope = rememberCoroutineScope(); val say = rememberToast()
     var looking by remember { mutableStateOf<Release?>(null) }
     return Opening(looking) { r ->
@@ -89,7 +89,7 @@ internal fun ReleaseCard(r: Release, line: String, looking: Boolean, onOpen: () 
     if (looking) Box(Modifier.size(152.dp).clip(MaterialTheme.shapes.large).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) { LoadingIndicator(color = Color.White) }
 }
 
-private fun Release.shown(line: String) = Album("${Addons.PREFIX}release:$title", title, line, year, emptyList(), coverUrl = coverUrl)
+internal fun Release.shown(line: String) = Album("${Addons.PREFIX}release:$title:$line", title, line, year, emptyList(), coverUrl = coverUrl)
 
 /** Everything from the last three months, also what you already have. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

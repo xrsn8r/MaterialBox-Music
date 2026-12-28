@@ -1,5 +1,8 @@
 package app.materialbox.music.ui
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import app.materialbox.music.data.Listening
 import kotlinx.coroutines.delay
 import androidx.compose.runtime.produceState
 import androidx.compose.foundation.layout.Arrangement
@@ -59,6 +62,11 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyList
     val shown = if (isPhone || front == null) quick.toSet() else setOfNotNull(front.pick?.album)
     val earlier = remember(recent, shown) { recent - shown }
     val new = remember(added, shown) { added - shown }
+    val pages by container.history.pages.collectAsStateWithLifecycle()
+    val week by produceState(emptyList<Album>(), pages, state.albums) {
+        // Those that can be opened: an album of an addon that was removed can't.
+        value = withContext(Dispatchers.Default) { Listening.since(System.currentTimeMillis() - 7 * 24 * 60 * 60_000L, pages, state).albums.map { it.what }.filter { state.album(it.id) != null }.take(NUMBERED) }
+    }
     val installed by container.addons.installed.collectAsStateWithLifecycle()
     val addons = remember(installed) { installed.filter { it.on } }
     val owned = remember(state.albums) { Owned(state.albums) }
@@ -77,14 +85,15 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyList
             item {
                 val title = @Composable { ScreenTitle("Home", Modifier.padding(horizontal = 16.dp)) { HistoryButton(actions); AddButton(actions) } }
                 Column(if (front == null) Modifier.belowStatusBar() else Modifier) {
-                    if (front != null) { if (isPhone) FrontPager(front, actions, title) else WideFront(front, actions, title); FrontPills(front); Spacer(Modifier.height(16.dp)) } else title()
+                    if (front != null) { if (isPhone) FrontPager(front, actions, title) else WideFront(front, actions, title); FrontCards(front, actions, if (isPhone) 146.dp else 172.dp); Spacer(Modifier.height(16.dp)) } else title()
                     if (front == null && (liked.isNotEmpty() || pinned.isNotEmpty() || quick.isNotEmpty())) Shortcuts(liked.isNotEmpty(), pinned, quick, actions, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
-                    if (state.albums.isNotEmpty() || addons.isNotEmpty()) AskRow(state.albums, actions, quiet = front != null)
+                    if (front == null && (state.albums.isNotEmpty() || addons.isNotEmpty())) AskRow(state.albums, actions)
                     UpdateNotice()
                     Arrivals(state.arriving, Modifier.padding(horizontal = 16.dp))
                     if (state.albums.isEmpty()) NoLibrary(state, actions)
                     else {
                         if (state.error != null) Text(state.error!!, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        if (week.size >= NUMBERED_LEAST) NumberedRow("Your week", week, actions.album)
                         if (earlier.isNotEmpty()) AlbumRow("Recently played", earlier, actions)
                         else if (new.isNotEmpty()) AlbumRow("New in your TorBox", new, actions)
                     }
@@ -113,7 +122,7 @@ private fun LateLoading(modifier: Modifier) = Box(modifier) {
 
 /** Asking for a playlist, and playing anything at all. */
 @Composable
-private fun AskRow(albums: List<Album>, actions: Actions, /** Nothing here stands out. */ quiet: Boolean) = Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+private fun AskRow(albums: List<Album>, actions: Actions) = Row(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     Surface(actions.ask, Modifier.weight(1f).height(56.dp), shape = CircleShape, color = seeThrough()) {
         Row(Modifier.padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Rounded.AutoAwesome, null, tint = MaterialTheme.colorScheme.primary)
@@ -121,8 +130,7 @@ private fun AskRow(albums: List<Album>, actions: Actions, /** Nothing here stand
         }
     }
     if (albums.isEmpty()) return@Row
-    if (quiet) Surface({ actions.play(albums.flatMap { it.songs }, 0, true) }, Modifier.size(56.dp), shape = CircleShape, color = seeThrough(), contentColor = MaterialTheme.colorScheme.primary) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Shuffle, "Shuffle everything") } }
-    else FilledIconButton({ actions.play(albums.flatMap { it.songs }, 0, true) }, Modifier.size(56.dp)) { Icon(Icons.Rounded.Shuffle, "Shuffle everything") }
+    FilledIconButton({ actions.play(albums.flatMap { it.songs }, 0, true) }, Modifier.size(56.dp)) { Icon(Icons.Rounded.Shuffle, "Shuffle everything") }
 }
 
 /** A slim card at the top of Home when there's a newer version. */
