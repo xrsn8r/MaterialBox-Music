@@ -152,7 +152,7 @@ internal fun ArtistScreen(name: String, padding: PaddingValues, actions: Actions
             item("header") {
                 Header(mine?.name ?: about?.name ?: name, picture, tall = picture != null || info == null, signature, listOfNotNull(
                     albums.size.takeIf { it > 0 }?.let { if (it == 1) "1 album" else "$it albums" }, songs.size.takeIf { it > 0 }?.let(::songCount),
-                ).joinToString("  ·  "), onBack) {
+                ).joinToString("  ·  "), padding.side, onBack) {
                     val playing = songs.ifEmpty { top.mapNotNull { it.song } }
                     if (playing.isNotEmpty()) PlayButtons(playing, actions, Modifier.padding(top = 20.dp))
                 }
@@ -199,14 +199,14 @@ private fun CardRow(content: LazyListScope.() -> Unit) = SideRow(Modifier.paddin
 
 /** The photo from edge to edge, continued as its own blurred reflection that melts into the page. */
 @Composable
-private fun Header(name: String, picture: String?, /** Leaves room for a photo. */ tall: Boolean, signature: String?, line: String, onBack: () -> Unit, buttons: @Composable () -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+private fun Header(name: String, picture: String?, /** Leaves room for a photo. */ tall: Boolean, signature: String?, line: String, /** The room for the menu, which the picture goes on behind. */ side: Dp, onBack: () -> Unit, buttons: @Composable () -> Unit) = BoxWithConstraints(Modifier.fillMaxWidth()) {
     val page = MaterialTheme.colorScheme.background
     val ink = MaterialTheme.colorScheme.onBackground
     // Not the whole screen on a tablet or a phone on its side.
     val size = min(maxWidth, 460.dp); val left = (maxWidth - size) / 2
     if (tall) Box(Modifier.fillMaxWidth().height(size * 1.24f)) {
-        Dissolve(rememberSoftArt(picture), 600, Modifier.fillMaxSize()) { art, alpha ->
-            val fill = rememberMirrored(art, size, left)
+        Dissolve(rememberSoftArt(picture), 600, Modifier.behindMenu(side).fillMaxSize()) { art, alpha ->
+            val fill = rememberMirrored(art, size, left + side)
             Box(Modifier.fillMaxSize().drawBehind { drawRect(fill, alpha = alpha()) })
         }
         Crossfade(picture, Modifier.align(Alignment.TopCenter).size(size), animationSpec = tween(600), label = "photo") { p ->
@@ -217,7 +217,7 @@ private fun Header(name: String, picture: String?, /** Leaves room for a photo. 
             }, contentScale = ContentScale.Crop)
         }
         // Dark enough for the clock at the top, and the page's own colour behind the name.
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to page.copy(alpha = 0.45f), 0.16f to page.copy(alpha = 0f), 0.42f to page.copy(alpha = 0f), 0.66f to page.copy(alpha = 0.55f), 0.84f to page.copy(alpha = 0.9f), 1f to page)))
+        Box(Modifier.behindMenu(side).fillMaxSize().background(Brush.verticalGradient(0f to page.copy(alpha = 0.45f), 0.16f to page.copy(alpha = 0f), 0.42f to page.copy(alpha = 0f), 0.66f to page.copy(alpha = 0.55f), 0.84f to page.copy(alpha = 0.9f), 1f to page)))
     }
     Box(Modifier.belowStatusBar().padding(16.dp)) { BackButton(onBack) }
     Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().then(if (tall) Modifier.padding(top = size * 0.62f) else Modifier.belowStatusBar().padding(top = 80.dp)).padding(horizontal = 16.dp).padding(bottom = 12.dp).heightIn(min = if (tall) size * 0.5f else 0.dp), verticalArrangement = Arrangement.Bottom) {

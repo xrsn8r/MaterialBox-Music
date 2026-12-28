@@ -147,6 +147,9 @@ class ScreensTest {
     /** Like real clicks, on the main thread. */
     private fun SemanticsNodeInteraction.tap(test: DesktopComposeUiTest) { test.runOnUiThread { performClick() }; test.waitForIdle() }
 
+    /** For what may be behind the player bar at the moment. */
+    private fun SemanticsNodeInteraction.press(test: DesktopComposeUiTest) { performSemanticsAction(SemanticsActions.OnClick); test.waitForIdle() }
+
     private fun AppContainer.pretendPlaying(playing: Boolean = false): List<String> {
         val songs = library.state.value.albums.first { it.title == "Night Bus" }.songs.map { it.id }
         own.pretend(NowPlaying(songs, 1, playing = playing, durationMs = 224_000), 41_000)
@@ -175,8 +178,8 @@ class ScreensTest {
     @Test fun newReleases() = shown { app, back ->
         app.settings.let { runBlocking { it.setFindCovers(true) } }
         waitUntil("something new", 20_000) { app.newReleases.found.value.size == 2 && !app.newReleases.busy.value }
-        onAllNodes(hasScrollToNodeAction())[1].performScrollToNode(hasText("New releases")); waitForIdle(); Thread.sleep(500); shot("home-releases")
-        onNodeWithText("See all").tap(this); waitUntil("the page", 5_000) { onAllNodesWithText("This week").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(600); shot("releases")
+        onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText("New releases")); waitForIdle(); Thread.sleep(500); shot("home-releases")
+        onNodeWithText("See all").press(this); waitUntil("the page", 5_000) { onAllNodesWithText("This week").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(600); shot("releases")
         assertTrue(runOnUiThread { back.back() }); waitUntil("Home", 5_000) { onAllNodesWithText("See all").fetchSemanticsNodes().isNotEmpty() }
         onNode(hasText("Settings") and hasClickAction()).tap(this); onNode(hasText("ListenBrainz") and hasClickAction()).tap(this); waitForIdle(); Thread.sleep(400); onNodeWithText("Get your token").performScrollTo(); shot("brainz")
     }
@@ -205,7 +208,7 @@ class ScreensTest {
     @Test fun editingAnAlbum() = shown { app, _ ->
         fun there(text: String) = waitUntil(text, 10_000) { onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
         val album = app.library.state.value.albums.first { it.title == "Small Weather" }
-        onNode(hasText("Library") and hasClickAction()).tap(this); onAllNodes(hasScrollToNodeAction())[1].performScrollToNode(hasText("Small Weather")); onAllNodesWithText("Small Weather").onLast().tap(this)
+        onNode(hasText("Library") and hasClickAction()).tap(this); onAllNodes(hasScrollToNodeAction())[0].performScrollToNode(hasText("Small Weather")); onAllNodesWithText("Small Weather").onLast().tap(this)
         waitUntil("the page", 5_000) { onAllNodesWithContentDescription("Edit details").fetchSemanticsNodes().isNotEmpty() }
         onNodeWithContentDescription("Edit details").tap(this); there("Edit album")
         waitUntil("covers", 10_000) { onAllNodesWithContentDescription("Small Weather by Ivy Lane").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(700)
@@ -280,7 +283,7 @@ class ScreensTest {
         fun there(text: String) = waitUntil(text, 10_000) { onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
         app.listenedForAges(this)
         there("On repeat"); app.pretendPlaying(); forThePicture(2_500); shot("home-for-you")
-        onNodeWithText("Most played").tap(this); there("Your favourites of all time"); forThePicture(1_800); shot("smart-most")
+        onNodeWithText("Most played").press(this); there("Your favourites of all time"); forThePicture(1_800); shot("smart-most")
         onNodeWithContentDescription("Back").assertExists()
     }
 
@@ -303,7 +306,7 @@ class ScreensTest {
     /** Home and the year's first page in the other looks. */
     private fun looks(name: String, theme: ThemeMode, black: Boolean) = shown(theme = theme, black = black) { app, _ ->
         app.listenedForAges(this); waitUntil("lists", 10_000) { onAllNodesWithText("Most played").fetchSemanticsNodes().isNotEmpty() }; app.pretendPlaying(); forThePicture(2_500); shot("home-$name")
-        onNodeWithText("in music, so far").tap(this); waitUntil("the year", 10_000) { onAllNodesWithText("Your\n${java.time.LocalDate.now().year}").fetchSemanticsNodes().isNotEmpty() }; forThePicture(1_800)
+        onNodeWithText("in music, so far").press(this); waitUntil("the year", 10_000) { onAllNodesWithText("Your\n${java.time.LocalDate.now().year}").fetchSemanticsNodes().isNotEmpty() }; forThePicture(1_800)
         runOnUiThread { onRoot().performKeyInput { pressKey(Key.DirectionRight) } }; waitUntil("page 2", 5_000) { onAllNodesWithContentDescription("Page 2 of 7").fetchSemanticsNodes().isNotEmpty() }; forThePicture(2_200); shot("recap-$name")
     }
 
@@ -319,6 +322,7 @@ class ScreensTest {
         assertEquals("Late trains", lists().single().name)
         // With an album, from its page.
         onNode(hasText("Home") and hasClickAction()).tap(this); waitForIdle(); Thread.sleep(400)
+        onAllNodesWithText("Paper Boats").onFirst().tap(this); waitUntil("the pick", 5_000) { onAllNodes(hasContentDescription("Play Paper Boats")).fetchSemanticsNodes().isNotEmpty() }
         onAllNodesWithText("Paper Boats").onFirst().tap(this); waitForIdle(); Thread.sleep(500)
         onAllNodesWithContentDescription("Add to playlist").onLast().tap(this); there("0 songs"); Thread.sleep(500); shot("playlist-add")
         onAllNodesWithText("New playlist").onLast().tap(this); there("Create"); onNode(hasSetTextAction()).performTextInput("Boats"); onNodeWithText("Create").tap(this)
@@ -332,7 +336,9 @@ class ScreensTest {
 
     @Test fun anAlbumWithTheMouse() = shown { app, back ->
         app.pretendPlaying()
-        onAllNodesWithText("Paper Boats").onFirst().tap(this); waitForIdle(); Thread.sleep(500); shot("album")
+        // The pill shows it at the top of Home, and its cover there opens it.
+        onAllNodesWithText("Paper Boats").onFirst().tap(this); waitUntil("the pick", 5_000) { onAllNodes(hasContentDescription("Play Paper Boats")).fetchSemanticsNodes().isNotEmpty() }; forThePicture(900); shot("home-pick")
+        onAllNodesWithText("Paper Boats").onFirst().tap(this); waitForIdle(); Thread.sleep(700); shot("album")
         onNode(hasText("Harbour") and hasClickAction()).let { n -> runOnUiThread { n.performMouseInput { rightClick() } } }; waitForIdle()
         onNodeWithText("Add to queue").assertExists(); shot("album-menu")
         val before = app.player.now.value.queue

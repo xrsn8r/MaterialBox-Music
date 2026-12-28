@@ -79,7 +79,7 @@ internal fun CoverPage(
                     top()
                     Column(Modifier.fillMaxWidth().padding(top = with(LocalDensity.current) { window.width.toDp() } - 44.dp, start = 20.dp, end = 20.dp, bottom = 20.dp)) { head(TextAlign.Start) }
                 } else Box {
-                    haze()
+                    Box(Modifier.behindMenu(padding.side)) { haze() }
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                         top()
                         Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {

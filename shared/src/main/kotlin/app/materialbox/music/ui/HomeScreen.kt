@@ -45,7 +45,7 @@ import app.materialbox.music.update.UpdateState
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyListState, onAddonAlbum: (AddonAlbum) -> Unit = {}, /** The picks at the top, on a phone. */ front: Front? = null, /** Only the title for now. */ opening: Boolean = false) {
+internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyListState, onAddonAlbum: (AddonAlbum) -> Unit = {}, /** The picks at the top. Without them there are tiles. */ front: Front? = null, /** Only the title for now. */ opening: Boolean = false) {
     val container = LocalAppContainer.current
     val state by container.library.state.collectAsStateWithLifecycle()
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
@@ -56,8 +56,9 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyList
     val pinned = playlists.filter { it.pinned == true }
     val quick = front?.picks?.mapNotNull { it.album } ?: remember(recent, added, pinned.size, liked.isEmpty()) { (recent + added).distinctBy { it.id }.take(8 - pinned.size - if (liked.isEmpty()) 0 else 1) }
     // Rows further down only show what isn't at the top already.
-    val earlier = remember(recent, quick) { recent - quick.toSet() }
-    val new = remember(added, quick) { added - quick.toSet() }
+    val shown = if (isPhone || front == null) quick.toSet() else setOfNotNull(front.pick?.album)
+    val earlier = remember(recent, shown) { recent - shown }
+    val new = remember(added, shown) { added - shown }
     val installed by container.addons.installed.collectAsStateWithLifecycle()
     val addons = remember(installed) { installed.filter { it.on } }
     val owned = remember(state.albums) { Owned(state.albums) }
@@ -76,7 +77,7 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyList
             item {
                 val title = @Composable { ScreenTitle("Home", Modifier.padding(horizontal = 16.dp)) { HistoryButton(actions); AddButton(actions) } }
                 Column(if (front == null) Modifier.belowStatusBar() else Modifier) {
-                    if (front != null) { FrontPager(front, actions, title); FrontPills(front); Spacer(Modifier.height(16.dp)) } else title()
+                    if (front != null) { if (isPhone) FrontPager(front, actions, title) else WideFront(front, actions, title); FrontPills(front); Spacer(Modifier.height(16.dp)) } else title()
                     if (front == null && (liked.isNotEmpty() || pinned.isNotEmpty() || quick.isNotEmpty())) Shortcuts(liked.isNotEmpty(), pinned, quick, actions, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
                     if (state.albums.isNotEmpty() || addons.isNotEmpty()) AskRow(state.albums, actions, quiet = front != null)
                     UpdateNotice()

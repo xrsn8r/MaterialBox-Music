@@ -151,16 +151,23 @@ private fun Main(app: AppNav, tab: Tab, content: @Composable () -> Unit) = Box(M
     content()
 }
 
-/** On a phone, Home has the pick's cover behind it. A wide window has no room for that. */
+/** Home has the pick's cover behind it. Only a phone on its side has no room for that. */
 @Composable
-private fun Home(app: AppNav, content: @Composable (front: Front?, opening: Boolean) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
+private fun Home(app: AppNav, content: @Composable (front: Front?, opening: Boolean) -> Unit) = if (isPhone) PhoneHome(app, content) else FrontTheme(app.front) { Box(Modifier.fillMaxSize()) {
+    val front = app.front.takeIf { it.picks.isNotEmpty() }
+    if (front != null) WideFrontBackdrop(front) { app.scrolls.of(Tab.HOME) }
+    content(front, false)
+} }
+
+@Composable
+private fun PhoneHome(app: AppNav, content: @Composable (front: Front?, opening: Boolean) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
-    val narrow = isPhone && maxWidth < FrontWidth
+    val narrow = maxWidth < FrontWidth
     val front = app.front.takeIf { narrow && it.picks.isNotEmpty() }
     // The library takes a moment longer than the rest, and Home isn't drawn in parts.
     val opening = narrow && front == null && !state.loaded && state.error == null
     if (opening) FrontBackdrop(app.front) { 0f }
-    else if (front != null) FrontBackdrop(front) { app.scrolls.of(Tab.HOME) } else if (isPhone) Backdrop(Tab.HOME, { app.scrolls.of(Tab.HOME) })
+    else if (front != null) FrontBackdrop(front) { app.scrolls.of(Tab.HOME) } else Backdrop(Tab.HOME, { app.scrolls.of(Tab.HOME) })
     content(front, opening)
 }
 
@@ -182,16 +189,16 @@ fun AppPages(app: AppNav, padding: PaddingValues, modifier: Modifier = Modifier)
         // The same for a back swipe, which moves them along with the finger.
         predictivePopEnterTransition = { comeBack() }, predictivePopExitTransition = { leave() },
     ) {
-        composable<HomeRoute> { Home(app) { front, opening -> HomeScreen(padding, actions, app.scrolls.home, open, front, opening) } }
-        composable<LibraryRoute> { Main(app, Tab.LIBRARY) { LibraryScreen(padding, actions, app.scrolls.library) } }
-        composable<SettingsRoute> { Main(app, Tab.SETTINGS) { SettingsScreen(padding, app.scrolls.settings) { nav.navigate(CleanUpRoute) { launchSingleTop = true } } } }
-        composable<SearchRoute> { Main(app, Tab.SEARCH) { SearchScreen(padding, actions, app.scrolls.search, open) } }
+        composable<HomeRoute> { Home(app) { front, opening -> Beside(padding) { HomeScreen(it, actions, app.scrolls.home, open, front, opening) } } }
+        composable<LibraryRoute> { Main(app, Tab.LIBRARY) { Beside(padding) { LibraryScreen(it, actions, app.scrolls.library) } } }
+        composable<SettingsRoute> { Main(app, Tab.SETTINGS) { Beside(padding) { SettingsScreen(it, app.scrolls.settings) { nav.navigate(CleanUpRoute) { launchSingleTop = true } } } } }
+        composable<SearchRoute> { Main(app, Tab.SEARCH) { Beside(padding) { SearchScreen(it, actions, app.scrolls.search, open) } } }
         composable<DecadeRoute> { DecadeScreen(it.toRoute<DecadeRoute>().from, padding, actions) { nav.popBackStack() } }
         composable<AlbumRoute> { e -> FromCover(spots[e.id]) { AlbumScreen(e.toRoute<AlbumRoute>().id, padding, actions) { nav.popBackStack() } } }
         composable<LikedRoute> { LikedScreen(padding, actions) { nav.popBackStack() } }
-        composable<HistoryRoute> { ListeningScreen(padding, actions, open) { nav.popBackStack() } }
-        composable<ReleasesRoute> { NewReleasesScreen(padding, actions, open) { nav.popBackStack() } }
-        composable<CleanUpRoute> { CleanUpScreen(padding, actions) { nav.popBackStack() } }
+        composable<HistoryRoute> { Beside(padding) { ListeningScreen(it, actions, open) { nav.popBackStack() } } }
+        composable<ReleasesRoute> { Beside(padding) { NewReleasesScreen(it, actions, open) { nav.popBackStack() } } }
+        composable<CleanUpRoute> { Beside(padding) { CleanUpScreen(it, actions) { nav.popBackStack() } } }
         composable<SmartRoute> { entry -> SmartScreen(Smart.entries.first { it.name == entry.toRoute<SmartRoute>().kind }, padding, actions) { nav.popBackStack() } }
         composable<RecapRoute> { RecapScreen(it.toRoute<RecapRoute>().year, padding, actions) { nav.popBackStack() } }
         composable<PlaylistRoute> { PlaylistScreen(it.toRoute<PlaylistRoute>().id, padding, actions) { nav.popBackStack() } }

@@ -116,7 +116,7 @@ internal fun AddonAlbumScreen(of: AddonAlbum, padding: PaddingValues, actions: A
     val answer by produceState<Answer<Album>>(null, of, tries) { value = null; value = attempt { addons.album(of) } }
     val album = answer?.getOrNull()
     if (album != null && album.songs.isNotEmpty()) return AlbumPage(album, padding, actions, onBack)
-    Column(Modifier.belowStatusBar().padding(horizontal = 16.dp)) {
+    Column(Modifier.belowStatusBar().padding(start = padding.side).padding(horizontal = 16.dp)) {
         ScreenTitle(of.title, onBack = onBack)
         val now = answer
         when {

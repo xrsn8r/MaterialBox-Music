@@ -146,7 +146,6 @@ internal fun HeadHaze(covers: List<String>, height: Dp) {
     Box(Modifier.fillMaxWidth().height(height)) {
         Haze(rememberMix(covers, 2, 2), Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to page.copy(alpha = 0f), 0.5f to page.copy(alpha = 0.5f), 1f to page)))
-        if (!isPhone) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to page, 0.3f to page.copy(alpha = 0f))))
     }
 }
 

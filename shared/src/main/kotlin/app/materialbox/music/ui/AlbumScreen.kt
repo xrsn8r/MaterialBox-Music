@@ -39,8 +39,8 @@ fun AlbumScreen(id: String, padding: PaddingValues, actions: Actions, onBack: ()
     val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
     val added = rememberDownloadedFromAddons()
     val album = state.album(id) ?: added.firstOrNull { it.id == id }
-    if (album == null && id.startsWith(Addons.PREFIX)) { Column(Modifier.belowStatusBar().padding(horizontal = 16.dp)) { ScreenTitle("Album", onBack = onBack); Message("Nothing downloaded here any more", "You can still find it in its addon.") }; return }
-    if (album == null) { Column(Modifier.belowStatusBar().padding(horizontal = 16.dp)) { ScreenTitle("Album", onBack = onBack); if (state.loaded) Message("Not in your TorBox any more", "It may have expired or been removed there.") }; return }
+    if (album == null && id.startsWith(Addons.PREFIX)) { Column(Modifier.belowStatusBar().padding(start = padding.side).padding(horizontal = 16.dp)) { ScreenTitle("Album", onBack = onBack); Message("Nothing downloaded here any more", "You can still find it in its addon.") }; return }
+    if (album == null) { Column(Modifier.belowStatusBar().padding(start = padding.side).padding(horizontal = 16.dp)) { ScreenTitle("Album", onBack = onBack); if (state.loaded) Message("Not in your TorBox any more", "It may have expired or been removed there.") }; return }
     val addons = LocalAppContainer.current.addons
     val installed by addons.installed.collectAsStateWithLifecycle()
     val partial = album.looksPartial && album.artist != null

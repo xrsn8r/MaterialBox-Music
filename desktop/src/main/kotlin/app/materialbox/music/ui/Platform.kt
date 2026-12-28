@@ -110,8 +110,11 @@ private val accentSeed: Int by lazy {
     found ?: 0xFF5B6B9E.toInt()
 }
 
+/** The accent colour is for what matters most on a page. Chosen things and quiet buttons are white or black glass. */
 @Composable
-internal fun systemColors(dark: Boolean): ColorScheme = remember(dark) { ArtworkColors.scheme(accentSeed, dark) }
+internal fun systemColors(dark: Boolean): ColorScheme = remember(dark) {
+    ArtworkColors.scheme(accentSeed, dark).let { it.copy(secondaryContainer = it.onSurface.copy(alpha = if (dark) 0.16f else 0.1f), onSecondaryContainer = it.onSurface) }
+}
 
 /** Our own font: Outfit with rounded corners. */
 val AppFont = FontFamily(

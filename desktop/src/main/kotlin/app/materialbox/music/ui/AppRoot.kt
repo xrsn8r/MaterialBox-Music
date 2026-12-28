@@ -51,6 +51,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -129,12 +130,8 @@ private fun Player(sheet: PlayerSheet, shortcuts: Shortcuts) {
         AnimatedContent(entry?.destination.tab(), Modifier.fillMaxSize().hazeSource(haze), { fadeIn(tween(400)) togetherWith fadeOut(tween(400)) }, label = "background") { tab ->
             if (tab != null) Backdrop(tab, { app.scrolls.of(tab) }) else Box(Modifier.fillMaxSize())
         }
-        Row(Modifier.fillMaxSize()) {
-            SideBar(app, places.indexOfFirst { entry?.destination?.hasRoute(it.route::class) == true }, roomy, Modifier.padding(bottom = bar))
-            Box(Modifier.weight(1f).fillMaxHeight()) {
-                AppPages(app, PaddingValues(bottom = bar + 12.dp), Modifier.hazeSource(haze))
-            }
-        }
+        AppPages(app, PaddingValues(start = MenuGap + if (roomy) MenuWidth else SmallMenuWidth, bottom = bar + 12.dp), Modifier.hazeSource(haze))
+        SideMenu(app, places.indexOfFirst { entry?.destination?.hasRoute(it.route::class) == true }, roomy, haze, Modifier.padding(start = MenuGap, top = MenuGap, bottom = bar))
         if (song != null) {
             PlayerBar(now, song, sheet, app.actions, haze, roomy, Modifier.align(Alignment.BottomCenter).padding(12.dp))
             if (sheet.shown) NowPlayingPage(now, song, sheet, height, app.actions)
@@ -143,11 +140,15 @@ private fun Player(sheet: PlayerSheet, shortcuts: Shortcuts) {
     AppSheets(app)
 }
 
+private val MenuGap = 12.dp
+private val MenuWidth = 220.dp
+private val SmallMenuWidth = 64.dp
+
+/** The way around the app, on the same glass as the player bar. Pages go on behind it. */
 @Composable
-private fun SideBar(app: AppNav, at: Int, roomy: Boolean, modifier: Modifier) = Column(modifier.fillMaxHeight().width(if (roomy) 236.dp else 80.dp).padding(horizontal = 12.dp)) {
-    Box(Modifier.height(TitleStrip + 12.dp).padding(start = 14.dp), contentAlignment = Alignment.CenterStart) {
-        if (roomy) Text("MB Music", style = MaterialTheme.typography.titleSmall.copy(fontFamily = AppFont), color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+private fun SideMenu(app: AppNav, at: Int, roomy: Boolean, haze: HazeState, modifier: Modifier) = Column(modifier.fillMaxHeight().width(if (roomy) MenuWidth else SmallMenuWidth).frosted(haze, RoundedCornerShape(28.dp)).padding(horizontal = 8.dp)) {
+    if (roomy) Box(Modifier.height(52.dp).padding(start = 14.dp), contentAlignment = Alignment.CenterStart) { Text("MB Music", style = MaterialTheme.typography.titleMedium) }
+    else Spacer(Modifier.height(8.dp))
     places.forEachIndexed { i, p ->
         val on = i == at
         BarItem(roomy, p.label, on, { app.go(p.route) }) { Icon(if (on) p.chosen else p.icon, if (roomy) null else p.label, Modifier.size(24.dp)) }
@@ -162,7 +163,7 @@ private fun SideBar(app: AppNav, at: Int, roomy: Boolean, modifier: Modifier) = 
         if (roomy) Text("Playlists", Modifier.weight(1f).padding(start = 14.dp), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (tools != null) IconButton({ tools.make(app.actions.playlist) }, Modifier.size(40.dp)) { Icon(Icons.Rounded.Add, "New playlist", Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
-    LazyColumn(Modifier.weight(1f)) {
+    LazyColumn(Modifier.weight(1f).clip(RoundedCornerShape(20.dp)), contentPadding = PaddingValues(bottom = 8.dp)) {
         if (liked.isNotEmpty()) item { BarItem(roomy, "Liked Songs", false, app.actions.liked, inset = 8.dp) { LikedCover(36.dp, RoundedCornerShape(10.dp)) } }
         items(playlists, key = { it.id }) { p -> BarItem(roomy, p.name, false, { app.actions.playlist(p.id) }, inset = 8.dp) { PlaylistCover(p, Modifier.size(36.dp), RoundedCornerShape(10.dp)) } }
     }
@@ -171,7 +172,7 @@ private fun SideBar(app: AppNav, at: Int, roomy: Boolean, modifier: Modifier) = 
 @Composable
 private fun BarItem(roomy: Boolean, label: String, on: Boolean, onClick: () -> Unit, inset: androidx.compose.ui.unit.Dp = 14.dp, icon: @Composable () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Surface(onClick, Modifier.fillMaxWidth(), shape = CircleShape.takeIf { inset > 8.dp } ?: MaterialTheme.shapes.medium, color = if (on) colors.secondaryContainer else Color.Transparent, contentColor = if (on) colors.onSecondaryContainer else colors.onSurface) {
+    Surface(onClick, Modifier.fillMaxWidth(), shape = CircleShape.takeIf { inset > 8.dp } ?: MaterialTheme.shapes.medium, color = if (on) colors.onSurface else Color.Transparent, contentColor = if (on) colors.surface else colors.onSurface) {
         Row(Modifier.height(48.dp).padding(horizontal = inset), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = if (roomy) Arrangement.spacedBy(14.dp) else Arrangement.Center) {
             icon()
             if (roomy) Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -204,8 +205,8 @@ private fun PlayerBar(now: NowPlaying, song: Song, sheet: PlayerSheet, actions: 
             IconButton({ container.liked.toggle(song) }, Modifier.semantics { stateDescription = if (liked) "On" else "Off" }) { Icon(if (liked) Icons.Rounded.Star else Icons.Rounded.StarBorder, "Star", tint = if (liked) MaterialTheme.colorScheme.primary else quiet) }
         }
         IconButton({ player.previous() }) { Icon(Icons.Rounded.SkipPrevious, "Previous", Modifier.size(28.dp)) }
-        FilledIconButton({ player.toggle() }, Modifier.size(52.dp)) {
-            if (now.loading) LoadingIndicator(Modifier.size(32.dp), color = MaterialTheme.colorScheme.onPrimary)
+        FilledIconButton({ player.toggle() }, Modifier.size(52.dp), colors = IconButtonDefaults.filledIconButtonColors(MaterialTheme.colorScheme.onSurface, MaterialTheme.colorScheme.surface)) {
+            if (now.loading) LoadingIndicator(Modifier.size(32.dp), color = MaterialTheme.colorScheme.surface)
             else Icon(if (now.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (now.playing) "Pause" else "Play", Modifier.size(28.dp))
         }
         IconButton({ player.next() }) { Icon(Icons.Rounded.SkipNext, "Next", Modifier.size(28.dp)) }

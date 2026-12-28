@@ -264,8 +264,6 @@ fun CoverHaze(path: String?, height: Dp, modifier: Modifier = Modifier, strength
     Box(modifier.fillMaxWidth().height(if (isPhone) height else height.coerceAtMost(372.dp))) {
         androidx.compose.foundation.Image(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = strength)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to page.copy(alpha = 0.1f), 0.6f to page.copy(alpha = 0.6f), 1f to page)))
-        // Into the side bar next to it.
-        if (!isPhone) Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to page, 0.3f to page.copy(alpha = 0f))))
     }
 }
 

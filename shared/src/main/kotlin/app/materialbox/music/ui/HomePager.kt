@@ -146,13 +146,20 @@ private fun PickArt(front: Front, pick: Pick, width: Dp, dark: Boolean) {
         val slide = Modifier.graphicsLayer { translationX = -d() * 70.dp.toPx() }
         if (soft != null) Image(soft, null, Modifier.fillMaxSize().melt(0.68f, 0.95f).then(slide), contentScale = ContentScale.Crop)
         Box(Modifier.fillMaxSize().melt(0.48f, 0.9f).then(slide)) {
-            when {
-                pick.album != null -> Cover(pick.album, Modifier.fillMaxSize(), RectangleShape)
-                pick.playlist != null -> PlaylistCover(pick.playlist, Modifier.fillMaxSize(), RectangleShape)
-                look != null -> Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(look.scheme.primaryContainer, look.scheme.tertiaryContainer)))) {
-                    Icon(Icons.Rounded.Star, null, Modifier.align(Alignment.TopCenter).padding(top = side * 0.33f).size(side * 0.26f), tint = look.scheme.onPrimaryContainer)
-                }
-            }
+            PickPicture(front, pick, side)
+        }
+    }
+}
+
+/** The cover itself, or a star for Liked Songs. */
+@Composable
+internal fun PickPicture(front: Front, pick: Pick, side: Dp) {
+    val look = front.looks[pick.id]
+    when {
+        pick.album != null -> Cover(pick.album, Modifier.fillMaxSize(), RectangleShape)
+        pick.playlist != null -> PlaylistCover(pick.playlist, Modifier.fillMaxSize(), RectangleShape)
+        look != null -> Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(look.scheme.primaryContainer, look.scheme.tertiaryContainer)))) {
+            Icon(Icons.Rounded.Star, null, Modifier.align(Alignment.TopCenter).padding(top = side * 0.33f).size(side * 0.26f), tint = look.scheme.onPrimaryContainer)
         }
     }
 }
@@ -178,7 +185,7 @@ internal fun FrontPager(front: Front, actions: Actions, title: @Composable () ->
     val container = LocalAppContainer.current; val haptics = LocalHapticFeedback.current; val spots = LocalCoverSpots.current
     var area by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val pick = front.picks.getOrNull(front.chosen) ?: return
-    fun open(p: Pick) = when { p.album != null -> { spots.tap(area); actions.album(p.album) }; p.playlist != null -> actions.playlist(p.playlist.id); else -> actions.liked() }
+    fun open(p: Pick) { if (p.album != null) spots.tap(area); actions.open(p) }
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = constraints.maxWidth.toFloat()
         val drag = rememberDraggableState { front.drag(-it / width) }
@@ -208,9 +215,11 @@ internal fun FrontPager(front: Front, actions: Actions, title: @Composable () ->
     }
 }
 
+internal fun Actions.open(p: Pick) = when { p.album != null -> album(p.album); p.playlist != null -> playlist(p.playlist.id); else -> liked() }
+
 /** The one bright button on the page. It pauses while the pick is what's playing. */
 @Composable
-private fun PlayPick(pick: Pick, modifier: Modifier, play: () -> Unit) {
+internal fun PlayPick(pick: Pick, modifier: Modifier, play: () -> Unit) {
     val container = LocalAppContainer.current
     val now by container.player.now.collectAsStateWithLifecycle()
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()

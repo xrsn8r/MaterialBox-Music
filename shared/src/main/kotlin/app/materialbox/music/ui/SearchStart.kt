@@ -153,7 +153,7 @@ internal fun DecadeScreen(from: Int, padding: PaddingValues, actions: Actions, o
     // It stays behind the covers of the albums, and leaves with the title.
     Box(Modifier.graphicsLayer { val gone = if (grid.firstVisibleItemIndex > 0) size.height else grid.firstVisibleItemScrollOffset.toFloat(); translationY = -gone }) { HeadHaze(covers, 320.dp) }
     LazyVerticalGrid(
-        GridCells.Adaptive(152.dp), Modifier.fillMaxSize().belowStatusBar(), grid,
+        GridCells.Adaptive(152.dp), Modifier.fillMaxSize().belowStatusBar().padding(start = padding.side), grid,
         contentPadding = padding.sides(), verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         item("title", { GridItemSpan(maxLineSpan) }) {
