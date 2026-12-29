@@ -1,5 +1,7 @@
 package app.materialbox.music.ui
 
+import app.materialbox.music.data.Film
+import app.materialbox.common.Profile
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.EncodedImageFormat
@@ -300,3 +302,9 @@ internal fun MovingClip(clip: java.io.File, playing: Boolean, modifier: Modifier
 
 /** Only Android has this. */
 @Composable internal fun UsbSetting(on: Boolean) = Unit
+
+// Windows has no other app of the family next to it yet.
+@Composable internal fun FamilyApps(me: Profile?) = Unit
+@Composable internal fun ContinueWithAccount() = Unit
+@Composable internal fun SharedKey() = Unit
+@Composable internal fun rememberFilm(film: Film): (() -> Unit)? = null

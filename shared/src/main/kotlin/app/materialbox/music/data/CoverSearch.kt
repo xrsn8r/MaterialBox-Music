@@ -36,6 +36,14 @@ class CoverSearch(private val http: OkHttpClient, private val base: String = "ht
         }.distinctBy { it.large }
     }
 
+    /** Full albums whose name has these words in it, with everything that's in their name. */
+    suspend fun albumsNamed(query: String): List<Release> = runInterruptible(Dispatchers.IO) {
+        results("search/album", query, 50).mapNotNull { a ->
+            // Singles by people covering the theme are called the same.
+            Release(a.text("title") ?: return@mapNotNull null, (a["artist"] as? JsonObject)?.text("name") ?: return@mapNotNull null, a.text("record_type") == "album" && (a.text("nb_tracks")?.toIntOrNull() ?: 0) > 4, null, a.cover("cover_big"))
+        }
+    }
+
     suspend fun picture(address: String): ByteArray = runInterruptible(Dispatchers.IO) { get(address).use { it.body.bytes() } }
 
     /** A song as it's in the catalogue. */

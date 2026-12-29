@@ -1,5 +1,19 @@
 package app.materialbox.music
 
+import androidx.compose.ui.test.assertTextContains
+import app.materialbox.music.data.Film
+import app.materialbox.common.Family
+import org.robolectric.Robolectric
+import androidx.test.core.app.ApplicationProvider
+import androidx.core.os.bundleOf
+import android.os.Bundle
+import android.net.Uri
+import android.content.pm.SigningInfo
+import android.content.pm.Signature
+import android.content.pm.PackageInfo
+import android.content.pm.ApplicationInfo
+import android.content.ContentValues
+import android.content.ContentProvider
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.hasAnyAncestor
@@ -170,6 +184,8 @@ class ScreensTest {
             path == "/brainz/1/validate-token" -> 200 to if (ex.requestHeaders.getFirst("Authorization") == "Token good") """{"valid":true,"user_name":"alex"}""" else """{"valid":false}"""
             path == "/brainz/1/submit-listens" -> { heard += ex.requestBody.readBytes().decodeToString(); 200 to "{}" }
             path == "/search/artist" -> 200 to """{"data":[]}"""
+            path == "/search/album" && "Nothing Like It" in q["q"].orEmpty() -> 200 to """{"data":[]}"""
+            path == "/search/album" && "Paper Kites" in q["q"].orEmpty() -> 200 to """{"data":[${listOf("Paper Kites (Original Motion Picture Soundtrack)" to "Ivy Lane", "Paper Kites (Original Score)" to "Wren Hollow", "Paper Kites (Piano Covers)" to "Moss").mapIndexed { i, (t, n) -> """{"title":"$t","artist":{"name":"$n"},"record_type":"album","nb_tracks":14,"md5_image":"a","cover_big":"${self()}/cdn/${i + 2}/50"}""" }.joinToString(",")}]}"""
             path == "/artist/5/albums" -> 200 to """{"data":[${listOf("Paper Boats" to "album", "Lantern Season" to "album", "Quiet Rooms" to "album", "Undertow" to "album", "Harbour" to "single", "Kite Weather" to "ep").mapIndexed { i, (t, k) -> """{"title":"$t","release_date":"${2024 - i}-01-01","record_type":"$k","md5_image":"a","cover_big":"${self()}/cdn/${i % 4 + 2}/50"}""" }.joinToString(",")}]}"""
             path == "/artist/5/top" -> 200 to """{"data":[${listOf("Rain on the Depot", "Harbour", "Yellow Coat", "Kite Weather", "Window Seat", "Undertow").mapIndexed { i, t -> """{"title":"$t","duration":${200 + i * 9},"album":{"title":"${if (i % 2 == 0) "Paper Boats" else "Lantern Season"}","md5_image":"a","cover_medium":"${self()}/cdn/${i % 4 + 2}/50"}}""" }.joinToString(",")}]}"""
             path == "/artist/5/related" -> 200 to """{"data":[${listOf("Wren Hollow", "Saltwind", "Moss & Ferry", "Kestrel").mapIndexed { i, n -> """{"name":"$n","picture_medium":"${self()}/cdn/${i + 2}/50"}""" }.joinToString(",")}]}"""
@@ -902,6 +918,76 @@ class ScreensTest {
         compose.onNodeWithText("Sync key").performScrollTo().performTextInput("ABCD"); tap("Unlock"); there("A sync key has 24"); settle(); shot("sync-locked")
         compose.onNodeWithText("Sync key").performTextReplacement(key.lowercase()); tap("Unlock"); there("Synced just now")
         assertEquals(key, container.sync.state.value.key)
+    }
+
+    /** Puts MaterialBox on the phone, signed in to [server]. */
+    private fun withMaterialBox(server: String? = null, locked: Boolean = false) {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        for (id in listOf(app.packageName, "app.materialbox")) shadowOf(app.packageManager).installPackage(PackageInfo().apply {
+            packageName = id; applicationInfo = ApplicationInfo().apply { packageName = id }
+            signingInfo = SigningInfo(1, listOf(Signature(byteArrayOf(7))), null, null); @Suppress("DEPRECATION") signatures = arrayOf(Signature(byteArrayOf(7)))
+        })
+        OtherApp.answers = if (server == null) emptyMap() else mapOf(
+            Family.ACCOUNT to bundleOf("server" to server, "profile" to "me", "name" to "Alex", "color" to 0xFF2563EB, "avatar" to "fox", "locked" to locked, "aiKey" to true),
+            Family.CODE to bundleOf("server" to server, "code" to "WXYZ-234A"), Family.AI_KEY to bundleOf("key" to "good-key"),
+        )
+        Robolectric.buildContentProvider(OtherApp::class.java).create("app.materialbox.family")
+    }
+    class OtherApp : ContentProvider() {
+        override fun call(method: String, arg: String?, extras: Bundle?) = answers[method]
+        override fun onCreate() = true
+        override fun query(uri: Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?) = null
+        override fun getType(uri: Uri) = null
+        override fun insert(uri: Uri, values: ContentValues?) = null
+        override fun delete(uri: Uri, s: String?, a: Array<String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, s: String?, a: Array<String>?) = 0
+        companion object { var answers = emptyMap<String, Bundle>() }
+    }
+    private fun there(text: String) = until { compose.waitForIdle(); compose.mainClock.advanceTimeBy(50); compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() }
+
+    /** A sheet is a window of its own. */
+    private fun sheetShot(name: String) = System.getenv("MB_SHOTS")?.let { dir ->
+        val bmp = compose.onNode(androidx.compose.ui.test.isDialog()).captureToImage().asAndroidBitmap()
+        File(dir, "$name.png").outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    @Test fun continuingAsInMaterialBox() = FakeSync().use { server ->
+        server.profiles = """[{"id":"me","name":"Alex","color":4280640491,"avatar":"fox","locked":true},{"id":"kid","name":"Robin"}]"""
+        // The other app's code, made ahead.
+        fun post(path: String, body: String, token: String = "") = (java.net.URI(server.url + path).toURL().openConnection() as java.net.HttpURLConnection).run { doOutput = true; setRequestProperty("Authorization", "Bearer $token"); outputStream.use { it.write(body.toByteArray()) }; inputStream.readBytes().decodeToString() }
+        val token = Regex("\"token\":\"([^\"]+)").find(post("/api/recovery", "{}"))!!.groupValues[1]
+        val code = Regex("\"code\":\"([^\"]+)").find(post("/api/pair/offer", """{"direct":true}""", token))!!.groupValues[1]
+        withMaterialBox(server.url, locked = true); OtherApp.answers += Family.CODE to bundleOf("server" to server.url, "code" to code)
+        // Settings stay from one test to the next, and with a key of its own nothing is offered.
+        runBlocking { container.settings.setAiKey(null) }
+        show { AppRoot(signedIn = true) }; signIn()
+        there("Continue as Alex?"); settle(); sheetShot("family-offer")
+        compose.onNodeWithText("Continue").assertIsNotEnabled()
+        compose.onNodeWithText("PIN").performTextInput("1234"); compose.onNodeWithText("Continue").performClick()
+        until { compose.waitForIdle(); compose.mainClock.advanceTimeBy(50); container.sync.state.value.profile?.id == "me" && compose.onAllNodesWithText("Continue as Alex?").fetchSemanticsNodes().isEmpty() }
+        until { container.settings.prefs.value?.aiKey == "good-key" }
+        compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); shot("family-settings")
+        compose.onNodeWithContentDescription("Alex").performClick(); there("You're here"); settle(); sheetShot("family-apps")
+        compose.onNodeWithText("MaterialBox").performClick(); compose.waitForIdle()
+        assertEquals("app.materialbox", shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity.component?.packageName)
+    }
+
+    @Test fun theMusicOfAFilm() {
+        withMaterialBox()
+        show { AppRoot(signedIn = true) }; signIn()
+        container.film.value = Film("Paper Kites", show = false, item = "{}"); there("Paper Kites (Original Score)"); there("Ivy Lane"); settle(); shot("soundtracks")
+        compose.onNodeWithText("Paper Kites (Piano Covers)").assertDoesNotExist()
+        container.film.value = Film("Nothing Like It", show = true); there("No soundtrack found"); settle(); shot("soundtracks-none")
+        compose.onNodeWithText("Search for it").performClick(); settle(); compose.onNode(hasSetTextAction()).assertTextContains("Nothing Like It soundtrack")
+    }
+
+    @Test fun fromASoundtrackToItsFilm() {
+        withMaterialBox()
+        val album = Album("a", "Paper Kites (Original Motion Picture Soundtrack)", "Ivy Lane", 2023, tracks.mapIndexed { i, t -> Song("$i", t, "Ivy Lane", "a", "Paper Kites (Original Motion Picture Soundtrack)", 1, i + 1, "FLAC", 1, durationMs = 200_000) })
+        container.remember(Film("Paper Kites", false, item = """{"id":"tt1"}"""))
+        show { AlbumPage(album, PaddingValues(), Actions({}, {}, { _, _, _ -> })) {} }; settle(); shot("album-film")
+        compose.onNodeWithText("Paper Kites in MaterialBox").performClick()
+        shadowOf(ApplicationProvider.getApplicationContext<Application>()).nextStartedActivity.let { assertEquals(Family.OPEN, it.action); assertEquals("Paper Kites", it.getStringExtra(Family.TITLE)); assertEquals("""{"id":"tt1"}""", it.getStringExtra(Family.ITEM)) }
     }
 
     @Test fun puttingAddonsInOrder() {

@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import app.materialbox.music.data.Film
 import app.materialbox.common.sheetBackdrop
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.MutableState
@@ -63,6 +64,7 @@ import app.materialbox.music.AppContainer
 @Serializable internal data class RecapRoute(val year: Int)
 @Serializable internal data class AlbumRoute(val id: String)
 @Serializable internal data class ArtistRoute(val name: String)
+@Serializable internal data class SoundtrackRoute(val title: String, val show: Boolean)
 @Serializable internal data class DecadeRoute(val from: Int)
 @Serializable internal data class AddonAlbumRoute(val addon: String, val kind: String, val id: String, val title: String, val artist: String? = null, val year: Int = 0, val cover: String? = null)
 
@@ -203,6 +205,7 @@ fun AppPages(app: AppNav, padding: PaddingValues, modifier: Modifier = Modifier)
         composable<SearchRoute> { Main(app, Tab.SEARCH) { Beside(padding) { SearchScreen(it, actions, app, open) } } }
         composable<DecadeRoute> { DecadeScreen(it.toRoute<DecadeRoute>().from, padding, actions) { nav.popBackStack() } }
         composable<AlbumRoute> { e -> FromCover(spots[e.id]) { AlbumScreen(e.toRoute<AlbumRoute>().id, padding, actions) { nav.popBackStack() } } }
+        composable<SoundtrackRoute> { e -> val r = e.toRoute<SoundtrackRoute>(); Beside(padding) { SoundtrackScreen(Film(r.title, r.show), it, actions, open, { q -> app.query = q; app.go(SearchRoute) }) { nav.popBackStack() } } }
         composable<LikedRoute> { LikedScreen(padding, actions) { nav.popBackStack() } }
         composable<HistoryRoute> { Beside(padding) { ListeningScreen(it, actions, open) { nav.popBackStack() } } }
         composable<ReleasesRoute> { Beside(padding) { NewReleasesScreen(it, actions, open) { nav.popBackStack() } } }
@@ -220,9 +223,11 @@ fun AppPages(app: AppNav, padding: PaddingValues, modifier: Modifier = Modifier)
 fun AppSheets(app: AppNav) {
     val container = LocalAppContainer.current
     val incoming by container.incoming.collectAsStateWithLifecycle()
+    val film by container.film.collectAsStateWithLifecycle()
+    LaunchedEffect(film) { film?.let { container.remember(it); app.nav.navigate(SoundtrackRoute(it.title, it.show)); container.film.value = null } }
     WatchArrivals()
     if (app.asking) AskSheet(app.actions.playlist) { app.asking = false }
     if (app.adding || incoming != null) key(incoming) { AddMusicSheet(incoming, app.actions.playlist) { app.adding = false; container.incoming.value = null } }
 }
 
-private fun NavDestination.isPage() = hasRoute(DecadeRoute::class) || hasRoute(LikedRoute::class) || hasRoute(HistoryRoute::class) || hasRoute(ReleasesRoute::class) || hasRoute(CleanUpRoute::class) || hasRoute(SmartRoute::class) || hasRoute(RecapRoute::class) || hasRoute(PlaylistRoute::class) || hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)
+private fun NavDestination.isPage() = hasRoute(SoundtrackRoute::class) || hasRoute(DecadeRoute::class) || hasRoute(LikedRoute::class) || hasRoute(HistoryRoute::class) || hasRoute(ReleasesRoute::class) || hasRoute(CleanUpRoute::class) || hasRoute(SmartRoute::class) || hasRoute(RecapRoute::class) || hasRoute(PlaylistRoute::class) || hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)

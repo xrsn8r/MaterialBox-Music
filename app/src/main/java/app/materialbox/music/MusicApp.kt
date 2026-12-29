@@ -1,5 +1,13 @@
 package app.materialbox.music
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.launch
+import app.materialbox.common.attempt
+import app.materialbox.common.FamilyMember
+import app.materialbox.common.FamilyApp
+import app.materialbox.common.FamilyAccount
+import app.materialbox.common.Family
 import app.materialbox.music.data.MovingCovers
 import app.materialbox.music.connect.Connect
 import app.materialbox.music.player.MediaVolume
@@ -49,8 +57,23 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-open class MusicApp : Application() {
+open class MusicApp : Application(), FamilyMember {
     open val container by lazy { AppContainer(this) }
+
+    override val family: Family get() = container.family
+    override suspend fun account(): FamilyAccount? {
+        // Read from storage first when the app was only just started for this.
+        val sync = withTimeoutOrNull(2_000) { container.sync.state.first { it.signedIn && it.profile != null } } ?: return null
+        val me = sync.profile ?: return null
+        return FamilyAccount(sync.server ?: return null, me.id, me.name, me.color, me.avatar, me.locked, aiKey() != null)
+    }
+    override suspend fun signInCode(): Pair<String, String> {
+        val code = container.sync.offerCode()
+        // This one also has to let the device in, as for every new one.
+        container.scope.launch { attempt { container.sync.awaitTyped(code)?.let { container.sync.approve(code.code, it) } } }
+        return code.server to code.code
+    }
+    override suspend fun aiKey(): String? = container.settings.prefs.filterNotNull().first().aiKey
 }
 
 private val Context.store by preferencesDataStore("settings")
@@ -87,6 +110,8 @@ class AppContainer(private val app: Application, services: Services = Services()
     override val kind get() = Connect.PHONE
     override val updates = Updates(app, http, scope)
     val widget = WidgetUpdater(app, this)
+    /** MaterialBox, on the same phone. */
+    val family = Family(app, FamilyApp.MUSIC)
 
     init { start(connectPlayer); if (connectPlayer) widget.start() }
 

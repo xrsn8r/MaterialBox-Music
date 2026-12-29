@@ -107,7 +107,7 @@ fun SettingsScreen(padding: PaddingValues, scroll: ScrollState = rememberScrollS
     val brainz by container.brainz.state.collectAsStateWithLifecycle()
     val update by container.updates.state.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize().verticalScroll(scroll).wrapContentWidth().widthIn(max = 720.dp).belowStatusBar().padding(horizontal = 16.dp).padding(padding)) {
-        ScreenTitle("Settings")
+        ScreenTitle("Settings") { FamilyApps(sync.profile) }
         listOf(
             Group("Appearance", Icons.Rounded.Palette, listOfNotNull(prefs?.theme?.label, "Pure black".takeIf { prefs?.pureBlack == true }).joinToString()) { LookSettings() },
             Group("TorBox", Icons.Rounded.CloudQueue, if (library.refreshing) "Looking for new music…" else library.error ?: airlock.problem ?: libraryLine(library)) { TorBoxSettings(onCleanUp) },

@@ -93,6 +93,8 @@ private fun Player(app: AppNav) {
     val now by container.player.now.collectAsStateWithLifecycle()
     val library by container.library.state.collectAsStateWithLifecycle()
     val song = now.songId?.let(rememberSongs())
+    val film by container.film.collectAsStateWithLifecycle()
+    LaunchedEffect(film) { if (film != null) sheet.close() }
     LaunchedEffect(now.songId, library.loaded) { if (now.songId == null) sheet.close() }
 
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -100,6 +102,7 @@ private fun Player(app: AppNav) {
     val padding = PaddingValues(bottom = inset + dockHeight(searching || song != null) + 20.dp)
     AskToNotify()
     SkippedNotice()
+    OfferAccount()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val height = constraints.maxHeight.toFloat()
         val hidden by remember { derivedStateOf { sheet.open.value > 0.99f } }

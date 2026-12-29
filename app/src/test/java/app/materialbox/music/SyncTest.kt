@@ -84,12 +84,39 @@ class SyncTest {
 
     /** The web page can approve a device too, but knows nothing about keys. */
     private fun approveFromTheWeb(code: String) {
-        fun post(path: String, body: String, token: String = "") = http.newCall(okhttp3.Request.Builder().url(url + path).header("Authorization", "Bearer $token").method("POST", body.toRequestBody("application/json".toMediaType())).build()).execute().use { it.body.string() }
         val token = Regex("\"token\":\"([^\"]+)").find(post("/api/recovery", """{"code":"${ownersCode()}"}"""))!!.groupValues[1]
         post("/api/pair/approve", """{"code":"$code"}""", token)
     }
 
     /** The phone shows a code, the PC types it, and gets the key without anyone typing that. */
+    /** What "Continue as" does: MaterialBox gives a code that needs nobody's approval, and says whose profile it has open. */
+    private fun codeFromMaterialBox(): String {
+        val token = Regex("\"token\":\"([^\"]+)").find(post("/api/recovery", """{"code":"${ownersCode()}"}"""))!!.groupValues[1]
+        return Regex("\"code\":\"([^\"]+)").find(post("/api/pair/offer", """{"direct":true}""", token))!!.groupValues[1]
+    }
+    private fun post(path: String, body: String, token: String = "") =
+        http.newCall(okhttp3.Request.Builder().url(url + path).header("Authorization", "Bearer $token").method("POST", body.toRequestBody("application/json".toMediaType())).build()).execute().use { it.body.string() }
+
+    @Test fun continuesWithTheAccountOfMaterialBox() = runBlocking {
+        val phone = Phone().start(); phone.liked.toggle(song("1", "Harbour"))
+        withTimeout(20_000) { phone.sync.joinWithCode(url, codeFromMaterialBox(), "me", "") }
+        val state = phone.sync.state.value
+        assertTrue(state.signedIn); assertNotNull(state.profile); assertFalse(state.locked)
+        phone.sync.sync(); assertNotNull(phone.sync.state.value.key)
+    }
+
+    @Test fun aLockedProfileStillNeedsItsPin() = runBlocking {
+        assumeTrue(real == null)
+        fake.profiles = """[{"id":"kid","name":"Kid","color":1},{"id":"me","name":"Me","color":2,"locked":true,"avatar":"fox"}]"""
+        val phone = Phone().start()
+        assertTrue("PIN" in withTimeout(20_000) { runCatching { phone.sync.joinWithCode(url, codeFromMaterialBox(), "me", "9999") } }.exceptionOrNull()!!.message!!)
+        assertFalse("A wrong PIN leaves nobody signed in", phone.sync.state.value.signedIn)
+        withTimeout(20_000) { phone.sync.joinWithCode(url, codeFromMaterialBox(), "me", "1234") }
+        assertEquals("me" to "fox", phone.sync.state.value.profile.let { it?.id to it?.avatar })
+        fake.profiles = """[{"id":"me","name":"New name","color":2,"locked":true}]"""
+        phone.sync.refreshProfile(); assertEquals("New name", phone.sync.state.value.profile?.name)
+    }
+
     @Test fun aCodeFromThePhoneBringsTheKeyAlong() = runBlocking {
         val phone = Phone().start(); phone.signIn(); phone.sync.sync()
         val pc = Phone().start(); val code = phone.sync.offerCode()

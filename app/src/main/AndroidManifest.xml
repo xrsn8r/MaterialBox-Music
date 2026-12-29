@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -15,6 +16,9 @@
 
     <!-- The in-app updater installs signed releases from GitHub through Android's own installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- My other app, for changing between them and signing in once. -->
+    <queries><package android:name="app.materialbox" /></queries>
 
     <!-- No backup: it would copy the TorBox sign-in off the phone. -->
     <application
@@ -36,6 +40,11 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- From MaterialBox, for the music of a film or show. -->
+            <intent-filter>
+                <action android:name="app.materialbox.family.OPEN" />
+                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <!-- Links and torrent files from other apps open the "Add music" sheet. -->
             <intent-filter>
@@ -65,6 +74,13 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/shared_files" />
         </provider>
+
+        <!-- Answers MaterialBox and nobody else: it checks who asks, and what that app was signed with. -->
+        <provider
+            android:name="app.materialbox.common.FamilyProvider"
+            android:authorities="${applicationId}.family"
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
 
         <receiver android:name=".update.InstallResult" android:exported="false" />
 

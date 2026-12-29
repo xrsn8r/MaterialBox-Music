@@ -1,5 +1,8 @@
 package app.materialbox.music
 
+import app.materialbox.music.data.Soundtracks
+import app.materialbox.music.data.Soundtrack
+import app.materialbox.music.data.Film
 import app.materialbox.music.data.AppleMusic
 import app.materialbox.music.data.MovingCovers
 import app.materialbox.music.connect.Connect
@@ -201,6 +204,21 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
         val key = nameKey(release.title, release.artist)
         return askAddons("${release.artist} ${release.title}").flatMap { it.albums }.filter { it.kind == "album" && nameKey(it.title, it.artist) == key }.let { all -> all.firstOrNull { it.year == release.year } ?: all.firstOrNull() }
     }
+
+    /** The music of a film or show, from your library, your addons and the public catalogue. */
+    suspend fun soundtracks(film: Film): List<Soundtrack> = coroutineScope {
+        val named = if (looksUp) listOf("soundtrack", "original").map { async { attempt { covers.albumsNamed("${film.title} $it") } } } else emptyList()
+        val there = async { askAddons("${film.title} soundtrack").flatMap { it.albums } }
+        val known = named.awaitAll(); val found = Soundtracks.merged(film, library.state.value.albums, there.await(), known.flatMap { it.getOrNull().orEmpty() })
+        if (found.isEmpty()) known.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
+        found
+    }
+    /** The film or show another app asked the music of, until its page is open. */
+    val film = MutableStateFlow<Film?>(null)
+    private val films = LinkedHashSet<Film>()
+    fun remember(film: Film) { films += film }
+    /** What [album] is the soundtrack of, or null. */
+    fun filmOf(album: String): Film? = films.filter { Soundtracks.isOf(it, album) }.maxByOrNull { it.title.length } ?: Soundtracks.filmOf(album)?.let { Film(it, show = false) }
 
     /** A link or torrent file that another app opened or shared, waiting to be added. */
     val incoming = MutableStateFlow<Addition?>(null)

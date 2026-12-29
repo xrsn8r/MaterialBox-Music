@@ -29,6 +29,8 @@ class FakeSync : AutoCloseable {
     private val pairs = HashMap<String, Waiting>()
     private val tokens = HashSet<String>()
     private var offered: String? = null
+    /** Such a code needs nobody's approval. */
+    private var direct = false
     private var seq = 0L; private var made = 0
     @Volatile var tooOld = false
     @Volatile var slowMs = 0L
@@ -60,7 +62,7 @@ class FakeSync : AutoCloseable {
             "/api/passkeys/login/start" -> return x.reply(200, """{"id":"try","publicKey":{"challenge":"c"}}""")
             "/api/passkeys/login/finish" -> return if (body["credential"]?.jsonObject?.get("ok") != null) x.reply(200, login().toString()) else x.reply(400, """{"error":"That passkey didn't work"}""")
             "/api/pair/start" -> { val code = "ABCD-EFG${pairs.size + 2}"; pairs[code] = Waiting(field("deviceName")!!, field("key")); return x.reply(200, """{"code":"$code","secret":"$code","expiresInSeconds":600,"intervalSeconds":1}""") }
-            "/api/pair/claim" -> { val code = field("code")!!; if (offered != code || code in pairs) return x.reply(400, """{"error":"That code is wrong or has expired"}"""); pairs[code] = Waiting(field("deviceName")!!, field("key")); return x.reply(200, """{"code":"$code","secret":"$code","expiresInSeconds":600,"intervalSeconds":1}""") }
+            "/api/pair/claim" -> { val code = field("code")!!; if (offered != code || code in pairs) return x.reply(400, """{"error":"That code is wrong or has expired"}"""); pairs[code] = Waiting(field("deviceName")!!, field("key")).apply { if (direct) login = login() }; return x.reply(200, """{"code":"$code","secret":"$code","expiresInSeconds":600,"intervalSeconds":1}""") }
             "/api/pair/poll" -> { val p = pairs[field("secret")] ?: return x.reply(410, ""); val l = p.login ?: return x.reply(202, "{}"); pairs.remove(field("secret")); return x.reply(200, l.toString()) }
         }
         if (x.requestHeaders.getFirst("Authorization")?.removePrefix("Bearer ") !in tokens) return x.reply(401, "")
@@ -68,7 +70,7 @@ class FakeSync : AutoCloseable {
             path == "/api/logout" -> x.reply(204, "")
             path == "/api/profiles" -> x.reply(200, profiles)
             path.endsWith("/unlock") -> if (field("pin") == "1234") x.reply(204, "") else x.reply(403, """{"error":"Wrong PIN"}""")
-            path == "/api/pair/offer" -> { offered = "WXYZ-234${"ABCDEFGH"[made % 8]}"; x.reply(200, """{"code":"$offered","secret":"$offered","expiresInSeconds":300,"intervalSeconds":1}""") }
+            path == "/api/pair/offer" -> { direct = body["direct"]?.jsonPrimitive?.booleanOrNull == true; offered = "WXYZ-234${"ABCDEFGH"[made % 8]}"; x.reply(200, """{"code":"$offered","secret":"$offered","expiresInSeconds":300,"intervalSeconds":1}""") }
             path == "/api/pair/offered" -> pairs[field("secret")]?.let { p -> x.reply(200, buildJsonObject { put("deviceName", p.name); p.key?.let { put("key", it) } }.toString()) } ?: x.reply(202, "{}")
             path == "/api/pair/lookup" -> pairs[field("code")]?.let { p -> x.reply(200, buildJsonObject { put("deviceName", p.name); p.key?.let { put("key", it) } }.toString()) } ?: x.reply(404, """{"error":"No device is waiting with that code"}""")
             path == "/api/pair/approve" -> { pairs[field("code")]!!.login = login(field("box")); x.reply(204, "") }

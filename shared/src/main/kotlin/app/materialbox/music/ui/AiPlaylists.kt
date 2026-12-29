@@ -110,6 +110,7 @@ internal fun AiSetup() {
         Text("Describe what you want to hear, and an AI model you choose makes a playlist from it, through your own OpenRouter account.", style = MaterialTheme.typography.bodyMedium, color = quiet)
         if (prefs?.aiKey == null) {
             KeyForm("OpenRouter key", "Save", "You can give the key a spending limit there.", "Get a key", OpenRouter.KEYS_URL) { container.ai.checkKey(it); container.settings.setAiKey(it) }
+            SharedKey()
         } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("OpenRouter key saved", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)

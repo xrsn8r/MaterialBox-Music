@@ -1,5 +1,10 @@
 package app.materialbox.music.ui
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -96,6 +101,7 @@ internal fun withoutGuests(title: String): Pair<String, String?> {
 /** Its name, who made it, and the buttons. */
 @Composable
 private fun ColumnScope.AlbumHead(album: Album, actions: Actions) {
+    val container = LocalAppContainer.current
     PageTitle(album.title)
     Row(Modifier.padding(top = 2.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         album.artist?.let { a ->
@@ -105,6 +111,12 @@ private fun ColumnScope.AlbumHead(album: Album, actions: Actions) {
         Text(facts, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
     PageButtons(album.songs, actions)
+    val film = remember(album.title) { container.filmOf(album.title) }
+    val watch = film?.let { rememberFilm(it) }
+    if (watch != null) FilledTonalButton(watch, Modifier.padding(top = 10.dp)) {
+        Icon(Icons.Rounded.Movie, null, Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
+        Text("${film.title} in MaterialBox", maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
 }
 
 private val Album.formats get() = songs.map { it.format }.distinct().singleOrNull()?.ifEmpty { null }

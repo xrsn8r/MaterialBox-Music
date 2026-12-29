@@ -106,7 +106,7 @@ internal fun LazyListScope.addonSongs(title: String, songs: List<Song>, actions:
 @Composable
 internal fun Busy() = Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { LoadingIndicator() }
 
-private fun AddonAlbum.shown() = Album("${Addons.PREFIX}$addon:$kind:$id", title, artist ?: if (kind == "playlist") "Playlist" else "", year, emptyList(), coverUrl = coverUrl)
+internal fun AddonAlbum.shown() = Album("${Addons.PREFIX}$addon:$kind:$id", title, artist ?: if (kind == "playlist") "Playlist" else "", year, emptyList(), coverUrl = coverUrl)
 
 @Composable
 internal fun AddonAlbumScreen(of: AddonAlbum, padding: PaddingValues, actions: Actions, onOpen: (AddonAlbum) -> Unit, onBack: () -> Unit) {

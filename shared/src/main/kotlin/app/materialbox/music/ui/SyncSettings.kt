@@ -96,6 +96,7 @@ private fun SignIn(state: SyncState) {
     var waiting by remember { mutableStateOf<Job?>(null) }
     Quiet("Keeps your liked songs, playlists, addons and settings the same on all your devices, through your MaterialBox server. Everything is locked on this $thisDevice first, so the server can't read it.")
     val c = code
+    ContinueWithAccount()
     if (!isPhone) {
         var typed by rememberSaveable { mutableStateOf("") }
         Quiet("On your phone, open Settings \u2192 Sync \u2192 Add a device in MB Music, and enter the code it shows. Keep it open until this $thisDevice is signed in.")
