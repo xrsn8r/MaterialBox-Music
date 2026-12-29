@@ -37,6 +37,7 @@ A music player for Android and Windows, for the music in your own [TorBox](https
 - **At home with [MaterialBox](https://github.com/xrsn8r/MaterialBox)** on the same Android phone: continue with the account you use there, open the soundtrack of a film or show from its page, and go from a soundtrack back to the film. Your picture in Settings leads to the other app.
 - **Connect:** all your devices share one queue. See what's playing on another one, control it from the one in your hand, and move the music over without losing your place. It goes through the same server (1.15.0 or later), which can't read what you play.
 - **Offline:** download albums or songs to your phone, on Wi-Fi only unless you say otherwise. On Windows they're ordinary music files in a folder you can open.
+- **Android Auto:** Home plays with one tap, and there are tabs for albums, artists and playlists, with search, voice, a star and shuffle. It needs [one setting](#android-auto) first.
 - **Plays in the background**, with controls on the lock screen, headphones and watches, and with the media keys on a PC.
 - **Home screen widget** on Android: the cover and the controls on the player's blurred background, from a small button to a big card. Add it from your home screen, or under **Settings → Appearance**.
 - **Mini player** on Windows: a small window that stays on top of the others. It's next to the window's buttons, or press Ctrl+M. If you close the app while music plays, it goes on with an icon by the clock. Turn that off under **Settings → Playback**.
@@ -54,6 +55,15 @@ Get the `.apk` for Android or the `.msi` for Windows from [Releases](../../relea
 The Windows installer isn't signed with a paid certificate, so Windows may warn about it the first time: choose **More info**, then **Run anyway**. It needs no administrator rights and brings its own player, [mpv](https://mpv.io).
 
 The first time, choose **Sign in with TorBox** and enter the code on TorBox's page. Your sign-in stays on that device and isn't part of Android's backup.
+
+## Android Auto
+
+Android Auto hides apps that don't come from the Play Store until you allow them, once:
+
+1. On your phone, open **Settings → Connected devices → Connection preferences → Android Auto**.
+2. At the bottom, tap **Version**, then tap **Version and permission info** ten times and choose **OK**.
+3. Open the three-dot menu there, choose **Developer settings**, and turn on **Unknown sources**.
+4. Connect to the car again. If the app isn't there yet, add it under **Customize launcher** on the same page.
 
 ## Build
 

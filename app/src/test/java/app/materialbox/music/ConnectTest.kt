@@ -249,6 +249,14 @@ class ConnectTest {
         assertNull(phone.elsewhere); assertEquals(Triple(listOf("a", "b"), 1, true), phone.sees); assertEquals(10_500.0, phone.own.positionMs.toDouble(), 400.0); assertFalse(pc.own.now.value.playing)
     }
 
+    @Test fun whatIsPickedInTheCarPlays() = connecting { _, device ->
+        val pc = device("PC"); val phone = device("Phone")
+        pc.connect.player.play(listOf("a", "b"), 1); pass(); assertNotNull(phone.elsewhere)
+        // The car puts songs in this player itself. They play, instead of what the other device had.
+        phone.connect.playHere(); phone.own.load(NowPlaying(listOf("c", "d"), 1), 0, true); pass()
+        assertNull(phone.elsewhere); assertEquals(Triple(listOf("c", "d"), 1, true), phone.sees); assertFalse(pc.own.now.value.playing); assertEquals(listOf("c", "d"), pc.now.queue)
+    }
+
     @Test fun signedOutOrWithAnotherKey() = connecting { hub, device ->
         val pc = device("PC"); val phone = device("Phone")
         pc.connect.player.play(listOf("a", "b")); pass()

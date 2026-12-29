@@ -170,9 +170,7 @@ internal class Front {
 /** The songs of a pick that can be played now. */
 internal fun AppContainer.songsOf(pick: Pick): List<Song> {
     pick.album?.let { return it.songs }
-    val now = Liked.whereabouts(library.state.value.songs, addons.installed.value, offline.songs.value.filterValues { it.done }.keys)
-    val kept = if (pick.playlist != null) pick.playlist.entries.mapNotNull { it.song } else liked.songs.value
-    return kept.map(now).filter { it.second }.map { it.first }.distinctBy { it.id }
+    return asNow(if (pick.playlist != null) pick.playlist.entries.mapNotNull { it.song } else liked.songs.value)
 }
 
 /** The cover a pick takes its colours from. */

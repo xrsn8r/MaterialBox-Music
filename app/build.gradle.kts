@@ -78,7 +78,7 @@ android {
     // Everything that isn't about Android itself is shared with the Windows app (../desktop).
     sourceSets["main"].kotlin.directories.add("../shared/src/main/kotlin")
     // Code all three of my apps use, from MaterialBox's repository (materialbox/common/README.md).
-    for (part in listOf("core", "sync", "updates", "ui", "glass", "android", "family")) sourceSets["main"].kotlin.directories.add("../materialbox/common/$part")
+    for (part in listOf("core", "sync", "updates", "ui", "glass", "android", "family", "car")) sourceSets["main"].kotlin.directories.add("../materialbox/common/$part")
     sourceSets["test"].kotlin.directories.add("../shared/src/test/kotlin")
     sourceSets["test"].resources.directories.add("../shared/src/test/resources")
 

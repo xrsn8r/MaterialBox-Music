@@ -299,6 +299,9 @@ class Connect internal constructor(
         publish()
     }
 
+    /** Call it before songs that were chosen for this device are put in its player from outside the app, such as in the car. Otherwise the shared queue would go on instead. */
+    fun playHere() { if (remote != null) claim() }
+
     /** This device plays from now on. */
     private fun claim() { hosting = true; apart = false; remote = null; far = null; stamp(); changed(); publish() }
     /** Nobody plays, but the queue is a different one now. */

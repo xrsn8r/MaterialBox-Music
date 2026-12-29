@@ -71,6 +71,7 @@ import app.materialbox.music.update.Updates
 import java.io.File
 import java.util.concurrent.TimeUnit
 import java.time.LocalDate
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -195,7 +196,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
     }
 
     /** Asks every addon that's on, at once. One that doesn't answer is left out. */
-    private suspend fun askAddons(query: String) = coroutineScope { addons.installed.value.filter { it.on }.map { a -> async { attempt { addons.search(a, query) }.getOrNull() } }.awaitAll().filterNotNull() }
+    internal suspend fun askAddons(query: String) = coroutineScope { addons.installed.value.filter { it.on }.map { a -> async { attempt { addons.search(a, query) }.getOrNull() } }.awaitAll().filterNotNull() }
 
     /** The same recording in one of the addons, or null when none of them surely has it. */
     suspend fun findSong(top: TopSong): Song? = Matching.judge(top.title, listOf(top.artist), top.durationMs, askAddons(Matching.query(top.title, listOf(top.artist))).flatMap { it.songs }).sure
@@ -261,6 +262,8 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
 
     /** Done once everything is read from storage. */
     lateinit var starting: Job private set
+    /** What was kept on this device has been read, which is before anything is asked of the network. */
+    val loaded = CompletableDeferred<Unit>()
 
     protected fun start(connectPlayer: Boolean) {
         scope.launch { endless.run() }
@@ -291,6 +294,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
             history.load()
             newReleases.load()
             airlock.load()
+            loaded.complete(Unit)
             sync.start(merge(liked.stars, playlists.all, addons.installed, history.pages, corrections.all, settings.changes), startOver = liked.unreadable || playlists.unreadable || addons.unreadable || history.unreadable || corrections.unreadable)
             if (connectPlayer) own.connect()
             connect.start(combine(sync.account, settings.prefs) { a, p -> a.takeIf { p?.token != null } })
@@ -377,6 +381,12 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
             if (!it.isSuccessful) { links.forget(ref); throw TorBoxException("Couldn't load the cover", it.code) }
             it.body.bytes()
         }
+    }
+
+    /** Songs that were kept in a list, as they're known now, without those that can't be played. */
+    fun asNow(kept: List<Song>): List<Song> {
+        val now = Liked.whereabouts(library.state.value.songs, addons.installed.value, offline.songs.value.filterValues { it.done }.keys)
+        return kept.map(now).filter { it.second }.map { it.first }.distinctBy { it.id }
     }
 
     /** Without a connection only the downloaded songs can play, so the rest are left out. */

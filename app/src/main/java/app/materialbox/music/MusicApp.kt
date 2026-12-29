@@ -113,6 +113,9 @@ class AppContainer(private val app: Application, services: Services = Services()
     /** MaterialBox, on the same phone. */
     val family = Family(app, FamilyApp.MUSIC)
 
+    /** For covers from addons, which the car asks for. */
+    val web get() = http
+
     init { start(connectPlayer); if (connectPlayer) widget.start() }
 
     fun mediaItem(id: String): MediaItem? {

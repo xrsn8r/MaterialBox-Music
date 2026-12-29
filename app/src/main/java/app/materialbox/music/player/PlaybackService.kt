@@ -3,6 +3,7 @@ package app.materialbox.music.player
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -19,31 +20,42 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.extractor.metadata.id3.InternalFrame
 import androidx.media3.extractor.metadata.id3.TextInformationFrame
 import androidx.media3.extractor.metadata.vorbis.VorbisComment
-import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
-import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
+import androidx.media3.session.CommandButton
 import androidx.media3.session.DefaultMediaNotificationProvider
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import app.materialbox.common.CarCallback
+import app.materialbox.common.CarId
 import app.materialbox.music.MainActivity
 import app.materialbox.music.MusicApp
 import app.materialbox.music.R
 import app.materialbox.music.data.AddonException
+import app.materialbox.music.data.Liked.Companion.isIn
 import app.materialbox.music.data.ReadTags
+import app.materialbox.music.data.Song
 import app.materialbox.music.data.TorBoxException
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Plays in the background, with controls on the lock screen, headphones and watches. */
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
-    private var session: MediaSession? = null
+class PlaybackService : MediaLibraryService() {
+    private var session: MediaLibrarySession? = null
+    private var telling: Job? = null
     private var blending: Blending? = null
     private var usb: Job? = null
     private val container get() = (application as MusicApp).container
@@ -85,25 +97,49 @@ class PlaybackService : MediaSessionService() {
                 if (!player.shuffleModeEnabled) { given = true; player.shuffleModeEnabled = true }
             }
         })
-        session = MediaSession.Builder(this, player)
+        val session = MediaLibrarySession.Builder(this, player, Answers())
             .setSessionActivity(PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
-            .setCallback(object : MediaSession.Callback {
-                // Controllers send only a song's id; where it plays from stays inside the app.
-                override fun onAddMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo, items: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> =
-                    Futures.immediateFuture(items.mapNotNullTo(ArrayList()) { container.mediaItem(it.mediaId) })
-
-                // A song nothing is known about is left out, which moves the ones after it. Told to start past the end of the list,
-                // the player would show "loading" for good, whatever it really plays.
-                override fun onSetMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo, items: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-                    val found = items.map { container.mediaItem(it.mediaId) }; val list = found.filterNotNull()
-                    val at = if (startIndex < 0) startIndex else found.take(startIndex).count { it != null }.coerceAtMost(maxOf(list.lastIndex, 0))
-                    return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(list, at, if (startIndex < 0 || found.getOrNull(startIndex) != null) startPositionMs else C.TIME_UNSET))
-                }
-            })
             .build()
+        this.session = session
+        telling = container.scope.launch {
+            launch { combine(container.own.now.map { it.songId to it.shuffle }, container.liked.songs) { now, liked -> buttons(now.first, now.second, liked) }.distinctUntilChanged().collect(session::setMediaButtonPreferences) }
+            // A car that shows these looks at them again. Several often change at once.
+            combine(container.library.state.map { it.albums }.distinctUntilChanged(), container.liked.songs, container.playlists.all, container.settings.prefs.map { it?.recent }.distinctUntilChanged()) { _, _, _, _ -> }.debounce(1_000).collect {
+                for (tab in listOf("home", "albums", "artists", "lists")) session.notifyChildrenChanged(CarId(tab).toString(), Int.MAX_VALUE, null)
+            }
+        }
+    }
+
+    /** What stands beside play, previous and next: in the car, in the notification and on the lock screen. */
+    private fun buttons(id: String?, shuffle: Boolean, liked: List<Song>): List<CommandButton> {
+        val starred = id?.let(container::song)?.isIn(liked) == true
+        return listOf(
+            CommandButton.Builder(if (starred) CommandButton.ICON_STAR_FILLED else CommandButton.ICON_STAR_UNFILLED).setDisplayName(if (starred) "Remove from Liked Songs" else "Add to Liked Songs").setSessionCommand(STAR).build(),
+            CommandButton.Builder(if (shuffle) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF).setDisplayName(if (shuffle) "Shuffle is on" else "Shuffle is off").setSessionCommand(SHUFFLE).build(),
+        )
+    }
+
+    private inner class Answers : CarCallback(container.scope, CarMusic(this@PlaybackService, container), mapOf(
+        STAR to { p -> p.currentMediaItem?.mediaId?.let(container::song)?.let(container.liked::toggle) },
+        SHUFFLE to { p -> p.shuffleModeEnabled = !p.shuffleModeEnabled },
+    )) {
+        // Controllers send only a song's id; where it plays from stays inside the app.
+        override fun onAddMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo, items: MutableList<MediaItem>): ListenableFuture<MutableList<MediaItem>> =
+            Futures.immediateFuture(items.mapNotNullTo(ArrayList()) { container.mediaItem(it.mediaId) })
+
+        // A song nothing is known about is left out, which moves the ones after it. Told to start past the end of the list,
+        // the player would show "loading" for good, whatever it really plays.
+        override fun onSetMediaItems(session: MediaSession, controller: MediaSession.ControllerInfo, items: MutableList<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            fromCar(session, items)?.let { return it }
+            val found = items.map { container.mediaItem(it.mediaId) }; val list = found.filterNotNull()
+            val at = if (startIndex < 0) startIndex else found.take(startIndex).count { it != null }.coerceAtMost(maxOf(list.lastIndex, 0))
+            return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(list, at, if (startIndex < 0 || found.getOrNull(startIndex) != null) startPositionMs else C.TIME_UNSET))
+        }
     }
 
     private companion object {
+        val STAR = SessionCommand("app.materialbox.music.STAR", Bundle.EMPTY)
+        val SHUFFLE = SessionCommand("app.materialbox.music.SHUFFLE", Bundle.EMPTY)
         const val NEXT_US = 20_000_000L
         const val AHEAD_MS = 2_000L
         const val SPARE_MS = 1_000L
@@ -112,7 +148,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
-        blending?.stop(); usb?.cancel()
+        blending?.stop(); usb?.cancel(); telling?.cancel()
         session?.run { player.release(); release() }
         session = null
         super.onDestroy()

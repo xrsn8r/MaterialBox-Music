@@ -37,6 +37,9 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
     class Handed(val queue: List<String>, val order: List<Int>)
     var handed: Handed? = null
 
+    /** Other songs are about to be put in the player, but not from here. */
+    fun replaced() = startOver()
+
     private fun startOver(with: Set<String> = emptySet()) { added = with; number++; handed = null }
 
     override val positionMs: Long get() = controller?.currentPosition?.coerceAtLeast(0) ?: pretended
@@ -192,9 +195,11 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
     /** Also when the app goes to the background, so a song resumes where it was. */
     fun saveNow() { controller?.let(::save) }
 
+    /** What played last time. */
+    internal fun saved(): SavedQueue? = runCatching { Json.decodeFromString(SavedQueue.serializer(), file.readText()) }.getOrNull()?.takeIf { it.songs.isNotEmpty() }
+
     private fun restore() {
-        val saved = runCatching { Json.decodeFromString(SavedQueue.serializer(), file.readText()) }.getOrNull() ?: return
-        if (saved.songs.isEmpty()) return
+        val saved = saved() ?: return
         load(saved.nowPlaying(), saved.positionMs, play = false)
     }
 

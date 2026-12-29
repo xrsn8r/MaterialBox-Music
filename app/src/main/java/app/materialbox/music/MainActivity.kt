@@ -3,6 +3,8 @@ package app.materialbox.music
 import app.materialbox.music.data.Film
 import app.materialbox.common.Family
 import android.content.Intent
+import app.materialbox.common.askedByVoice
+import app.materialbox.music.player.PlaybackService
 import android.graphics.Color
 import android.os.Bundle
 import android.view.KeyEvent
@@ -56,6 +58,7 @@ class MainActivity : ComponentActivity() {
     private fun receive(intent: Intent) {
         val uri = intent.data
         when {
+            askedByVoice(this, intent, PlaybackService::class.java) -> {}
             intent.action == Family.OPEN -> container.film.value = Family.text(intent, Family.TITLE)?.let { Film(it, intent.getBooleanExtra(Family.SHOW, false), Family.text(intent, Family.ITEM, 20_000)) }
             intent.action == Intent.ACTION_SEND -> container.incoming.value = intent.getStringExtra(Intent.EXTRA_TEXT)?.let(Addition::parse)
             intent.action == Intent.ACTION_VIEW && uri?.scheme == "magnet" -> container.incoming.value = Addition.parse(uri.toString())
