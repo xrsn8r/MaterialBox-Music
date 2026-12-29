@@ -56,6 +56,14 @@ The first time, choose **Sign in with TorBox** and enter the code on TorBox's pa
 
 ## Build
 
+Some of the code comes from [MaterialBox's repository](https://github.com/xrsn8r/MaterialBox/tree/main/common), as a submodule. Clone with `git clone --recurse-submodules`, or run this in a clone you have:
+
+```bash
+git submodule update --init
+```
+
+Then:
+
 ```bash
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
