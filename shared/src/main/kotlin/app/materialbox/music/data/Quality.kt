@@ -22,5 +22,9 @@ enum class Quality(val label: String, /** At most this much, or everything there
     /** What an addon in the older format is asked for: the one of its own [options] that fits, or the common name when it lists none. */
     fun ask(options: List<AddonOption>): String =
         if (options.isEmpty()) when (this) { LOW -> "LOW"; MEDIUM -> "HIGH"; LOSSLESS -> "LOSSLESS" }
-        else (options.firstOrNull { names.containsMatchIn("${it.value} ${it.label}".lowercase()) } ?: if (this == LOSSLESS) options.first() else options.last()).value
+        else (options.firstOrNull { it.fits() }?.value ?: (if (this == LOSSLESS) options.first() else options.last()).value)
+
+    /** All the names it can be asked for by, the first one first. An addon can have a smaller file at hand and give that for one name, but not for another. */
+    fun asks(options: List<AddonOption>): List<String> = if (this == LOSSLESS) (listOf(ask(options)) + options.filter { it.fits() }.map { it.value }).distinct().take(3) else listOf(ask(options))
+    private fun AddonOption.fits() = names.containsMatchIn("$value $label".lowercase())
 }

@@ -3,7 +3,6 @@ package app.materialbox.music
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.hasAnyAncestor
-import org.junit.Assert.assertNull
 import kotlinx.coroutines.runBlocking
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.swipe
@@ -399,7 +398,7 @@ class ScreensTest {
     @Test fun playlistsThatFillThemselves() {
         show { AppRoot(signedIn = true) }
         signIn(); listenedForAges()
-        until { compose.waitForIdle(); compose.onAllNodesWithText("For you").fetchSemanticsNodes().isNotEmpty() }; settle(); shot("home-for-you")
+        until { compose.waitForIdle(); container.made.value?.lists?.get(Smart.REPEAT).orEmpty().size > 20 }; settle(); shot("home-for-you")
         compose.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("For you")); settle(); shot("home-for-you-2")
         compose.onAllNodesWithText("On repeat").onFirst().performClick(); settle(); compose.mainClock.advanceTimeBy(1_500); settle()
         shows("What you've played most in the last 30 days"); shot("smart-repeat")
@@ -563,6 +562,10 @@ class ScreensTest {
         compose.onNodeWithText("Keep my music in Airlock").performClick()
         until { compose.waitForIdle(); torbox.asked.any { it.startsWith("PUT") } && !container.airlock.state.value.moving }
         settle(); compose.onNodeWithText("New ones follow by themselves.", substring = true).assertExists(); shot("settings-airlock")
+        torbox.asked.clear(); compose.onNodeWithText("Empty the Airlock").performScrollTo().performClick(); settle(); shows("Empty the Airlock?")
+        compose.onNodeWithText("Empty it").performClick()
+        until { compose.waitForIdle(); torbox.asked.any { it.startsWith("PUT") } && container.airlock.state.value.left == null && container.settings.prefs.value?.airlock == false }
+        settle()
         shows("63 songs in 7 albums")
     }
 
@@ -1158,9 +1161,9 @@ class ScreensTest {
         val clip = compose.onNodeWithTag("clip").fetchSemanticsNode(); val page = compose.onAllNodes(isRoot()).onFirst().fetchSemanticsNode()
         assertEquals("From edge to edge", page.size.width, clip.size.width); assertEquals("From the very top", 0f, clip.positionInRoot.y, 1f)
         now = now.copy(playing = false); until { look(100); clipPlays == false }; val seen = pictures; look(500); assertEquals("Rests while paused", seen, pictures); now = now.copy(playing = true)
-        for (still in listOf(PlayerStyle.SPOTIFY, PlayerStyle.TIDAL)) {
-            container.scope.launch { container.settings.setPlayerStyle(still) }; until { look(100); container.settings.prefs.value?.playerStyle == still && clipPlays == null }
-            look(1_000); assertNull("$still keeps still", clipPlays)
+        for (style in listOf(PlayerStyle.SPOTIFY, PlayerStyle.TIDAL)) {
+            container.scope.launch { container.settings.setPlayerStyle(style) }; until { look(100); container.settings.prefs.value?.playerStyle == style && clipPlays == true }
+            look(2_000); shot("moving-player-${style.name.lowercase()}")
         }
         container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.APPLE) }; until { look(100); clipPlays == true }; look(1_500); shot("moving-player-apple")
         container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.MB) }; until { look(100); container.settings.prefs.value?.playerStyle == PlayerStyle.MB && clipPlays == true }

@@ -81,8 +81,8 @@ internal val PlayerStyle.side: Dp get() = when (this) { PlayerStyle.APPLE -> 28.
 /** These have a bar at the top, and the song menu outside the title. */
 internal val PlayerStyle.header get() = this == PlayerStyle.SPOTIFY || this == PlayerStyle.TIDAL
 
-/** Whether covers can come to life in it. */
-internal val PlayerStyle.moves get() = this == PlayerStyle.MB || this == PlayerStyle.APPLE
+/** Whether a moving cover carries on behind the controls. The others have a background of their own. */
+internal val PlayerStyle.mirrors get() = this == PlayerStyle.MB || this == PlayerStyle.APPLE
 
 /** The cover's colour, dark enough for white text. */
 internal fun solid(seed: Int): Color {

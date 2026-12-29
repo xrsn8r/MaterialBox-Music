@@ -34,6 +34,7 @@ import app.materialbox.music.data.Quality
 import app.materialbox.music.player.AddonSource
 import app.materialbox.music.player.Offline
 import app.materialbox.music.player.PlayerConnection
+import app.materialbox.music.player.UsbSound
 import app.materialbox.music.player.TorBoxSource
 import app.materialbox.music.player.lastingUri
 import app.materialbox.music.player.readTags
@@ -80,7 +81,8 @@ class AppContainer(private val app: Application, services: Services = Services()
 
     /** Where songs play from: downloaded, played before, TorBox, or the addon they came from. */
     val audio: DataSource.Factory by lazy { offline.over(online(streaming()) { settings.prefs.value?.let { if (metered()) it.mobileQuality else it.quality } ?: Quality.LOSSLESS }) }
-    override val own = PlayerConnection(app, scope, File(app.filesDir, "queue.json"), ::known)
+    val usb = UsbSound(app, scope, settings.prefs.map { it?.bitPerfect == true })
+    override val own = PlayerConnection(app, scope, File(app.filesDir, "queue.json"), ::known, usb.playing)
     override val volume = MediaVolume(app).takeIf { !it.fixed }
     override val kind get() = Connect.PHONE
     override val updates = Updates(app, http, scope)

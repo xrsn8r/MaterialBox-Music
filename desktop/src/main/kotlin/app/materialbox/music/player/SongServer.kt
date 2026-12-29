@@ -36,7 +36,7 @@ class SongServer(private val source: SongSource, private val cache: SongCache, p
      * One time that a song is played. An addon can have several files of a song, and mpv asks for pieces of it again and
      * again, so everything it gets for one address comes from the same file, whatever is chosen or downloaded meanwhile.
      */
-    private class Play(val quality: Quality) { @Volatile var file: File? = null; @Volatile var begun: Begun? = null; @Volatile var size = -1L }
+    private class Play(val quality: Quality) { @Volatile var file: File? = null; @Volatile var begun: Begun? = null; @Volatile var size = -1L; @Volatile var name: String? = null }
     private val plays = object : LinkedHashMap<String, Play>() { override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Play>?) = size > 100 }
     private val count = AtomicLong()
     private fun play(n: String) = synchronized(plays) { plays.getOrPut(n) { Play(quality()) } }
@@ -47,7 +47,7 @@ class SongServer(private val source: SongSource, private val cache: SongCache, p
     fun local(id: String, quality: Quality = quality()): File? = saved(id) ?: played(id, quality)
     /** The song as it was played before in this quality. */
     fun played(id: String, quality: Quality): File? = cache.file(name(id, quality))
-    private fun name(id: String, quality: Quality) = if (id.startsWith(Addons.PREFIX) && quality != Quality.LOSSLESS) "$id ${quality.name}" else id
+    private fun name(id: String, quality: Quality) = if (!id.startsWith(Addons.PREFIX)) id else if (quality == Quality.LOSSLESS) "$id best" else "$id ${quality.name}"
     /** Why the song couldn't be opened the last time. */
     fun problem(id: String): IOException? = problems[id]
 
@@ -55,7 +55,7 @@ class SongServer(private val source: SongSource, private val cache: SongCache, p
         val id = URLDecoder.decode(x.requestURI.rawPath.substringAfterLast('/'), Charsets.UTF_8)
         val asked = x.requestHeaders.getFirst("Range")?.let { Regex("""bytes=(\d+)-(\d*)""").find(it) }
         val from = asked?.groupValues?.get(1)?.toLongOrNull() ?: 0
-        val play = play(x.requestURI.rawQuery.orEmpty()); val name = name(id, play.quality)
+        val play = play(x.requestURI.rawQuery.orEmpty()); val name = play.name ?: name(id, play.quality)
         val file = when {
             !id.startsWith(Addons.PREFIX) -> local(id)
             play.begun != null -> cache.file(name)?.takeIf { it.length() == play.size }
@@ -78,7 +78,8 @@ class SongServer(private val source: SongSource, private val cache: SongCache, p
             val size = answer.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: if (left >= 0) (if (answer.code == 206) from + left else left) else -1
             head(x, asked != null, from, size)
             play.size = size
-            val keep = cache.collect(name, size)
+            // Next time there may be a lossless one after all.
+            val keep = cache.collect(if (opened.less) "$id less".also { play.name = it } else name, size)
             val buffer = ByteArray(64 * 1024)
             var at = from
             var tries = 0

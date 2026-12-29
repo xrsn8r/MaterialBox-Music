@@ -81,8 +81,10 @@ class Liked(private val file: File, private val scope: CoroutineScope, private v
         fun whereabouts(library: Map<String, Song>, addons: List<Addon>, downloaded: Set<String> = emptySet()): (Song) -> Pair<Song, Boolean> {
             val byName by lazy { library.values.associateBy { it.name() } }
             val on = addons.filter { it.on }.map { "${Addons.PREFIX}${it.key}:" }
+            // When a song's own addon was removed, or added again by another link, the others are asked for the same recording.
+            val any = addons.any { it.on && it.plays }
             return { s ->
-                if (s.fromAddon) s to (s.id in downloaded || on.any { s.id.startsWith(it) })
+                if (s.fromAddon) s to (s.id in downloaded || on.any { s.id.startsWith(it) } || any && s.artist != null)
                 else (library[s.id] ?: byName[s.name()])?.let { it to true } ?: (s to false)
             }
         }

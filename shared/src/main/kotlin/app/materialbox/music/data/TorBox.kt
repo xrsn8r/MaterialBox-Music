@@ -131,15 +131,15 @@ class TorBox(
         return bytes?.takeIf(Addition::isTorrent) ?: throw TorBoxException("That link doesn't lead to a torrent file.", 0)
     }
 
-    /** Puts a download into the Airlock. Only that is sent, unless its name and tags are to be put back. */
-    suspend fun airlock(d: Download, restore: Boolean = false) {
+    /** Puts a download into the Airlock, or takes it [out]. Only that is sent, unless its name and tags are to be put back. */
+    suspend fun airlock(d: Download, restore: Boolean = false, out: Boolean = false) {
         val (path, id) = when (d.type) {
             "usenet" -> "usenet/editusenetdownload" to "usenet_download_id"
             "webdl" -> "webdl/editwebdownload" to "webdl_id"
             else -> "torrents/edittorrent" to "torrent_id"
         }
         val body = buildJsonObject {
-            put(id, d.id); put("airlocked", true)
+            put(id, d.id); put("airlocked", !out)
             if (restore) { put("name", d.name); put("tags", JsonArray(d.tags.map(::JsonPrimitive))) }
         }
         io { call(url(path), body.toString().toRequestBody("application/json".toMediaType()), auth = true, put = true) }

@@ -19,7 +19,7 @@ internal fun gone(e: IOException) = e is Refused && Links.gone(e.code) || Links.
 /** Opens songs on the internet, from TorBox or the addon they came from. The same steps as TorBoxSource and AddonSource on the phone. */
 class SongSource(private val http: OkHttpClient, private val links: Links, private val addons: Addons) {
     /** The answer for a song, and which file of it that is. The caller closes it. */
-    class Opened(val answer: Response, val file: Begun?)
+    class Opened(val answer: Response, val file: Begun?, /** Lossless was wanted, and this isn't. */ val less: Boolean = false)
 
     /** The song from byte [from] on. Songs from addons can come in a [quality]; once one was begun, only the [same] file will do. */
     fun open(id: String, from: Long = 0, quality: Quality = Quality.LOSSLESS, same: Begun? = null): Opened =
@@ -48,12 +48,12 @@ class SongSource(private val http: OkHttpClient, private val links: Links, priva
             // Halfway through, only the file the song began with will do.
             val all = addons.streams(from, quality, fresh, same?.what).let { if (halfway) it.take(1) else it }
             all.forEachIndexed { i, s ->
-                try { return Opened(get(s.url, s.headers, position, torbox = false), Begun(from, s.what)).also { addons.opened.tryEmit(Unit) } }
+                try { return Opened(get(s.url, s.headers, position, torbox = false), Begun(from, s.what), quality == Quality.LOSSLESS && s.lossy).also { addons.opened.tryEmit(Unit) } }
                 catch (e: IOException) { addons.failed(from, s); if (i == all.lastIndex) throw e }
             }
             throw IOException("Nothing to play")
         }
-        val from = same?.copy ?: addons.standIn(id) ?: id
+        val from = same?.copy ?: if (halfway) addons.standIn(id) ?: id else addons.copy(id, quality)
         var broken: IOException = try { return attempt(from, false) } catch (e: Refused) { if (e.code == 416) throw e else e }
             catch (e: AddonException) { if (e.gone || e.broken) e else throw e }
         // The link may just be old. Failing that, the song may well be there a second time, on another album.
@@ -62,6 +62,6 @@ class SongSource(private val http: OkHttpClient, private val links: Links, priva
         for (other in listOf(id) + addons.others(id)) if (other != from) try {
             return attempt(other, false).also { addons.setStandIn(id, other.takeIf { it != id }) }
         } catch (_: IOException) {}
-        throw broken
+        throw addons.verdict(id, broken)
     }
 }

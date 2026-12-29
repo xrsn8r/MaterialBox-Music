@@ -37,6 +37,7 @@ import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 
 /** Plays in the background, with controls on the lock screen, headphones and watches. */
@@ -44,6 +45,7 @@ import kotlinx.coroutines.launch
 class PlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
     private var blending: Blending? = null
+    private var usb: Job? = null
     private val container get() = (application as MusicApp).container
 
     override fun onCreate() {
@@ -52,7 +54,7 @@ class PlaybackService : MediaSessionService() {
         val blend = BlendProcessor()
         val renderers = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean): AudioSink =
-                BlendProcessor.Sink(DefaultAudioSink.Builder(context).setAudioProcessorChain(SoundProcessor.Chain(container.sound, blend)).build(), blend)
+                UsbSink(BlendProcessor.Sink(DefaultAudioSink.Builder(context).setAudioProcessorChain(SoundProcessor.Chain(container.sound, blend)).build(), blend), container.usb.sink(context), container.usb::letGo) { container.usb.wanted.value }
         }
         val player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(container.audio).setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
@@ -63,6 +65,10 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
+        // The next song gets ready while this one plays, because an addon can take a while to find it.
+        player.preloadConfiguration = ExoPlayer.PreloadConfiguration(NEXT_US)
+        // Both ways of playing want the file decoded differently, so the song is picked up again where it was.
+        usb = container.scope.launch { container.usb.wanted.drop(1).collect { if (player.playbackState != Player.STATE_IDLE) { player.stop(); player.prepare() } } }
         player.addListener(Learning(player))
         Blending(player, blend).let { player.addListener(it); blending = it }
         player.setShuffleOrder(QueueOrder(emptyList()))
@@ -98,6 +104,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     private companion object {
+        const val NEXT_US = 20_000_000L
         const val AHEAD_MS = 2_000L
         const val SPARE_MS = 1_000L
     }
@@ -105,7 +112,7 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
     override fun onDestroy() {
-        blending?.stop()
+        blending?.stop(); usb?.cancel()
         session?.run { player.release(); release() }
         session = null
         super.onDestroy()

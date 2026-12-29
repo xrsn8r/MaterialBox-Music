@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,7 +39,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Devices
@@ -105,7 +103,6 @@ import androidx.compose.ui.unit.min
 import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.materialbox.music.data.Album
 import app.materialbox.music.data.LibraryState
 import app.materialbox.music.data.PlayerStyle
 import app.materialbox.music.data.Song
@@ -153,7 +150,7 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                 // There's no room for both, so lyrics and the queue take the cover's place.
                 Box(Modifier.weight(1f).fillMaxHeight().onSizeChanged { swipe.width = it.width.toFloat() }.clipToBounds().changesSongs(swipe, now, view == PlayerView.COVER), contentAlignment = Alignment.Center) {
                     if (view == PlayerView.COVER) swipe.places.forEach { p ->
-                        key(p.key) { WideCover(style.moves, state.album(p.song.albumId), Modifier.graphicsLayer { translationX = swipe.offset(p); alpha = swipe.near(p) }.sizeIn(maxWidth = 620.dp, maxHeight = 620.dp), if (style == PlayerStyle.MB) MaterialTheme.shapes.large else RoundedCornerShape(style.corner), p.song, now.playing) }
+                        key(p.key) { MovingCover(state.album(p.song.albumId), Modifier.graphicsLayer { translationX = swipe.offset(p); alpha = swipe.near(p) }.sizeIn(maxWidth = 620.dp, maxHeight = 620.dp), if (style == PlayerStyle.MB) MaterialTheme.shapes.large else RoundedCornerShape(style.corner), p.song, now.playing) }
                     } else body(Modifier.fillMaxSize())
                 }
                 Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -198,10 +195,6 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
         }
     }
 }
-
-@Composable
-private fun WideCover(moves: Boolean, album: Album?, modifier: Modifier, shape: Shape, song: Song, playing: Boolean) =
-    if (moves) MovingCover(album, modifier, shape, song, playing) else Cover(album, modifier.aspectRatio(1f), shape, song)
 
 /** The blurred cover, darker towards the bottom. */
 @Composable
@@ -297,13 +290,13 @@ private fun Stage(
         // The next cover fades in over the last one, inside the same frame. One that was swiped in is there already.
         val shown = remember(picture, album?.id) { album to place.song }
         val here = place.song.id == song.id
-        val clip = rememberClip(album, place.song, tall = true, wanted = here && style.moves).takeIf { style.moves }
+        val clip = rememberClip(album, place.song, tall = true, wanted = here)
         var broken by remember(clip) { mutableStateOf(false) }
         var started by remember(clip) { mutableStateOf(false) }
         // It keeps playing while it's swiped away.
         var used by remember(clip) { mutableStateOf(false) }
         if (here && !used) used = true
-        val follows = clip.takeIf { here && !broken && view == PlayerView.COVER }
+        val follows = clip.takeIf { style.mirrors && here && !broken && view == PlayerView.COVER }
         if (here) LaunchedEffect(follows) { glow.follow(follows) }
         val full by animateFloatAsState(if ((always || clip != null && !broken) && view == PlayerView.COVER) 1f else 0f, spring(stiffness = Spring.StiffnessLow), label = "full")
         val moving by animateFloatAsState(if (started) 1f else 0f, tween(CLIP_FADE_MS), label = "clip")
@@ -333,7 +326,7 @@ private fun Stage(
                 this.clip = true
                 compositingStrategy = CompositingStrategy.Offscreen
             }.drawWithContent { drawContent(); fadeOut(1f) }.size(across, tall),
-            { picture -> page()?.takeIf { it.isAttached }?.size?.let { p -> glow.take(clip, picture, with(density) { tall.toPx() } / p.height, p.height / p.width.toFloat()) } },
+            if (!style.mirrors) null else { picture -> page()?.takeIf { it.isAttached }?.size?.let { p -> glow.take(clip, picture, with(density) { tall.toPx() } / p.height, p.height / p.width.toFloat()) } },
         ) { if (it) started = true else broken = true }
     } }
     }

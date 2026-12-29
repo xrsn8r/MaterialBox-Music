@@ -58,7 +58,7 @@ class AddonSource(private val upstream: DataSource, private val others: DataSour
             }
             throw IOException("Nothing to play")
         }
-        val from = same?.copy ?: addons.standIn(id) ?: id
+        val from = same?.copy ?: if (halfway) addons.standIn(id) ?: id else addons.copy(id, wanted)
         var broken: IOException = try { return attempt(from, false) } catch (e: HttpDataSource.InvalidResponseCodeException) { if (e.responseCode == 416) throw e else e }
             catch (e: AddonException) { if (e.gone || e.broken) e else throw e }
         upstream.close()
@@ -68,7 +68,7 @@ class AddonSource(private val upstream: DataSource, private val others: DataSour
         for (other in listOf(id) + addons.others(id)) if (other != from) try {
             return attempt(other, false).also { addons.setStandIn(id, other.takeIf { it != id }) }
         } catch (_: HttpDataSource.HttpDataSourceException) { upstream.close() } catch (_: AddonException) { upstream.close() }
-        throw broken
+        throw addons.verdict(id, broken)
     }
     private var last: Uri? = null
 

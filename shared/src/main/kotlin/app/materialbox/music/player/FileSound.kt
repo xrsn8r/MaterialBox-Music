@@ -5,10 +5,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** How good the file is that plays. */
-data class FileSound(val codec: String, val lossless: Boolean, val hiRes: Boolean = false, val kbps: Int? = null) {
+data class FileSound(val codec: String, val lossless: Boolean, val hiRes: Boolean = false, val kbps: Int? = null, /** It reaches a USB device exactly as it is in the file. */ val exact: Boolean = false) {
     /** From 1 to 3, or null when nobody knows. */
     val level: Int? get() = if (lossless) 3 else kbps?.let { if (it >= 200) 2 else 1 }
-    val label: String get() = if (lossless) (if (hiRes) "Hi-Res lossless" else "Lossless") else kbps?.let { "$it kbps" } ?: codec
+    val label: String get() = if (lossless) (if (hiRes) "Hi-Res lossless" else "Lossless") + (if (exact) ", bit-perfect" else "") else kbps?.let { "$it kbps" } ?: codec
 
     companion object {
         private val WHOLE = setOf("FLAC", "WAV", "ALAC", "AIFF", "AIF", "APE", "WV", "DSF")

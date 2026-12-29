@@ -297,3 +297,6 @@ internal fun WindowSetting() {
 /** The Windows app keeps still covers, so there's never a clip. */
 @Composable
 internal fun MovingClip(clip: java.io.File, playing: Boolean, modifier: Modifier, onPicture: (suspend (Pixels) -> Unit)?, onShown: (Boolean) -> Unit) = Unit
+
+/** Only Android has this. */
+@Composable internal fun UsbSetting(on: Boolean) = Unit

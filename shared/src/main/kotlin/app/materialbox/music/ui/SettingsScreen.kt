@@ -177,12 +177,23 @@ private fun TorBoxSettings(onCleanUp: () -> Unit) {
     var signOut by remember { mutableStateOf(false) }
     if (state.refreshing || state.error != null || airlock.problem != null) Note(state.error ?: libraryLine(state))
     Setting("Keep my music in Airlock", "TorBox deletes music nobody played for 30 days, except what's in your Airlock. How much fits depends on your plan", prefs?.airlock == true) { container.keepInAirlock(it) }
-    if (prefs?.airlock == true || airlock.problem != null) Note(when {
+    if (prefs?.airlock == true || airlock.problem != null || airlock.left != null) Note(when {
+        airlock.left != null -> "Emptying the Airlock: ${airlock.left} to go"
         airlock.problem != null -> "${airlock.problem} ${airlock.kept} of ${airlock.total} music downloads are in it."
         airlock.moving -> "Moving your music: ${airlock.kept} of ${airlock.total}"
         airlock.total == 0 -> "Your music is put there as soon as it's in TorBox."
         else -> "${airlock.kept} of ${airlock.total} music downloads are in it. New ones follow by themselves."
     })
+    var emptying by remember { mutableStateOf(false) }
+    if (airlock.locked > 0 && airlock.left == null) Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { emptying = true }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text("Empty the Airlock", style = MaterialTheme.typography.bodyLarge); Note("${airlock.locked} downloads take up ${fileSize(airlock.bytes)}") }
+    }
+    if (emptying) AlertDialog(
+        { emptying = false }, title = { Text("Empty the Airlock?") },
+        text = { Text("This takes out everything, also films and series: ${airlock.locked} downloads, ${fileSize(airlock.bytes)}. It all stays in TorBox, but TorBox deletes what nobody uses for 30 days. New music isn't put in any more until you turn that on again.") },
+        confirmButton = { TextButton({ emptying = false; container.airlock.empty() }) { Text("Empty it") } },
+        dismissButton = { TextButton({ emptying = false }) { Text("Cancel") } },
+    )
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onCleanUp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text("Clean up", style = MaterialTheme.typography.bodyLarge); Note("Finds albums you have twice, or that miss songs or details") }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -207,16 +218,17 @@ private fun PlaybackSettings() {
     var shaping by remember { mutableStateOf(false) }
     if (shaping) EqualizerSheet { shaping = false }
     Part("Quality")
-    Note("For songs from addons, where there's a choice. A song in TorBox is one file and always plays as it is.")
+    Note("For songs from addons, where there's a choice. A song in TorBox is one file and always plays as it is. Only this $thisDevice uses these, and your other devices keep their own.")
     if (isPhone) {
         QualityPicker("On Wi-Fi", prefs?.quality) { container.settings.setQuality(it) }
         QualityPicker("On mobile data", prefs?.mobileQuality) { container.settings.setMobileQuality(it) }
     } else QualityPicker("Playing", prefs?.quality) { container.settings.setQuality(it) }
     QualityPicker("Downloads", prefs?.downloadQuality) { container.settings.setDownloadQuality(it) }
-    Note("If an addon doesn't have it, the closest one plays. A change starts with the next song.")
+    Note("With Lossless, your other addons are asked too when one only has a smaller file. If none has it, the closest one plays. A change starts with the next song.")
     Part("Sound")
     Setting("Even volume", "Plays quiet and loud songs about equally loud. An album keeps its own quiet and loud songs", prefs?.evenVolume == true) { container.settings.setEvenVolume(it) }
     CrossfadeSetting(prefs?.crossfade)
+    UsbSetting(prefs?.bitPerfect == true)
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { shaping = true }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text("Equalizer", style = MaterialTheme.typography.bodyLarge); Note("${equalizer.label()} on this $thisDevice") }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)

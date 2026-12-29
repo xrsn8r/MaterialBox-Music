@@ -1,5 +1,8 @@
 package app.materialbox.music.ui
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.materialbox.music.player.UsbSound
+import java.text.DecimalFormat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -235,3 +238,13 @@ internal fun WidgetSetting() {
 }
 
 @Composable internal fun WindowSetting() = Unit
+
+/** Not there before Android 14, which was the first that could do it. */
+@Composable
+internal fun UsbSetting(on: Boolean) {
+    if (!UsbSound.possible) return
+    val container = LocalAppContainer.current
+    val device by container.usb.device.collectAsStateWithLifecycle(); val playing by container.usb.playing.collectAsStateWithLifecycle()
+    Setting("Bit-perfect over USB", "Sends songs to USB headphones or a DAC exactly as they are in the file. Even volume, crossfade and the equalizer rest meanwhile, and the volume buttons may do nothing, so turn your device down first", on) { container.settings.setBitPerfect(it) }
+    if (on) Note(playing?.let { "Now playing: ${it.bits}-bit, ${DecimalFormat("#.#").format(it.rate / 1000.0)} kHz to ${it.device}" } ?: device?.let { "$it is ready" } ?: "No USB device that can do this is plugged in")
+}

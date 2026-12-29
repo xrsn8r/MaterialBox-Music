@@ -85,7 +85,7 @@ internal class Sheem(private val catalogue: CoverSearch, private val address: (A
             val format = s.text("format").orEmpty().lowercase()
             val what = listOf(format, s.text("bitrate"), s.text("bitDepth"), s.text("sampleRate"), s.text("atmos"), s.text("label")).joinToString("/") { it.orEmpty() }
             AddonStream(web(s.text("url")) ?: return@mapNotNull null, emptyMap(), s.number("expires")?.let { (it * 1000).toLong() } ?: Long.MAX_VALUE, what,
-                lossless = format in LOSSLESS, kbps = s.number("bitrate")?.toInt()?.takeIf { it > 0 }?.let { if (it > 10_000) it / 1000 else it }, rare = format == "alac" || s.text("atmos") == "true")
+                lossless = format in LOSSLESS, kbps = s.number("bitrate")?.toInt()?.takeIf { it > 0 }?.let { if (it > 10_000) it / 1000 else it }, rare = format == "alac" || s.text("atmos") == "true", lossy = format in LOSSY)
         }.ifEmpty { throw AddonException("\"${a.name}\" doesn't have this song.", gone = true) }
     }
 
@@ -137,7 +137,8 @@ internal class Sheem(private val catalogue: CoverSearch, private val address: (A
         const val PATIENCE_S = 9L
         /** An album from Deezer's catalogue instead of the addon's own. */
         private const val DEEZER = "?deezer="
-        private val LOSSLESS = setOf("flac", "alac", "wav", "wave", "aiff", "aif", "ape", "wv", "dsf", "dff", "pcm")
+        internal val LOSSY = setOf("aac", "mp3", "m4a", "mp4", "mp4a", "ogg", "opus", "vorbis", "webm", "wma")
+        internal val LOSSLESS = setOf("flac", "alac", "wav", "wave", "aiff", "aif", "ape", "wv", "dsf", "dff", "pcm")
         private const val MAX_LISTS = 20
         private const val MAX_ROWS = 8
         private const val MAX_ITEMS = 500

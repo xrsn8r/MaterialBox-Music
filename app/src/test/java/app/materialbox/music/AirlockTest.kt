@@ -50,7 +50,7 @@ class AirlockTest {
             when {
                 "name" in body -> { item.name = body.getValue("name").jsonPrimitive.content; ok("null") }
                 room == 0 -> no(429, "AIRLOCK_LIMIT_REACHED", "You have reached your Airlock storage limit.")
-                else -> { room--; assertTrue(body.getValue("airlocked").jsonPrimitive.boolean); item.locked = true; if (wipes) item.name = ""; ok("null") }
+                else -> { room--; item.locked = body.getValue("airlocked").jsonPrimitive.boolean; if (wipes) item.name = ""; ok("null") }
             }
         }
     }
@@ -86,6 +86,26 @@ class AirlockTest {
         wipes = true; val a = airlock(); a.load(); a.lookNow()
         assertFalse(on); assertEquals(2, edits.size); assertEquals("Saltwind - Tide", items[2].name)
         assertTrue(a.state.value.problem!!.contains("switched off")); assertEquals(1, items.count { it.locked && it.id != 4 })
+    }
+
+    private suspend fun Airlock.emptyNow() { empty(); withTimeout(10_000) { while (state.value.left != null) delay(10) } }
+
+    @Test fun emptyingTakesEverythingOutAndStaysOff() = runBlocking {
+        val a = airlock(); a.load(); a.lookNow(); items[5].locked = true; a.lookNow()
+        assertEquals("Films count too", 5, a.state.value.locked); assertEquals(items.filter { it.locked }.size, 5)
+        edits.clear(); a.emptyNow()
+        assertTrue(items.none { it.locked }); assertFalse(on); assertNull(a.state.value.problem)
+        assertEquals(5, edits.size); assertTrue("Nothing else is sent", edits.all { (_, b) -> b.keys.size == 2 && !b.getValue("airlocked").jsonPrimitive.boolean })
+        assertEquals(0, a.state.value.locked); assertEquals(0, a.state.value.kept); assertEquals(0L, a.state.value.bytes)
+        a.lookNow(); assertEquals("Nothing goes back by itself", 5, edits.size)
+        // Turned on again, all of the music may go in again.
+        on = true; a.forget(); a.lookNow(); assertEquals(listOf(1, 2, 3, 4), items.filter { it.locked }.map { it.id })
+    }
+
+    @Test fun emptyingStopsWhenTorBoxChangesMore() = runBlocking {
+        val a = airlock(); a.load(); a.lookNow(); edits.clear(); wipes = true; a.emptyNow()
+        assertTrue("stopped" in a.state.value.problem!!); assertEquals("One edit, and the repair", 2, edits.size); assertTrue(items.none { it.name.isEmpty() })
+        assertEquals("The repair doesn't put it back in", 3, items.count { it.locked })
     }
 
     @Test fun mostlyMusic() {

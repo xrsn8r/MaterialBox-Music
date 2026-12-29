@@ -15,12 +15,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import java.io.File
 
 /** What the screens use to control the player, and to know what it's doing. All calls are on the main thread. */
-class PlayerConnection(private val context: Context, private val scope: CoroutineScope, private val file: File, private val known: (String) -> Boolean) : OwnPlayer {
+class PlayerConnection(private val context: Context, private val scope: CoroutineScope, private val file: File, private val known: (String) -> Boolean, private val usb: StateFlow<UsbFormat?> = MutableStateFlow(null)) : OwnPlayer {
     private val _now = MutableStateFlow(NowPlaying())
     override val now: StateFlow<NowPlaying> = _now
     private val _ready = MutableStateFlow(false)
@@ -62,6 +63,7 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
             })
             if (c.mediaItemCount == 0 && waiting.isEmpty()) restore()
             show(c)
+            scope.launch { usb.drop(1).collect { show(c, order = false) } }
             waiting.forEach { it(c) }
             waiting.clear()
             _ready.value = true
@@ -206,7 +208,10 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
             MimeTypes.AUDIO_MPEG -> "MP3"; MimeTypes.AUDIO_AAC -> "AAC"; MimeTypes.AUDIO_OPUS -> "Opus"; MimeTypes.AUDIO_VORBIS -> "Vorbis"
             else -> return null
         }
-        if (codec == "FLAC" || codec == "ALAC" || codec == "WAV") return FileSound(codec, true, hiRes = f.sampleRate > 48_000 || f.pcmEncoding == C.ENCODING_PCM_24BIT || f.pcmEncoding == C.ENCODING_PCM_32BIT)
+        // When the file doesn't say, it counts as the finest there is.
+        val bits = when (f.pcmEncoding) { C.ENCODING_PCM_16BIT -> 16; C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 32; else -> 24 }
+        val exact = usb.value?.let { it.rate == f.sampleRate && it.bits >= bits } == true
+        if (codec == "FLAC" || codec == "ALAC" || codec == "WAV") return FileSound(codec, true, exact = exact, hiRes = f.sampleRate > 48_000 || f.pcmEncoding == C.ENCODING_PCM_24BIT || f.pcmEncoding == C.ENCODING_PCM_32BIT)
         return FileSound(codec, false, kbps = f.bitrate.takeIf { it > 0 }?.let { FileSound.near(it / 1000) })
     }
 }

@@ -370,6 +370,18 @@ class PlaybackTest {
         container.addons.remember(found!!)
         assertEquals("Finding it again doesn't undo that", found!!.last().id, container.addons.standIn(bad.id))
 
+        // The addon was added again by another link, so the song seems to come from one that's gone.
+        val orphan = found!!.last().copy(id = "addon:gone:QQ"); container.addons.remember(listOf(orphan))
+        container.player.play(listOf(orphan.id))
+        until("playing again") { container.player.now.value.let { it.playing && it.songId == orphan.id } }
+        assertEquals(found!!.last().title, container.song(container.addons.standIn(orphan.id)!!)!!.title)
+
+        // Some addons don't say how long a song is. One that nobody has is passed over.
+        val short = orphan.copy(id = "addon:gone:QR", durationMs = 0); val nowhere = orphan.copy(id = "addon:gone:QS", title = "Nobody Knows This One")
+        container.addons.remember(listOf(short, nowhere))
+        container.player.play(listOf(nowhere.id, short.id))
+        until("the one after it") { container.player.now.value.let { it.playing && it.songId == short.id } }
+
         // With no other copy, it says who's to blame.
         val alone = found!!.first { it.durationMs > 80_000 }
         container.player.play(listOf(alone.id))

@@ -1,10 +1,12 @@
 package app.materialbox.music
 
+import app.materialbox.music.data.AddonException
 import app.materialbox.music.data.AddonOption
 import app.materialbox.music.data.AddonStream
 import app.materialbox.music.data.Addons
 import app.materialbox.music.data.Begun
 import app.materialbox.music.data.Quality
+import app.materialbox.music.data.Settings
 import app.materialbox.music.data.Quality.LOSSLESS
 import app.materialbox.music.data.Quality.LOW
 import app.materialbox.music.data.Quality.MEDIUM
@@ -67,6 +69,39 @@ class QualityTest {
         box.close(); dir.deleteRecursively(); Unit
     }
 
+    /** An addon can have a smaller file at hand and give that, although it has a better one under another name. */
+    @Test fun looksForTheLosslessOne() = runBlocking {
+        var asked = ArrayList<String>(); val dir = Files.createTempDirectory("better").toFile(); var time = 1_000_000_000L
+        var small = mapOf("max" to "aac/320kbps", "lossless" to "aac/320kbps", "hires" to "flac/Hi-Res")
+        val options = listOf("max", "lossless", "hires", "high").joinToString(",") { """{"value":"$it"}""" }
+        val box = FakeTorBox { path, q, _ -> val who = path.split("/")[1]; when {
+            path.endsWith("/manifest.json") -> 200 to """{"name":"$who","resources":["search","stream"],"settings":[{"key":"quality","type":"select","options":[$options]}]}"""
+            path.endsWith("/search") -> 200 to """{"tracks":[{"id":"1","title":"Rain","artist":"Ivy Lane","album":"Night Bus","duration":200}]}"""
+            else -> { val quality = q["quality"]!!; asked += "$who $quality"
+                val (codec, says) = (if (who == "crate") "flac/16bit" else small[quality] ?: "mp3/320kbps").split("/")
+                200 to """{"url":"https://cdn.example/$who/$codec","codec":"$codec","quality":"$says"}""" }
+        } }
+        val a = Addons(OkHttpClient(), dir, CoroutineScope(Dispatchers.IO), now = { time })
+        val shelf = a.install("${box.url}/shelf/manifest.json"); val song = a.search(shelf, "x").songs.single(); a.remember(listOf(song))
+        val file = a.streams(song.id, LOSSLESS).single()
+        assertTrue(file.lossless); assertEquals("https://cdn.example/shelf/flac", file.url); assertEquals("quality=hires#flac/Hi-Res", file.what)
+        assertEquals(listOf("shelf max", "shelf lossless", "shelf hires"), asked)
+        a.streams(song.id, LOSSLESS); a.streams(song.id, LOSSLESS, only = file.what); assertEquals("Remembered", 3, asked.size)
+        // A smaller quality is only asked for once.
+        asked.clear(); val less = a.streams(song.id, MEDIUM).single(); assertTrue(less.lossy); assertEquals(320, less.kbps); assertEquals(listOf("shelf high"), asked)
+        // Halfway through a song, another file would sound like a jump or noise.
+        small = small + ("hires" to "aac/320kbps")
+        val e = runCatching { a.streams(song.id, LOSSLESS, fresh = true, only = file.what) }.exceptionOrNull(); assertTrue(e is AddonException && e.broken)
+        // Only small files here: the other addon has the same song in full.
+        time += 48 * 3_600_000L; asked.clear()
+        assertEquals("Nobody else to ask", song.id, a.copy(song.id, LOSSLESS))
+        a.install("${box.url}/crate/manifest.json"); val better = a.copy(song.id, LOSSLESS)
+        assertTrue(better != song.id); assertTrue(a.streams(better, LOSSLESS).single().lossless)
+        asked.clear(); assertEquals("It stays with that one", better, a.copy(song.id, LOSSLESS)); assertEquals(emptyList<String>(), asked)
+        assertEquals("Turned down, nothing is compared", 0, asked.size)
+        box.close(); dir.deleteRecursively(); Unit
+    }
+
     @Test fun saysHowGoodAFileIs() {
         fun song(id: String, format: String, size: Long) = Song(id, "Rain", null, "a", "A", null, null, format, size)
         val mp3 = song("torrent:1:1", "MP3", 8_000_000)
@@ -76,6 +111,7 @@ class QualityTest {
         assertEquals("Lossless", FileSound.of(song("torrent:1:2", "FLAC", 1), 0, null)!!.label)
         val lent = song("addon:x:1", "FLAC", 8_000_000)
         assertNull("An addon's word isn't enough", FileSound.of(lent, 200_000, null)); assertEquals("AAC", FileSound.of(lent, 200_000, FileSound("AAC", false))!!.label)
+        assertEquals("Lossless, bit-perfect", FileSound("FLAC", true, exact = true).label)
         assertEquals(245, FileSound.near(245)); assertEquals(1, FileSound("MP3", false, kbps = 128).level); assertNull(FileSound("MP3", false).level)
     }
 
@@ -89,4 +125,6 @@ class QualityTest {
         assertTrue("Mirrored", red(100) > 200 && blue(100) < 60)
         assertEquals(0xFF804000.toInt(), ClipGlow.between(0xFF000000.toInt(), 0xFFFF8000.toInt(), 0.5f))
     }
+
+    @Test fun eachDeviceKeepsItsOwnQuality() = assertEquals(emptyList<String>(), Settings.shared.filter { "quality" in it || it == "bit_perfect" })
 }
