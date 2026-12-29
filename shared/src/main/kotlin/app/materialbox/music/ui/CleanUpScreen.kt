@@ -35,7 +35,7 @@ import app.materialbox.music.data.Album
 import app.materialbox.music.data.CleanUp
 import app.materialbox.music.data.Copies
 import app.materialbox.music.data.MusicParser
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers

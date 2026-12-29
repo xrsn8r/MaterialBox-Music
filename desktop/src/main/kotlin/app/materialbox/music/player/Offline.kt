@@ -4,8 +4,8 @@ import app.materialbox.music.data.Addons
 import app.materialbox.music.data.AddonException
 import app.materialbox.music.data.Quality
 import app.materialbox.music.data.Song
-import app.materialbox.music.data.attempt
-import app.materialbox.music.data.writeWhole
+import app.materialbox.common.attempt
+import app.materialbox.common.writeWhole
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

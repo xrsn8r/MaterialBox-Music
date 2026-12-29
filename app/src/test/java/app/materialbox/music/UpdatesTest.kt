@@ -1,8 +1,8 @@
 package app.materialbox.music
 
-import app.materialbox.music.update.Releases
-import app.materialbox.music.update.Releases.Asset
-import app.materialbox.music.update.Releases.Release
+import app.materialbox.common.Releases
+import app.materialbox.common.Releases.Asset
+import app.materialbox.common.Releases.Release
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test

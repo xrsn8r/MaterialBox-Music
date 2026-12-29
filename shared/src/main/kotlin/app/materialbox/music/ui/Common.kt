@@ -13,9 +13,6 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 
-/** True while the device saves power: blur, the ambient glow and idle animations stop. */
-val LocalPowerSave = staticCompositionLocalOf { false }
-
 /** Shows the system's own passkey prompt: takes the server's options and returns the answer, both as WebAuthn's JSON. */
 internal typealias AskPasskey = suspend (String) -> String
 

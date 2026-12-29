@@ -15,13 +15,13 @@ import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import app.materialbox.music.data.Addition
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import app.materialbox.music.ui.AppRoot
 import app.materialbox.music.ui.LocalAppContainer
 import app.materialbox.music.ui.LocalDarkTheme
-import app.materialbox.music.ui.LocalSheetBackdrop
+import app.materialbox.common.LocalSheetBackdrop
 import app.materialbox.music.ui.MusicTheme
-import app.materialbox.music.ui.SheetBackdrop
+import app.materialbox.common.SheetBackdrop
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {

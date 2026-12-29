@@ -7,7 +7,7 @@ import app.materialbox.music.data.LibraryState
 import app.materialbox.music.data.Listening
 import app.materialbox.music.data.Play
 import app.materialbox.music.data.Song
-import app.materialbox.music.sync.SyncKey
+import app.materialbox.common.SyncKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi

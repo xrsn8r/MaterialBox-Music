@@ -1,5 +1,6 @@
 package app.materialbox.music.connect
 
+import app.materialbox.common.Account
 import app.materialbox.music.connect.ConnectState.Status
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart

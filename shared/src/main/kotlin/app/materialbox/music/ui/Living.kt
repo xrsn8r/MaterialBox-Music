@@ -1,6 +1,6 @@
 package app.materialbox.music.ui
 
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background

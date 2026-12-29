@@ -1,6 +1,9 @@
 package app.materialbox.music.update
 
-import app.materialbox.music.data.attempt
+import app.materialbox.common.Releases
+import app.materialbox.common.Update
+import app.materialbox.common.UpdateState
+import app.materialbox.common.attempt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,3 +50,6 @@ abstract class Updater(protected val releases: Releases, private val scope: Coro
     /** The installer has it. */
     protected open fun started() {}
 }
+
+/** Where this app's releases are. */
+const val REPO = "xrsn8r/MaterialBox-Music"

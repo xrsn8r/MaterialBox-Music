@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import app.materialbox.common.pureBlack
 import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.platform.LocalDensity
@@ -87,7 +88,7 @@ import app.materialbox.music.data.LibraryState
 import app.materialbox.music.data.Quality
 import app.materialbox.music.data.ThemeMode
 import app.materialbox.music.player.Crossfade
-import app.materialbox.music.update.UpdateState
+import app.materialbox.common.UpdateState
 import app.materialbox.music.update.Updates
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers

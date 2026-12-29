@@ -96,11 +96,11 @@ import app.materialbox.music.ui.FindLyrics
 import app.materialbox.music.ui.LocalAppContainer
 import app.materialbox.music.ui.LocalAskPasskey
 import app.materialbox.music.ui.LocalOpenArtist
-import app.materialbox.music.ui.LocalSheetBackdrop
+import app.materialbox.common.LocalSheetBackdrop
 import app.materialbox.music.ui.AlbumScreen
 import app.materialbox.music.ui.MusicTheme
 import app.materialbox.music.ui.NowPlayingPage
-import app.materialbox.music.ui.SheetBackdrop
+import app.materialbox.common.SheetBackdrop
 import app.materialbox.music.ui.SignInPage
 import app.materialbox.music.ui.SongRow
 import app.materialbox.music.ui.decades

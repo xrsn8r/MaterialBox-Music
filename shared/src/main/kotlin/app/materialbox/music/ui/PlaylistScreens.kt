@@ -73,7 +73,7 @@ import app.materialbox.music.data.Liked
 import app.materialbox.music.data.Owned
 import app.materialbox.music.data.Playlist
 import app.materialbox.music.data.Song
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 

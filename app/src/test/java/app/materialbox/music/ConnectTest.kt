@@ -1,6 +1,6 @@
 package app.materialbox.music
 
-import app.materialbox.music.connect.Account
+import app.materialbox.common.Account
 import app.materialbox.music.connect.Connect
 import app.materialbox.music.connect.ConnectDevice
 import app.materialbox.music.connect.ConnectState.Status
@@ -12,7 +12,7 @@ import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.Repeat
 import app.materialbox.music.player.SleepTimer
 import app.materialbox.music.player.Volume
-import app.materialbox.music.sync.SyncKey
+import app.materialbox.common.SyncKey
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.net.InetAddress

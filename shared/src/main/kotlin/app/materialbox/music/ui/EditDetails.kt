@@ -56,7 +56,7 @@ import app.materialbox.music.data.CoverSearch
 import app.materialbox.music.data.MusicParser
 import app.materialbox.music.data.Song
 import app.materialbox.music.data.SongFix
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch

@@ -1,5 +1,7 @@
 package app.materialbox.music.update
 
+import app.materialbox.common.Releases
+import app.materialbox.common.Update
 import app.materialbox.music.BuildInfo
 import app.materialbox.music.player.isWindows
 import kotlinx.coroutines.CoroutineScope
@@ -8,7 +10,7 @@ import java.io.File
 import java.io.IOException
 
 /** Updates from this app's GitHub releases. The installer has to match the release's SHA256SUMS.txt before it's started. */
-class Updates(http: OkHttpClient, scope: CoroutineScope) : Updater(Releases(http, ".msi", BuildInfo.VERSION), scope, looks = isWindows) {
+class Updates(http: OkHttpClient, scope: CoroutineScope) : Updater(Releases(REPO, http, ".msi", BuildInfo.VERSION), scope, looks = isWindows) {
     /** Closes the app the normal way, so the installer can replace it. */
     var quit: () -> Unit = {}
 

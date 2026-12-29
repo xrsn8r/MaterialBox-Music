@@ -3,15 +3,9 @@ package app.materialbox.music.connect
 import app.materialbox.music.data.Song
 import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.Repeat
-import app.materialbox.music.sync.SyncKey
+import app.materialbox.common.SyncKey
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-
-/** Where to connect to, and the key everything is sealed with. */
-class Account(val server: String, val token: String, val profile: String, val key: SyncKey) {
-    override fun equals(other: Any?) = other is Account && other.server == server && other.token == token && other.profile == profile && other.key.toString() == key.toString()
-    override fun hashCode() = token.hashCode()
-}
 
 /** The songs all devices share, with what they're called, since not every device knows every addon's songs. */
 @Serializable

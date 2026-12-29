@@ -32,7 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import kotlinx.coroutines.launch
 
 /** What text fields on sheets are filled with. */

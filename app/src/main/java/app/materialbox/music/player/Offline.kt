@@ -25,7 +25,7 @@ import androidx.media3.exoplayer.scheduler.Requirements
 import app.materialbox.music.MainActivity
 import app.materialbox.music.MusicApp
 import app.materialbox.music.R
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job

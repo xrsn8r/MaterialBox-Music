@@ -46,7 +46,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.ImageBitmap
@@ -62,7 +61,7 @@ import androidx.core.view.WindowCompat
 import app.materialbox.music.BuildConfig
 import app.materialbox.music.R
 import app.materialbox.music.data.Addition
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.network.NetworkHeaders
@@ -248,3 +247,6 @@ internal fun UsbSetting(on: Boolean) {
     Setting("Bit-perfect over USB", "Sends songs to USB headphones or a DAC exactly as they are in the file. Even volume, crossfade and the equalizer rest meanwhile, and the volume buttons may do nothing, so turn your device down first", on) { container.settings.setBitPerfect(it) }
     if (on) Note(playing?.let { "Now playing: ${it.bits}-bit, ${DecimalFormat("#.#").format(it.rate / 1000.0)} kHz to ${it.device}" } ?: device?.let { "$it is ready" } ?: "No USB device that can do this is plugged in")
 }
+
+@Composable
+internal fun rememberPowerSave(): Boolean = app.materialbox.common.rememberPowerSave()

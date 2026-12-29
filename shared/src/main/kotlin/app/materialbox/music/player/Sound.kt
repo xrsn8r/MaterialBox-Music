@@ -4,7 +4,7 @@ import app.materialbox.music.data.MusicParser
 import app.materialbox.music.data.Prefs
 import app.materialbox.music.data.Settings
 import app.materialbox.music.data.Song
-import app.materialbox.music.data.writeWhole
+import app.materialbox.common.writeWhole
 import java.io.File
 import kotlin.math.log10
 import kotlin.math.pow

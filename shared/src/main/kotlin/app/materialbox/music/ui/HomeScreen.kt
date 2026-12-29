@@ -44,7 +44,7 @@ import app.materialbox.music.data.AddonAlbum
 import app.materialbox.music.data.Album
 import app.materialbox.music.data.MusicParser
 import app.materialbox.music.data.Owned
-import app.materialbox.music.update.UpdateState
+import app.materialbox.common.UpdateState
 import kotlinx.coroutines.launch
 
 @Composable

@@ -36,11 +36,11 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.materialbox.music.data.attempt
-import app.materialbox.music.sync.Profile
-import app.materialbox.music.sync.SignInCode
-import app.materialbox.music.sync.SyncState
-import app.materialbox.music.sync.Waiting
+import app.materialbox.common.attempt
+import app.materialbox.common.Profile
+import app.materialbox.common.SignInCode
+import app.materialbox.common.SyncState
+import app.materialbox.common.Waiting
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 

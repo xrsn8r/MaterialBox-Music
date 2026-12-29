@@ -9,8 +9,8 @@ import app.materialbox.music.data.Settings
 import app.materialbox.music.data.Quality
 import app.materialbox.music.data.Song
 import app.materialbox.music.data.TorBoxException
-import app.materialbox.music.data.attempt
-import app.materialbox.music.data.writeWhole
+import app.materialbox.common.attempt
+import app.materialbox.common.writeWhole
 import app.materialbox.music.player.Offline
 import app.materialbox.music.player.PlayerConnection
 import app.materialbox.music.player.Refused

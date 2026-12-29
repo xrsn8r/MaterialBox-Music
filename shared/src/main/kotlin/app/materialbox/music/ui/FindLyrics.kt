@@ -34,7 +34,7 @@ import app.materialbox.music.data.CoverSearch
 import app.materialbox.music.data.Lyrics
 import app.materialbox.music.data.LyricsHit
 import app.materialbox.music.data.Song
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 

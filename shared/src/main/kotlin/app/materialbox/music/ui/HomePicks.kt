@@ -1,5 +1,7 @@
 package app.materialbox.music.ui
 
+import app.materialbox.common.mix
+import app.materialbox.common.pureBlack
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -29,7 +31,7 @@ import app.materialbox.music.data.Liked
 import app.materialbox.music.data.MusicParser
 import app.materialbox.music.data.Playlist
 import app.materialbox.music.data.Song
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import coil3.compose.LocalPlatformContext
 import com.materialkolor.hct.Hct
 import kotlinx.coroutines.CoroutineScope

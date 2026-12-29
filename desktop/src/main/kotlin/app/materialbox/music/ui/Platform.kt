@@ -63,7 +63,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import app.materialbox.music.BuildInfo
 import app.materialbox.music.data.Addition
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import app.materialbox.music.player.isWindows
 import coil3.PlatformContext
 import coil3.SingletonImageLoader

@@ -87,7 +87,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.music.data.LibraryState
 import app.materialbox.music.data.Listening
 import app.materialbox.music.data.Recap
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import coil3.compose.AsyncImage
 import java.time.LocalDate
 import java.time.Month

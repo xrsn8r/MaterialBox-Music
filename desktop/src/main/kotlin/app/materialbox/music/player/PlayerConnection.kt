@@ -2,7 +2,7 @@ package app.materialbox.music.player
 
 import app.materialbox.music.data.FileRef
 import app.materialbox.music.data.Song
-import app.materialbox.music.data.writeWhole
+import app.materialbox.common.writeWhole
 import java.io.File
 import java.io.IOException
 import java.util.Locale

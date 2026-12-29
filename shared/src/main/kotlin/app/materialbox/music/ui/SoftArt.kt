@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import app.materialbox.common.mix
 import androidx.collection.LruCache
 import coil3.compose.LocalPlatformContext
 import coil3.PlatformContext
@@ -13,7 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Animatable
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState

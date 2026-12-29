@@ -1,5 +1,7 @@
 package app.materialbox.music.data
 
+import app.materialbox.common.attempt
+import app.materialbox.common.writeWhole
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -417,12 +419,4 @@ class MusicLibrary(
             album.copy(title = title, artist = artist, year = known.firstNotNullOfOrNull { it.year } ?: album.year, songs = songs)
         }.turnedAround(tags.filterValues { it.album != null || it.artist != null }.keys).joined()
     }
-}
-
-/** Written beside and then swapped in, so a crash can't leave half a file. */
-fun File.writeWhole(bytes: ByteArray) {
-    parentFile?.mkdirs()
-    val part = File(parentFile, "$name.part")
-    part.writeBytes(bytes)
-    if (!part.renameTo(this)) { writeBytes(bytes); part.delete() }
 }

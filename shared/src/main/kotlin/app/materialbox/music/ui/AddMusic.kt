@@ -41,7 +41,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import app.materialbox.music.data.Addition
 import app.materialbox.music.data.Arriving
 import app.materialbox.music.data.Spotify
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 

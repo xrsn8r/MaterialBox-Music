@@ -13,7 +13,7 @@ import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
 import androidx.credentials.exceptions.domerrors.SecurityError
 import androidx.credentials.exceptions.publickeycredential.GetPublicKeyCredentialDomException
-import app.materialbox.music.sync.SyncException
+import app.materialbox.common.SyncException
 
 @Composable
 internal fun rememberAskPasskey(): AskPasskey? {

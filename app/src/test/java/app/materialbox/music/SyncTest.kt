@@ -9,10 +9,10 @@ import app.materialbox.music.data.Playlist
 import app.materialbox.music.data.Playlists
 import app.materialbox.music.data.Song
 import app.materialbox.music.data.Spotify
-import app.materialbox.music.sync.Handover
+import app.materialbox.common.Handover
 import app.materialbox.music.sync.MusicSync
-import app.materialbox.music.sync.SyncException
-import app.materialbox.music.sync.SyncKey
+import app.materialbox.common.SyncException
+import app.materialbox.common.SyncKey
 import app.materialbox.music.sync.SyncedAddons
 import app.materialbox.music.sync.SyncedHistory
 import app.materialbox.music.sync.SyncedLikes

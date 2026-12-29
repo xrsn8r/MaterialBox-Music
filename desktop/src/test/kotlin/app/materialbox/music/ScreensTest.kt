@@ -54,12 +54,12 @@ import app.materialbox.music.ui.AppRoot
 import app.materialbox.music.ui.BackActions
 import app.materialbox.music.ui.LocalAppContainer
 import app.materialbox.music.ui.LocalBackActions
-import app.materialbox.music.ui.LocalSheetBackdrop
+import app.materialbox.common.LocalSheetBackdrop
 import app.materialbox.music.ui.MINI_HEIGHT
 import app.materialbox.music.ui.MINI_WIDTH
 import app.materialbox.music.ui.MiniPlayer
 import app.materialbox.music.ui.MusicTheme
-import app.materialbox.music.ui.SheetBackdrop
+import app.materialbox.common.SheetBackdrop
 import app.materialbox.music.ui.miniPlace
 import java.awt.Point
 import java.awt.Rectangle

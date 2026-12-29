@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import app.materialbox.common.LocalPowerSave
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.platform.LocalDensity
@@ -73,7 +74,7 @@ import app.materialbox.music.data.FoundLyrics
 import app.materialbox.music.data.LyricLine
 import app.materialbox.music.data.Lyrics
 import app.materialbox.music.data.Song
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import app.materialbox.music.player.NowPlaying
 import kotlinx.coroutines.delay
 import kotlin.math.abs

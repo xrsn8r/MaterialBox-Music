@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import app.materialbox.common.mix
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -24,7 +25,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.music.data.MusicParser
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import coil3.compose.LocalPlatformContext
 import kotlinx.coroutines.delay
 

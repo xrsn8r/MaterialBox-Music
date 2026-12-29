@@ -11,7 +11,7 @@ import app.materialbox.music.data.Album
 import app.materialbox.music.data.AppleMusic
 import app.materialbox.music.data.MusicParser
 import app.materialbox.music.data.Song
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 
 /** Finds the page on Apple Music and hands its link on. */
 @Composable

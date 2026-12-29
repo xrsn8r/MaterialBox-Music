@@ -1,5 +1,6 @@
 package app.materialbox.music.data
 
+import app.materialbox.common.attempt
 import app.materialbox.music.player.Repeat
 import app.materialbox.music.player.NowPlaying
 import kotlinx.coroutines.async

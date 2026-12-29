@@ -43,7 +43,7 @@ import app.materialbox.music.data.TopSong
 import app.materialbox.music.data.TorBox
 import app.materialbox.music.data.TorBoxException
 import app.materialbox.music.data.Unison
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import app.materialbox.music.data.mainArtist
 import app.materialbox.music.data.nameKey
 import app.materialbox.music.data.sameTitle

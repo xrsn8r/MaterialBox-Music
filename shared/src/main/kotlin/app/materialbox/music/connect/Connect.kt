@@ -1,7 +1,8 @@
 package app.materialbox.music.connect
 
+import app.materialbox.common.Account
 import app.materialbox.music.data.Song
-import app.materialbox.music.data.writeWhole
+import app.materialbox.common.writeWhole
 import app.materialbox.music.player.MusicPlayer
 import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.OwnPlayer

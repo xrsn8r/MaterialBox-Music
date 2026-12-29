@@ -1,5 +1,6 @@
 package app.materialbox.music.data
 
+import app.materialbox.common.writeWhole
 import app.materialbox.music.player.NowPlaying
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

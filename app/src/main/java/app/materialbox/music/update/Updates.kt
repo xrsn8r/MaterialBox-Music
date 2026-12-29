@@ -1,5 +1,8 @@
 package app.materialbox.music.update
 
+import app.materialbox.common.Releases
+import app.materialbox.common.Update
+import app.materialbox.common.UpdateState
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -16,7 +19,7 @@ import okhttp3.OkHttpClient
  * Updates from this app's GitHub releases. Downloads have to match the release's SHA256SUMS.txt, and
  * Android itself refuses one that isn't signed with the same key as the installed app.
  */
-class Updates(private val context: Context, http: OkHttpClient, scope: CoroutineScope) : Updater(Releases(http, ".apk", BuildConfig.VERSION_NAME), scope, looks = !BuildConfig.DEBUG) {
+class Updates(private val context: Context, http: OkHttpClient, scope: CoroutineScope) : Updater(Releases(REPO, http, ".apk", BuildConfig.VERSION_NAME), scope, looks = !BuildConfig.DEBUG) {
     /** Coming back from Android's question, the update goes on. */
     override fun appOpened() {
         val s = now.value

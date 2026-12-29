@@ -18,6 +18,8 @@ version = appVersion
 kotlin {
     jvmToolchain(21)
     sourceSets.main { kotlin.srcDir("../shared/src/main/kotlin") }
+    // Code all three of my apps use, from MaterialBox's repository (materialbox/common/README.md).
+    sourceSets.main { for (part in listOf("core", "sync", "updates", "ui", "glass", "desktop")) kotlin.srcDir("../materialbox/common/$part") }
     sourceSets.test { kotlin.srcDir("../shared/src/test/kotlin") }
 }
 sourceSets.test { resources.srcDir("../shared/src/test/resources") }

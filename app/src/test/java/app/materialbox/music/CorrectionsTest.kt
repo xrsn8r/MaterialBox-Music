@@ -11,7 +11,7 @@ import app.materialbox.music.data.RemoteFile
 import app.materialbox.music.data.SongFix
 import app.materialbox.music.data.TorBox
 import app.materialbox.music.data.corrected
-import app.materialbox.music.sync.Change
+import app.materialbox.common.Change
 import app.materialbox.music.sync.SyncedCorrections
 import java.io.File
 import java.nio.file.Files

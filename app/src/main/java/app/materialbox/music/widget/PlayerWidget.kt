@@ -28,7 +28,7 @@ import app.materialbox.music.MusicApp
 import app.materialbox.music.R
 import app.materialbox.music.data.MusicParser
 import app.materialbox.music.data.Song
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import app.materialbox.music.ui.ArtworkColors
 import app.materialbox.music.ui.Night
 import app.materialbox.music.ui.SoftArt

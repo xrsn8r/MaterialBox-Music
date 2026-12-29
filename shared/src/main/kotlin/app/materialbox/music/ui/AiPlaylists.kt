@@ -47,7 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.music.data.AiModel
 import app.materialbox.music.data.OpenRouter
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import kotlinx.coroutines.launch
 
 private val Ideas = listOf("Something calm for a late evening", "Energy for a workout", "More like my liked songs", "A long night drive", "Albums I haven't played lately")

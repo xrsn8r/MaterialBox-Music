@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import app.materialbox.common.LocalPowerSave
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
@@ -20,7 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.music.data.Album
 import app.materialbox.music.data.MusicParser
 import app.materialbox.music.data.Song
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import java.io.File
 
 /**

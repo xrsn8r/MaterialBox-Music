@@ -1,0 +1,24 @@
+# MB Music's own startup and browsing paths, compiled ahead of time on install (the libraries
+# ship their own rules). Profileinstaller applies these on sideloaded installs too.
+HSPLapp/materialbox/music/MainActivity;->**(**)**
+HSPLapp/materialbox/music/MusicApp;->**(**)**
+HSPLapp/materialbox/music/AppContainer;->**(**)**
+HSPLapp/materialbox/music/CoreContainer;->**(**)**
+HSPLapp/materialbox/music/data/**;->**(**)**
+HSPLapp/materialbox/music/player/**;->**(**)**
+HSPLapp/materialbox/music/ui/**;->**(**)**
+HSPLapp/materialbox/music/sync/**;->**(**)**
+HSPLapp/materialbox/music/connect/**;->**(**)**
+HSPLapp/materialbox/music/update/**;->**(**)**
+HSPLapp/materialbox/common/**;->**(**)**
+Lapp/materialbox/music/MainActivity;
+Lapp/materialbox/music/MusicApp;
+Lapp/materialbox/music/AppContainer;
+Lapp/materialbox/music/CoreContainer;
+Lapp/materialbox/music/data/**;
+Lapp/materialbox/music/player/**;
+Lapp/materialbox/music/ui/**;
+Lapp/materialbox/music/sync/**;
+Lapp/materialbox/music/connect/**;
+Lapp/materialbox/music/update/**;
+Lapp/materialbox/common/**;

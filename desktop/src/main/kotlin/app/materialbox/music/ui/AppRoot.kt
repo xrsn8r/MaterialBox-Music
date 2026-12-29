@@ -1,5 +1,9 @@
 package app.materialbox.music.ui
 
+import app.materialbox.common.LocalWindowChrome
+import app.materialbox.common.ResizeEdges
+import app.materialbox.common.WindowButtons
+import app.materialbox.common.windowDrag
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.animation.AnimatedContent

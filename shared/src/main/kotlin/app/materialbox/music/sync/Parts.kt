@@ -1,5 +1,9 @@
 package app.materialbox.music.sync
 
+import app.materialbox.common.Change
+import app.materialbox.common.Changes
+import app.materialbox.common.Id
+import app.materialbox.common.Synced
 import app.materialbox.music.data.Addon
 import app.materialbox.music.data.Addons
 import app.materialbox.music.data.AlbumFix

@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import app.materialbox.common.LocalPowerSave
 import androidx.compose.foundation.layout.width
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState

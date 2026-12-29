@@ -63,7 +63,7 @@ import app.materialbox.music.data.Owned
 import app.materialbox.music.data.Release
 import app.materialbox.music.data.Song
 import app.materialbox.music.data.TopSong
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import app.materialbox.music.data.mainArtist
 import app.materialbox.music.data.nameKey
 import coil3.compose.AsyncImage

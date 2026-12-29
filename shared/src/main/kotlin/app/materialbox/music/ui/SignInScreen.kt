@@ -33,7 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.materialbox.music.data.SignInCode
 import app.materialbox.music.data.TorBoxException
-import app.materialbox.music.data.attempt
+import app.materialbox.common.attempt
 import kotlinx.coroutines.delay
 
 /** Asks for a code, then waits until it's been entered on TorBox's page. */
