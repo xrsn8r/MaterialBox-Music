@@ -143,7 +143,7 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
             val wide = maxWidth > maxHeight
             var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
             val glow = remember { ClipGlow() }
-            Box(Modifier.fillMaxSize()) { if (style == PlayerStyle.SPOTIFY) SolidBackdrop(seed) else Backdrop(cover, glow) }
+            Box(Modifier.fillMaxSize()) { when (style) { PlayerStyle.SPOTIFY -> SolidBackdrop(seed); PlayerStyle.TIDAL -> BlobBackdrop(cover, seed, now.playing && sheet.shown); else -> Backdrop(cover, glow) } }
             val frame = Modifier.fillMaxSize().belowStatusBar().navigationBarsPadding()
             val title: @Composable (Modifier, Boolean, Song) -> Unit = { m, large, of -> SongTitle(now, of, state.album(of.albumId), sheet, actions, large, wide, { finding = true }, { sleep = true }, { equalizer = true }, m) }
             val swipe = rememberSongSwipe(song)
@@ -214,11 +214,9 @@ private fun Backdrop(cover: String?, glow: ClipGlow) = Box(Modifier.fillMaxSize(
     }
     val amount = glow.amount()
     glow.Light(amount)
-    val style = LocalPlayerStyle.current
     Box(Modifier.fillMaxSize().drawBehind {
         // The cover melts into its own colours, and those into black.
-        val from = if (style.fills) 0.1f else 0.62f
-        drawRect(Brush.verticalGradient(0f to Night.copy(alpha = from), 0.5f to Night.copy(alpha = from + 0.12f), 1f to Color.Black.copy(alpha = 0.9f)), alpha = 1f - 0.4f * amount.value)
+        drawRect(Brush.verticalGradient(0f to Night.copy(alpha = 0.1f), 0.5f to Night.copy(alpha = 0.22f), 1f to Color.Black.copy(alpha = 0.9f)), alpha = 1f - 0.4f * amount.value)
     })
 }
 

@@ -1,5 +1,7 @@
 package app.materialbox.music
 
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.test.hasAnyAncestor
 import org.junit.Assert.assertNull
 import kotlinx.coroutines.runBlocking
@@ -1279,6 +1281,46 @@ class ScreensTest {
             else compose.onNode(hasContentDescription("Lyrics") or hasText("Lyrics")).performClick(); look()
         }
         style(PlayerStyle.MB)
+    }
+
+    @Test fun blobsMoveOnlyWhileMusicPlays() {
+        container.scope.launch { container.signIn("tok") }
+        until { container.library.state.value.albums.size == names.size }
+        val album = container.library.state.value.albums[1]
+        // A cover of its own: another test may have left a plain one, which has only one colour.
+        val file = container.library.coverFile(container.library.keyOf(album)); kotlinx.coroutines.runBlocking { container.library.cover(album) }
+        val bitmap = android.graphics.Bitmap.createBitmap(300, 300, android.graphics.Bitmap.Config.ARGB_8888)
+        android.graphics.Canvas(bitmap).apply { drawColor(0xFF1B1030.toInt()); val p = android.graphics.Paint(); p.color = 0xFFFF3EA5.toInt(); drawRect(60f, 60f, 150f, 240f, p); p.color = 0xFF3E7BFF.toInt(); drawRect(150f, 60f, 240f, 150f, p) }
+        file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 95, it) }
+        fun play(on: Boolean) = container.own.pretend(NowPlaying(album.songs.map { it.id }, 1, durationMs = 224_000, playing = on), positionMs = 29_000)
+        play(true)
+        compose.mainClock.autoAdvance = false
+        show {
+            val sheet = rememberPlayerSheet(); LaunchedEffect(Unit) { sheet.open.snapTo(1f) }
+            val now by container.player.now.collectAsState()
+            androidx.compose.runtime.CompositionLocalProvider(app.materialbox.music.ui.LocalFrames provides { f -> androidx.compose.runtime.withFrameNanos(f) }) { Box { NowPlayingPage(now, container.library.state.collectAsState().value.songs.getValue(now.queue[now.index]), sheet, 2673f, Actions({}, {}, { _, _, _ -> })) } }
+        }
+        fun look(ms: Int) = repeat(ms / 100) { compose.mainClock.advanceTimeBy(100); Thread.sleep(8); shadowOf(Looper.getMainLooper()).idle() }
+        until { compose.mainClock.advanceTimeBy(100); container.library.coverFile(album.id).exists() }
+        // The edge of the page beside the cover, where only the blobs are.
+        fun picture(): IntArray { val b = compose.onRoot().captureToImage().asAndroidBitmap().copy(android.graphics.Bitmap.Config.ARGB_8888, false); return IntArray(60 * 60) { i -> b.getPixel(b.width * (i % 60 * 5) / 6000, b.height * (22 + i / 60 * 20 / 60) / 100) } }
+        fun changed(ms: Int): Int { val a = picture(); look(ms); val b = picture(); return a.indices.count { a[it] != b[it] } }
+        container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.TIDAL) }; until { look(100); container.settings.prefs.value?.playerStyle == PlayerStyle.TIDAL }
+        play(true); look(3_000); shot("motion-tidal-1"); val moving = changed(4_000); shot("motion-tidal-2")
+        assertTrue("They move: $moving", moving > 300); look(20_000); shot("motion-tidal-3")
+        play(false); look(3_000); assertEquals("They rest while paused", 0, changed(2_000))
+        container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.MB) }; until { look(100); container.settings.prefs.value?.playerStyle == PlayerStyle.MB }
+    }
+
+    /** White text has to stay readable wherever a blob drifts. */
+    @Test fun blobsAreTheCoversColoursButDark() {
+        fun of(vararg c: Long) = app.materialbox.music.ui.BlobColors.of(app.materialbox.music.ui.Pixels(IntArray(40 * 40) { i -> c[i / 40 * c.size / 40].toInt() }, 40, 40))!!
+        fun Color.contrast() = 1.05f / (luminance() + 0.05f)
+        for (cover in listOf(of(0xFFFFFFFF), of(0xFF000000), of(0xFFFFE600, 0xFF00E5FF, 0xFFFF2BD6), of(0xFF101010, 0xFF101010, 0xFF101010, 0xFFFF3EA5), of(0xFF8E8E8E, 0xFFD8D8D8))) {
+            assertEquals(6, cover.size); cover.forEach { assertTrue("$it ${it.contrast()}", it.contrast() >= 5f) }
+        }
+        val pink = of(0xFF101010, 0xFF101010, 0xFF101010, 0xFFFF3EA5)
+        assertTrue("A little pink on black still counts: ${pink.map { Integer.toHexString(it.toArgb()) }}", pink[0].let { it.red > it.green * 2 })
     }
 
     /** The line above the title follows the song, and says what it can when there's nothing to follow. */
