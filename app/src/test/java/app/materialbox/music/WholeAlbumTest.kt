@@ -1,5 +1,9 @@
 package app.materialbox.music
 
+import app.materialbox.music.data.Fixes
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CompletableDeferred
 import app.materialbox.music.data.AddonAlbum
 import app.materialbox.music.data.Addons
 import app.materialbox.music.data.Album
@@ -94,6 +98,23 @@ class WholeAlbumTest {
     }
 
     /** There's no album called "Harbour": it's a song on "Night Bus". */
+    /** Leaving the page just as an album's real name was read: the name still arrives. */
+    @Test fun aNameIsShownEvenWhenThePageWasLeft() = runBlocking {
+        val box = FakeTorBox { path, _, _ -> if (path.endsWith("/mylist") && !path.contains("web") && !path.contains("usenet")) ok("""[{"id":1,"name":"Ivy Lane - Night Bus","download_type":"torrent","created_at":"2026-01-01","cached":true,"files":[{"id":0,"name":"Ivy Lane - Night Bus/01 - Harbour.flac","size":9},{"id":1,"name":"Ivy Lane - Night Bus/02 - Transfer.flac","size":9}]}]""") else if (path.endsWith("/mylist")) ok("[]") else no(404, "NOT_FOUND") }
+        val scope = CoroutineScope(Dispatchers.Default)
+        val building = CompletableDeferred<Unit>(); val go = CountDownLatch(1); var hold = false
+        val library = MusicLibrary(Files.createTempDirectory("left").toFile(), TorBox(OkHttpClient(), box.url) { "t" }, scope, { ReadTags(Tags(album = "Night Bus (Remastered)"), byteArrayOf(7)) }, { ByteArray(1) }, { it },
+            fixes = { if (hold) { building.complete(Unit); go.await() }; Fixes() })
+        withTimeout(10_000) { library.refresh() }
+        val album = library.state.value.albums.single(); assertEquals("Night Bus", album.title)
+        hold = true
+        val page = launch(Dispatchers.IO) { library.cover(album) }
+        building.await(); page.cancel(); hold = false; go.countDown(); page.join()
+        withTimeout(10_000) { library.cover(library.state.value.albums.single()) }
+        assertEquals("Night Bus (Remastered)", library.state.value.albums.single().title)
+        scope.cancel(); box.close()
+    }
+
     @Test fun aLoneSongGetsTheCoverOfItsAlbum() = runBlocking {
         val box = FakeTorBox { path, q, _ -> when {
             path.startsWith("/pic") -> 200 to "right".toByteArray()

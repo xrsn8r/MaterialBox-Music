@@ -5,6 +5,7 @@ import app.materialbox.common.writeWhole
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -179,7 +180,8 @@ class MusicLibrary(
         return d.copy(files = d.files.filter { ext(it) in MusicParser.AUDIO || ext(it) in setOf("jpg", "jpeg", "png", "webp") })
     }
 
-    private suspend fun publish() {
+    /** Finishes even when the page that asked is gone: what it shows was already remembered, so nobody would do it again. */
+    private suspend fun publish() = withContext(NonCancellable) {
         val albums = withContext(Dispatchers.Default) { build(downloads, tags).corrected(fixes()) }
         _state.update { it.copy(albums = albums, loaded = true) }
     }
@@ -221,8 +223,8 @@ class MusicLibrary(
             val now = if (before?.guessed == true && read.tags.album == null) before.copy(durationMs = read.tags.durationMs.takeIf { it > 0 } ?: before.durationMs) else read.tags
             if (before != now) {
                 tags = tags + (songId to now)
-                publish()
                 saveTagsSoon()
+                publish()
             }
         }
         if (read.picture != null && !coverFile(coverKey(song)).exists()) save(coverKey(song), read.picture)
