@@ -343,6 +343,7 @@ private fun StorageSettings() {
     DownloadFolder()
     if (isPhone) Setting("Only on Wi-Fi", "Downloads and moving covers wait until you're on Wi-Fi", prefs?.wifiOnly == true) { container.settings.setWifiOnly(it) }
     if (saved.isNotEmpty()) FilledTonalButton({ removeAll = true }) { Text("Remove all downloads") }
+    ExportSetting()
     Part("Played songs")
     Note("They're kept for a while, so playing them again uses no data. Using ${fileSize(cached)} of up to 2 GB.")
     if (cached > 0) FilledTonalButton({ container.scope.launch { withContext(Dispatchers.IO) { container.clearCache() }; cleared++ } }) { Text("Clear") }

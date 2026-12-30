@@ -349,7 +349,11 @@ class ScreensTest {
     }
 
     @Test fun makingAPlaylist() {
-        show { AppRoot(signedIn = true) }
+        val table = java.io.File.createTempFile("playlist", ".csv"); var asked = ""
+        val system = object : androidx.activity.result.ActivityResultRegistryOwner { override val activityResultRegistry = object : androidx.activity.result.ActivityResultRegistry() {
+            override fun <I, O> onLaunch(requestCode: Int, contract: androidx.activity.result.contract.ActivityResultContract<I, O>, input: I, options: androidx.core.app.ActivityOptionsCompat?) { asked = "$input"; dispatchResult(requestCode, android.app.Activity.RESULT_OK, android.content.Intent().setData(android.net.Uri.fromFile(table))) }
+        } }
+        show { androidx.compose.runtime.CompositionLocalProvider(androidx.activity.compose.LocalActivityResultRegistryOwner provides system) { AppRoot(signedIn = true) } }
         signIn()
         fun text(t: String) = compose.onAllNodesWithText(t).onLast()
         fun wait(t: String) = until { compose.waitForIdle(); compose.mainClock.advanceTimeBy(100); compose.onAllNodesWithText(t).fetchSemanticsNodes().isNotEmpty() }
@@ -383,6 +387,8 @@ class ScreensTest {
         assertEquals(listOf(before[1], before[2], before[0]) + before.drop(3), titles())
         compose.onNodeWithContentDescription("Remove ${before[1]}").performClick(); settle(); assertEquals(listOf(before[2], before[0]) + before.drop(3), titles())
         text("Done").performClick(); settle(); compose.onNodeWithContentDescription("Playlist options").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Playlist options").performClick(); settle(); shot("playlist-menu"); text("Export to CSV").performClick()
+        until { compose.waitForIdle(); table.length() > 0 }; assertEquals("Late trains.csv", asked); assertEquals(titles(), table.readLines().drop(1).map { if (it[0] == '"') it.drop(1).substringBefore('"') else it.substringBefore(',') })
     }
 
     @Test fun whatWasListenedTo() {

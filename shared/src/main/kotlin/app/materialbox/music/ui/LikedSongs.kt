@@ -63,7 +63,8 @@ fun LikedScreen(padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
     CoverPage(
         covers, padding, onBack,
         art = { m -> if (covers.isEmpty()) LikedCover(m, RectangleShape, 104.dp) else MixCard(covers, m, RectangleShape) { Badge(Icons.Rounded.Star, MaterialShapes.Cookie9Sided.toShape(), 104.dp, Modifier.align(Alignment.Center)) } },
-                head = {
+        buttons = { ExportMenu("Liked Songs", liked) },
+        head = {
             PageTitle("Liked Songs")
             if (songs.isEmpty()) Message("No liked songs yet", "Tap the star on the player, and the song goes here.")
             else Text(songsAndLength(songs.map { it.first }), Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
