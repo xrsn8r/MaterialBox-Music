@@ -102,8 +102,8 @@ class ScreensTest {
             path.endsWith("/controltorrent") -> { removed += ex.requestBody.readBytes().decodeToString(); ok("null") }
             path == "/search/album" && "Small Weather" in q["q"]!! -> 200 to """{"data":[${(1..5).joinToString(",") { """{"id":$it,"title":"Small Weather","nb_tracks":${10 + it},"artist":{"name":"Ivy Lane"},"md5_image":"a","cover_medium":"$url/cdn/$it/50","cover_xl":"$url/cdn/$it/50"}""" }}]}"""
             path == "/album/1/tracks" -> 200 to """{"data":[${(tracks + "Paper Lanterns" + "Closing Time").joinToString(",") { """{"title":"$it"}""" }}]}"""
-            path == "/search" && ("Paper Boats" in q["q"]!! || "Lantern" in q["q"]!!) -> (if ("Lantern" in q["q"]!!) "Lantern" to 6 else "Paper Boats" to 2).let { (t, c) -> 200 to """{"data":[{"title":"$t","artist":{"name":"The Meadowlarks"},"album":{"title":"$t","md5_image":"a","cover_xl":"$url/cdn/$c/50"}}]}""" }
-            path == "/search" -> 200 to """{"data":[]}"""
+            path == "/search" && "Meadowlarks" in q["q"].orEmpty() && ("Paper Boats" in q["q"]!! || "Lantern" in q["q"]!!) -> (if ("Lantern" in q["q"]!!) "Lantern" to 6 else "Paper Boats" to 2).let { (t, c) -> 200 to """{"data":[{"title":"$t","artist":{"name":"The Meadowlarks"},"album":{"title":"$t","md5_image":"a","cover_xl":"$url/cdn/$c/50"}}]}""" }
+            path == "/search" && "Meadowlarks" in q["q"].orEmpty() -> 200 to """{"data":[]}"""
             path == "/search/artist" || path == "/search/album" -> 200 to """{"data":[]}"""
             else -> no(404, "NOT_FOUND")
         }
@@ -413,8 +413,7 @@ class ScreensTest {
         onNodeWithContentDescription("Queue").tap(this); waitForIdle(); Thread.sleep(700); shot("player-queue")
         assertTrue(runOnUiThread { back.back() }); waitForIdle(); Thread.sleep(300); shot("player")
         assertTrue(runOnUiThread { back.back() }); waitForIdle()
-        onNodeWithContentDescription("Lyrics").tap(this); waitForIdle(); Thread.sleep(700); shot("player-lyrics")
-        onNodeWithText(words[4]).assertExists()
+        onNodeWithContentDescription("Lyrics").tap(this); waitUntil("the lyrics", 15_000) { onAllNodesWithText(words[4]).fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(700); shot("player-lyrics")
     }
 
     @Test fun playingOnThePhone() = shown { app, back ->
