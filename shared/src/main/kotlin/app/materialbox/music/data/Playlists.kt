@@ -165,7 +165,11 @@ class Playlists(
 
     suspend fun update(id: String) {
         // One at a time: each changes the same playlist.
-        _all.value.firstOrNull { it.id == id }?.sources?.forEach { import("spotify:playlist:${it.id}", id.takeIf { _ -> _all.value.first { p -> p.id == id }.sources.size > 1 }) }
+        _all.value.firstOrNull { it.id == id }?.sources?.forEach {
+            // Deleted while it was being read.
+            val now = _all.value.firstOrNull { p -> p.id == id } ?: return
+            import("spotify:playlist:${it.id}", id.takeIf { now.sources.size > 1 })
+        }
     }
 
     val hasRoom get() = _all.value.count { it.pinned == true } < MAX_PINNED
