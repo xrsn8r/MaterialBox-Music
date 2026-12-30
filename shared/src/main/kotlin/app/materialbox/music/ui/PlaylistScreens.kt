@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import app.materialbox.music.data.Csv
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -265,6 +266,7 @@ private fun PlaylistMenu(p: Playlist, onEdit: () -> Unit, onGone: () -> Unit) = 
     var renaming by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
+    val save = rememberSaveCsv()
     FilledTonalIconButton({ open = true }) { Icon(Icons.Rounded.MoreVert, "Playlist options") }
     GlassMenu(open, { open = false }) {
         PinItem(p) { open = false }
@@ -276,6 +278,7 @@ private fun PlaylistMenu(p: Playlist, onEdit: () -> Unit, onGone: () -> Unit) = 
         }, enabled = !busy, leadingIcon = { Icon(Icons.Rounded.Refresh, null) })
         if (p.sources.isNotEmpty()) DropdownMenuItem({ Text("Add another Spotify link") }, { open = false; adding = true }, leadingIcon = { Icon(Icons.Rounded.Add, null) })
         if (p.unsure.isNotEmpty()) DropdownMenuItem({ Text("Look for missing songs again") }, { open = false; container.playlists.lookAgain(p.id) }, leadingIcon = { Icon(Icons.Rounded.Search, null) })
+        ExportItem(p.name, Csv.of(p), save) { open = false }
         DropdownMenuItem({ Text("Delete playlist") }, { open = false; deleting = true }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
     }
     if (deleting) AlertDialog(

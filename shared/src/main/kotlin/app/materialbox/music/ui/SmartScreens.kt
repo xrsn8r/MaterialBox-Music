@@ -156,7 +156,7 @@ internal fun SmartScreen(smart: Smart, padding: PaddingValues, actions: Actions,
     CoverPage(
         covers, padding, onBack,
         art = { m -> SmartCover(smart, all, state, m, RectangleShape, 104.dp, titled = false) },
-        buttons = { if (songs.isNotEmpty()) AddToPlaylistButton(songs) },
+        buttons = { if (songs.isNotEmpty()) AddToPlaylistButton(songs); ExportMenu(smart.title, songs) },
         head = {
             PageTitle(smart.title)
             Text(smart.about, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

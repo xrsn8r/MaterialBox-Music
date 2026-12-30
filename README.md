@@ -24,6 +24,7 @@ A music player for Android and Windows, for the music in your own [TorBox](https
 - **Correct what's wrong:** change a song's or an album's title, artist, year or cover from its menu. Covers come from Deezer or your own pictures. Your files stay as they are, and corrections sync.
 - **Clean up:** finds albums you have twice, ones with missing songs and ones without an artist or cover. You can remove a copy from TorBox, and your stars and playlists go on with the one you keep. It's under **Settings → TorBox**.
 - **Share with Apple Music:** send a song or album as a link to its page there, from its menu. It's found by barcode on Deezer and Apple, without an account.
+- **Take your playlists along:** save a playlist as a CSV file from its menu, or all of them at once under **Settings → Downloads and storage**, for a spreadsheet or another music service. Only on Android.
 - **Playlists that fill themselves:** what's on repeat, your most played, what's new, what you haven't heard in a while and what you've never played. They're on Home and in the library.
 - **Your year in music:** how long you listened, your top artists, songs and albums, and when you listen most, with a card to share. Home shows it in December and January, and the listening history has every year.
 - **Even volume:** quiet and loud songs play about equally loud. The app uses what a file says about its loudness, or measures a song the first time it plays. An album keeps its own quiet and loud songs. Turn it off under **Settings → Playback**.

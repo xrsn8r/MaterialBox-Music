@@ -1,5 +1,8 @@
 package app.materialbox.music.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import app.materialbox.music.data.Csv
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.music.player.UsbSound
 import java.text.DecimalFormat
@@ -250,3 +253,20 @@ internal fun UsbSetting(on: Boolean) {
 
 @Composable
 internal fun rememberPowerSave(): Boolean = app.materialbox.common.rememberPowerSave()
+
+/** Asks where to save the table, and writes it there. */
+@Composable
+internal fun rememberSaveCsv(): ((name: String, rows: List<Csv.Row>) -> Unit)? {
+    val context = LocalContext.current; val toast = rememberToast(); val scope = LocalAppContainer.current.scope
+    // The app can be closed for memory while the system's page is open, and then there's nothing to write any more.
+    var rows by remember { mutableStateOf<List<Csv.Row>?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+        val all = rows; rows = null
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val done = all != null && attempt { withContext(Dispatchers.IO) { context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(Csv.write(all).toByteArray()) } } }.isSuccess
+            toast(if (done) "Saved with ${songCount(all.size)}" else "The file couldn't be saved. Try again")
+        }
+    }
+    return { name, all -> rows = all; if (runCatching { save.launch(Csv.fileName(name)) }.isFailure) toast("This phone has no app to save files with") }
+}

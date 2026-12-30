@@ -304,3 +304,6 @@ internal fun WindowSetting() {
 @Composable internal fun ContinueWithAccount() = Unit
 @Composable internal fun SharedKey() = Unit
 @Composable internal fun rememberFilm(film: Film): (() -> Unit)? = null
+
+/** Only on Android. */
+@Composable internal fun rememberSaveCsv(): ((name: String, rows: List<app.materialbox.music.data.Csv.Row>) -> Unit)? = null
