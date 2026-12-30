@@ -1,5 +1,8 @@
 package app.materialbox.music.ui
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Box
+import app.materialbox.music.data.AppStyle
 import app.materialbox.common.pureBlack
 import kotlinx.coroutines.delay
 import androidx.compose.ui.unit.IntSize
@@ -58,7 +61,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -109,7 +111,7 @@ fun SettingsScreen(padding: PaddingValues, scroll: ScrollState = rememberScrollS
     Column(Modifier.fillMaxSize().verticalScroll(scroll).wrapContentWidth().widthIn(max = 720.dp).belowStatusBar().padding(horizontal = 16.dp).padding(padding)) {
         ScreenTitle("Settings") { FamilyApps(sync.profile) }
         listOf(
-            Group("Appearance", Icons.Rounded.Palette, listOfNotNull(prefs?.theme?.label, "Pure black".takeIf { prefs?.pureBlack == true }).joinToString()) { LookSettings() },
+            Group("Appearance", Icons.Rounded.Palette, if (prefs?.style == AppStyle.GLASS) AppStyle.GLASS.label else listOfNotNull(prefs?.theme?.label, "Pure black".takeIf { prefs?.pureBlack == true }).joinToString()) { LookSettings() },
             Group("TorBox", Icons.Rounded.CloudQueue, if (library.refreshing) "Looking for new music…" else library.error ?: airlock.problem ?: libraryLine(library)) { TorBoxSettings(onStartFresh, onCleanUp) },
             Group("Addons", Icons.Rounded.Extension, when {
                 addons.isEmpty() -> "None yet"
@@ -152,7 +154,8 @@ private fun Folder(group: Group) {
             }.heightIn(min = 68.dp).padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            Icon(group.icon, null, tint = MaterialTheme.colorScheme.primary)
+            if (LocalLiquidGlass.current) Box(Modifier.size(36.dp).background(MaterialTheme.colorScheme.surfaceContainerHighest, MaterialTheme.shapes.medium), Alignment.Center) { Icon(group.icon, null, Modifier.size(20.dp)) }
+            else Icon(group.icon, null, tint = MaterialTheme.colorScheme.primary)
             Column(Modifier.weight(1f)) {
                 Text(group.title, style = MaterialTheme.typography.titleMedium)
                 Text(group.line, style = MaterialTheme.typography.bodyMedium, color = if (group.alert) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -316,10 +319,17 @@ private val ThemeMode.label get() = name.lowercase().replaceFirstChar(Char::uppe
 private fun LookSettings() {
     val container = LocalAppContainer.current
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ThemeMode.entries.forEach { m -> FilterChip(prefs?.theme == m, { container.scope.launch { container.settings.setTheme(m) } }, { Text(m.label) }, shape = CircleShape) }
+    if (isPhone) {
+        Text("App style", style = MaterialTheme.typography.bodyLarge)
+        AppStylePicker(prefs?.style) { container.scope.launch { container.settings.setStyle(it) } }
     }
-    Setting("Pure black", "In dark mode", prefs?.pureBlack == true) { container.settings.setPureBlack(it) }
+    if (prefs?.style == AppStyle.GLASS) Note("Always dark, with pure black behind everything. Only this device changes.")
+    else {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ThemeMode.entries.forEach { m -> FilterChip(prefs?.theme == m, { container.scope.launch { container.settings.setTheme(m) } }, { Text(m.label) }, shape = CircleShape) }
+        }
+        Setting("Pure black", "In dark mode", prefs?.pureBlack == true) { container.settings.setPureBlack(it) }
+    }
     if (isPhone) {
         Text("Player style", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyLarge)
         Note("For the full player on this device")
@@ -363,7 +373,7 @@ internal fun Setting(title: String, note: String, on: Boolean, change: suspend (
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Column(Modifier.weight(1f)) { Text(title, style = MaterialTheme.typography.bodyLarge); Note(note) }
-        Switch(on, null)
+        AppSwitch(on, null)
     }
 }
 

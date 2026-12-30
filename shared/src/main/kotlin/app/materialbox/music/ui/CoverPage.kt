@@ -48,7 +48,7 @@ internal const val PHOTO_TALL = 1.42f
 @Composable
 internal fun CoverPage(
     covers: List<String>, padding: PaddingValues, onBack: () -> Unit, tall: Float = COVER_TALL, /** The picture is still being looked up, so it gets its room already. */ hold: Boolean = false,
-    art: @Composable (Modifier) -> Unit, buttons: @Composable RowScope.() -> Unit = {}, head: @Composable ColumnScope.() -> Unit, songs: LazyListScope.() -> Unit,
+    art: @Composable (Modifier) -> Unit, buttons: (@Composable RowScope.() -> Unit)? = null, head: @Composable ColumnScope.() -> Unit, songs: LazyListScope.() -> Unit,
 ) {
     val look = rememberLook(covers.firstOrNull())
     val window = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.let { androidx.compose.ui.unit.DpSize(it.width.toDp(), it.height.toDp()) } }
@@ -65,7 +65,7 @@ internal fun CoverPage(
                     if (upright) Box(Modifier.fillMaxWidth().height(side).clipToBounds(), contentAlignment = Alignment.Center) { if (covers.isNotEmpty()) art(Modifier.requiredSize(side).melt(0.46f, 0.98f).veiled(0.74f)) }
                     else if (covers.isNotEmpty()) art(Modifier.align(Alignment.TopEnd).padding(end = (padding.farSide - Under).coerceAtLeast(0.dp)).size(side).meltSideways(both = padding.farSide > 0.dp))
                     Row(Modifier.besides(padding).belowStatusBar().padding(start = 16.dp, top = 12.dp, end = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        OverCover { BackButton(onBack); Row(horizontalArrangement = Arrangement.spacedBy(4.dp), content = buttons) }
+                        OverCover { BackButton(onBack); if (buttons != null) HeadButtons { Row(horizontalArrangement = Arrangement.spacedBy(if (LocalLiquidGlass.current) 0.dp else 4.dp), content = buttons) } }
                     }
                     val text = Modifier.besides(padding).fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
                     if (upright) Column(text.padding(top = side * (if (tall > COVER_TALL) 0.7f else 0.72f))) { head() }

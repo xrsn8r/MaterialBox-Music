@@ -92,7 +92,7 @@ private fun SmartCover(smart: Smart, songs: List<SmartSong>, state: LibraryState
 private fun CardText(icon: ImageVector, shape: Shape, title: String, line: String?, badge: Dp = 44.dp) = Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.SpaceBetween) {
     Badge(icon, shape, badge)
     Column {
-        Text(title, style = MaterialTheme.typography.titleMedium.copy(fontFamily = AppFont), maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (line != null) Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

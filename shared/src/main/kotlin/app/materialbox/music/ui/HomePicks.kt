@@ -220,8 +220,9 @@ internal fun FrontTheme(front: Front, content: @Composable () -> Unit) {
 
     // Every step redraws everything that uses the theme, so the finger gets a few of them and not one for each frame.
     val step by remember(front) { derivedStateOf { (abs(front.offset) * STEPS).roundToInt() } }
-    val from = front.look?.scheme ?: base
-    val to = front.coming?.let { front.looks[it.id] }?.scheme ?: from
+    // Liquid glass has colours of its own.
+    val from = if (LocalLiquidGlass.current) base else front.look?.scheme ?: base
+    val to = if (LocalLiquidGlass.current) base else front.coming?.let { front.looks[it.id] }?.scheme ?: from
     val scheme = remember(from, to, step) { if (step == 0) from else if (step == STEPS) to else mix(from, to, step / STEPS.toFloat()) }
     MaterialExpressiveTheme(colorScheme = scheme, motionScheme = MaterialTheme.motionScheme, shapes = MaterialTheme.shapes, typography = MaterialTheme.typography, content = content)
 }

@@ -4,6 +4,9 @@ import kotlinx.serialization.Serializable
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** How the whole app looks and moves. */
+enum class AppStyle(val label: String) { MATERIAL("Material"), GLASS("Liquid glass") }
+
 /** How the full player looks: the app's own style, and those of other apps. */
 enum class PlayerStyle(val label: String) { MB("MB Music"), SPOTIFY("Spotify"), TIDAL("Tidal"), APPLE("Apple Music") }
 

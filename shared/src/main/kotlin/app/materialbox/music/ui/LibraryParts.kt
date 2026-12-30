@@ -84,7 +84,7 @@ internal fun NoLibrary(state: LibraryState, actions: Actions) {
 }
 
 @Composable
-fun RowTitle(text: String) = Text(text, Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
+fun RowTitle(text: String) = Text(text, if (LocalLiquidGlass.current) Modifier.padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 14.dp) else Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.titleLarge)
 
 @Composable
 internal fun AlbumRow(title: String, albums: List<Album>, actions: Actions) = Column(Modifier.padding(bottom = 8.dp)) {

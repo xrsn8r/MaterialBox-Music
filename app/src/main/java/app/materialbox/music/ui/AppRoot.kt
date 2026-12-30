@@ -56,6 +56,7 @@ private val tabs = listOf(
     LibraryRoute to DockItem("Library", Icons.Outlined.LibraryMusic, Icons.Rounded.LibraryMusic),
     SettingsRoute to DockItem("Settings", Icons.Outlined.Settings, Icons.Rounded.Settings),
 )
+private val glassTabs = listOf(tabs[0], tabs[2])
 
 @Composable
 fun AppRoot(signedIn: Boolean) {
@@ -88,7 +89,7 @@ private fun Player(app: AppNav) {
             }
         }
     }
-    val haze = rememberHazeState()
+    val haze = rememberHazeState(); val glass = LocalLiquidGlass.current
     val sheet = rememberPlayerSheet()
     val now by container.player.now.collectAsStateWithLifecycle()
     val library by container.library.state.collectAsStateWithLifecycle()
@@ -99,7 +100,7 @@ private fun Player(app: AppNav) {
 
     val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val keys = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-    val padding = PaddingValues(bottom = inset + dockHeight(searching || song != null) + 20.dp)
+    val padding = PaddingValues(bottom = inset + (if (glass) liquidDockHeight(song != null) else dockHeight(searching || song != null)) + 20.dp)
     AskToNotify()
     SkippedNotice()
     OfferAccount()
@@ -119,11 +120,16 @@ private fun Player(app: AppNav) {
 
         val focus = LocalFocusManager.current
         val typing = searching && keys > inset
-        Dock(
-            tabs.map { it.second }, tab, { focus.clearFocus(); app.go(tabs[it].first) }, haze, folded || typing,
-            Modifier.align(Alignment.BottomCenter).padding(start = DockMargin, end = DockMargin, bottom = (if (typing) keys else inset) + DockMargin),
+        val place = Modifier.align(Alignment.BottomCenter).padding(start = DockMargin, end = DockMargin, bottom = (if (typing) keys else inset) + DockMargin)
+        val search: @Composable () -> Unit = { DockSearch(app.query, { app.query = it }, { focus.clearFocus(); app.searched() }, song?.takeIf { typing || !glass }?.let { { DockCover(it, sheet) } }, line = !glass) }
+        // Settings opens from Home there.
+        if (glass) LiquidDock(
+            glassTabs.map { it.second }, glassTabs.indexOfFirst { destination?.hasRoute(it.first::class) == true }, { focus.clearFocus(); app.go(glassTabs[it].first) }, haze, folded, searching, { folded = false }, { app.go(SearchRoute) }, place,
+            field = search, player = song?.takeIf { !typing }?.let { { small -> DockPlayer(now, it, sheet, height, liquid = true, small = small) } },
+        ) else Dock(
+            tabs.map { it.second }, tab, { focus.clearFocus(); app.go(tabs[it].first) }, haze, folded || typing, place,
             top = when {
-                searching -> ({ DockSearch(app.query, { app.query = it }, { focus.clearFocus(); app.searched() }, song?.let { { DockCover(it, sheet) } }) })
+                searching -> search
                 song != null -> ({ DockPlayer(now, song, sheet, height) })
                 else -> null
             },

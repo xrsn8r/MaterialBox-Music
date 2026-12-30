@@ -1,5 +1,8 @@
 package app.materialbox.music.ui
 
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
+import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -79,7 +82,7 @@ import com.materialkolor.hct.Hct
 
 /** The title at the top of every screen, with a back button on pages you went into. */
 @Composable
-fun ScreenTitle(text: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, action: @Composable () -> Unit = {}) {
+fun ScreenTitle(text: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null) {
     Row(
         modifier.fillMaxWidth().heightIn(min = 72.dp).padding(top = 16.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -87,16 +90,17 @@ fun ScreenTitle(text: String, modifier: Modifier = Modifier, onBack: (() -> Unit
     ) {
         if (onBack != null) BackButton(onBack)
         Text(text, Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        action()
+        if (action != null) HeadButtons(action)
     }
 }
 
 @Composable
-fun BackButton(onBack: () -> Unit) = FilledTonalIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
+fun BackButton(onBack: () -> Unit) = if (LocalLiquidGlass.current) Box(Modifier.size(48.dp).pane().clickable(role = Role.Button, onClick = onBack), contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, "Back", Modifier.offset(x = 3.dp).size(20.dp)) }
+else FilledTonalIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun LoadingBox(modifier: Modifier = Modifier) = Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(56.dp)) }
+fun LoadingBox(modifier: Modifier = Modifier) = Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) { if (LocalLiquidGlass.current) CircularProgressIndicator(Modifier.size(32.dp), MaterialTheme.colorScheme.onSurfaceVariant, strokeWidth = 3.dp) else LoadingIndicator(Modifier.size(56.dp)) }
 
 /** A centred message for a page with nothing on it. */
 @Composable
@@ -167,6 +171,7 @@ fun AlbumCard(album: Album, onClick: () -> Unit, modifier: Modifier = Modifier) 
     var cover by remember { mutableStateOf<LayoutCoordinates?>(null) }
     Column(modifier.clip(MaterialTheme.shapes.large).clickable { spots.tap(cover); onClick() }) {
         Cover(album, Modifier.fillMaxWidth().onPlaced { cover = it })
+        if (LocalLiquidGlass.current) return@Column CardText(album.title, album.artist ?: songCount(album.songs.size))
         Text(album.title, Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
             album.artist ?: songCount(album.songs.size), Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
@@ -182,7 +187,7 @@ val LocalOpenArtist = staticCompositionLocalOf<((String) -> Unit)?> { null }
 @Composable
 fun SongRow(
     song: Song, onClick: () -> Unit, modifier: Modifier = Modifier, subtitle: String? = song.artist,
-    onAlbum: (() -> Unit)? = null, inset: Dp = 16.dp, playable: Boolean = true, title: String = song.title, more: @Composable (close: () -> Unit) -> Unit = {}, leading: @Composable (current: Boolean) -> Unit,
+    onAlbum: (() -> Unit)? = null, inset: Dp = 16.dp, playable: Boolean = true, title: String = song.title, /** Off in rows that move sideways themselves. */ swipes: Boolean = true, more: @Composable (close: () -> Unit) -> Unit = {}, leading: @Composable (current: Boolean) -> Unit,
 ) {
     val addons = LocalAppContainer.current.addons
     val player = LocalAppContainer.current.player
@@ -193,19 +198,23 @@ fun SongRow(
     val stars = LocalAppContainer.current.liked
     val saved = offline.songs.collectAsStateWithLifecycle().value[song.id]
     var menu by remember { mutableStateOf(false) }
+    val glass = LocalLiquidGlass.current
     fun next() { addons.remember(listOf(song)); player.playNext(listOf(song.id)) }
     fun queue() { addons.remember(listOf(song)); player.addToQueue(listOf(song.id)) }
-    SwipeToQueue(playable, ::queue, ::next, modifier) { Row(
+    SwipeToQueue(playable && swipes, ::queue, ::next, modifier) { Row(
         Modifier.fillMaxWidth().onMenuClick { menu = true }.clickable(onClick = onClick).padding(start = inset, end = (inset - 12.dp).coerceAtLeast(0.dp)).heightIn(min = 58.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         leading(current)
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = if (current) FontWeight.Bold else null, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (!subtitle.isNullOrEmpty()) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = if (current && !glass) FontWeight.Bold else null, color = if (current && glass) MaterialTheme.colorScheme.primary else Color.Unspecified, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!subtitle.isNullOrEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+                if (current && glass) Icon(if (now.playing) Icons.Rounded.GraphicEq else Icons.Rounded.Pause, null, Modifier.padding(end = 6.dp).size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
         saved?.let { SavedMark(it) }
-        if (song.durationMs > 0) Text(time(song.durationMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (song.durationMs > 0 && !glass) Text(time(song.durationMs), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Box {
             IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Options for ${song.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
             GlassMenu(menu, { menu = false }) {
@@ -252,7 +261,7 @@ fun DownloadButton(songs: List<Song>, modifier: Modifier = Modifier) {
     val done = songs.isNotEmpty() && mine.size == songs.size && mine.all { it.done }
     val ids = songs.map { it.id }
     val label = if (running) "Downloading album" else if (done) "Downloaded" else "Download album"
-    Box(modifier.size(ButtonHeight).clip(CircleShape).background(roundFill()).clickable(role = Role.Button) { if (running || done) ask = true else container.download(songs) }.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+    Box(modifier.size(ButtonHeight).clip(CircleShape).background(roundFill()).then(if (LocalLiquidGlass.current) Modifier.rim() else Modifier).clickable(role = Role.Button) { if (running || done) ask = true else container.download(songs) }.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         when {
             running -> CircularProgressIndicator({ mine.sumOf { (if (it.done) 1f else it.progress).toDouble() }.toFloat() / songs.size }, Modifier.size(28.dp), strokeWidth = 3.dp)
             done -> Icon(Icons.Rounded.DownloadDone, null)

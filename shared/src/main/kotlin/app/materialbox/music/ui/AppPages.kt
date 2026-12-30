@@ -1,5 +1,8 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.unit.Dp
 import app.materialbox.music.data.Film
 import app.materialbox.common.sheetBackdrop
@@ -159,7 +162,7 @@ internal fun NavDestination?.tab(): Tab? = when {
 /** A main page with its background. On a PC that's behind the side bar too, so it's drawn there. */
 @Composable
 private fun Main(app: AppNav, tab: Tab, content: @Composable () -> Unit) = Box(Modifier.fillMaxSize()) {
-    if (isPhone) Backdrop(tab, { app.scrolls.of(tab) }, only = app.front.pick?.let { rememberPickCover(it) })
+    if (isPhone && !LocalLiquidGlass.current) Backdrop(tab, { app.scrolls.of(tab) }, only = app.front.pick?.let { rememberPickCover(it) })
     content()
 }
 
@@ -174,34 +177,36 @@ private fun Home(app: AppNav, far: Dp, content: @Composable (front: Front?, open
 @Composable
 private fun PhoneHome(app: AppNav, content: @Composable (front: Front?, opening: Boolean) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize()) {
     val state by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
-    val narrow = maxWidth < FrontWidth
+    val glass = LocalLiquidGlass.current; val narrow = maxWidth < FrontWidth && !glass
     val front = app.front.takeIf { narrow && it.picks.isNotEmpty() }
     // The library takes a moment longer than the rest, and Home isn't drawn in parts.
     val opening = narrow && front == null && !state.loaded && state.error == null
     if (opening) FrontBackdrop(app.front) { 0f }
-    else if (front != null) FrontBackdrop(front) { app.scrolls.of(Tab.HOME) } else Backdrop(Tab.HOME, { app.scrolls.of(Tab.HOME) })
+    else if (front != null) FrontBackdrop(front) { app.scrolls.of(Tab.HOME) } else if (!glass) Backdrop(Tab.HOME, { app.scrolls.of(Tab.HOME) })
     content(front, opening)
 }
 
 @Composable
 fun AppPages(app: AppNav, padding: PaddingValues, modifier: Modifier = Modifier) {
     val nav = app.nav; val spots = app.spots; val actions = app.actions; val open = app::open
+    // In the glass style pages push in from the side, and the one below moves away more slowly.
+    val glass = LocalLiquidGlass.current; val push = tween<IntOffset>(380, easing = CubicBezierEasing(0.2f, 0.85f, 0.25f, 1f))
     fun fromCover(e: NavBackStackEntry) = spots[e.id] != null
     // The page being left. A page that came from a cover folds into it, and what's underneath stays put.
     val leave: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
         if (fromCover(initialState)) ExitTransition.KeepUntilTransitionsFinished
-        else if (initialState.destination.isPage()) slideOutHorizontally { it / 6 } + fadeOut() else fadeOut()
+        else if (initialState.destination.isPage()) { if (glass) slideOutHorizontally(push) { it } else slideOutHorizontally { it / 6 } + fadeOut() } else fadeOut()
     }
-    val comeBack: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = { if (fromCover(initialState)) EnterTransition.None else fadeIn() }
+    val comeBack: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = { if (fromCover(initialState)) EnterTransition.None else if (glass && initialState.destination.isPage()) slideInHorizontally(push) { -it / 4 } else fadeIn() }
     CompositionLocalProvider(LocalCoverSpots provides spots, LocalOpenArtist provides actions.artist) { NavHost(
         nav, HomeRoute, modifier.fillMaxSize().sheetBackdrop(),
-        enterTransition = { if (fromCover(targetState)) EnterTransition.None else if (targetState.destination.isPage()) slideInHorizontally { it / 6 } + fadeIn() else fadeIn() },
-        exitTransition = { if (fromCover(targetState)) ExitTransition.KeepUntilTransitionsFinished else fadeOut() },
+        enterTransition = { if (fromCover(targetState)) EnterTransition.None else if (targetState.destination.isPage()) { if (glass) slideInHorizontally(push) { it } else slideInHorizontally { it / 6 } + fadeIn() } else fadeIn() },
+        exitTransition = { if (fromCover(targetState)) ExitTransition.KeepUntilTransitionsFinished else if (glass && targetState.destination.isPage()) slideOutHorizontally(push) { -it / 4 } else fadeOut() },
         popEnterTransition = comeBack, popExitTransition = leave,
         // The same for a back swipe, which moves them along with the finger.
         predictivePopEnterTransition = { comeBack() }, predictivePopExitTransition = { leave() },
     ) {
-        composable<HomeRoute> { Home(app, padding.farSide) { front, opening -> Beside(padding) { HomeScreen(it, actions, app.scrolls.home, open, front, opening) } } }
+        composable<HomeRoute> { Home(app, padding.farSide) { front, opening -> Beside(padding) { HomeScreen(it, actions, app.scrolls.home, open, front, opening) { app.go(SettingsRoute) } } } }
         composable<LibraryRoute> { Main(app, Tab.LIBRARY) { Beside(padding) { LibraryScreen(it, actions, app.scrolls.library) } } }
         composable<SettingsRoute> { Main(app, Tab.SETTINGS) { Beside(padding) { SettingsScreen(it, app.scrolls.settings, { nav.navigate(StartFreshRoute) { launchSingleTop = true } }) { nav.navigate(CleanUpRoute) { launchSingleTop = true } } } } }
         composable<SearchRoute> { Main(app, Tab.SEARCH) { Beside(padding) { SearchScreen(it, actions, app, open) } } }

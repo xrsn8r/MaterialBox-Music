@@ -83,9 +83,10 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions, grid: LazyGridState 
         val (rest, others) = added.partition { a -> albums.any { it.looksPartial && it.isSameAs(a.title, a.artist) } }
         (albums.filter { a -> a.songs.any { it.id in here } || a.looksPartial && rest.any { a.isSameAs(it.title, it.artist) } } + others).inOrder(order)
     }
+    val glass = LocalLiquidGlass.current; val columns = (pageWidth() / 190.dp).toInt().coerceAtLeast(2)
     Refreshable(state) {
         LazyVerticalGrid(
-            GridCells.Adaptive(328.dp), Modifier.fillMaxSize().belowStatusBar(), grid,
+            if (glass) GridCells.Fixed(columns) else GridCells.Adaptive(328.dp), Modifier.fillMaxSize().belowStatusBar(), grid,
             contentPadding = padding.sides(), verticalArrangement = Arrangement.spacedBy(0.dp),
         ) {
             fun line(key: Any, content: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) { content() }
@@ -110,7 +111,8 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions, grid: LazyGridState 
             }
             when (shelf) {
                 Shelf.PLAYLISTS -> {
-                    each(playlists, key = { "playlist:${it.id}" }) { p -> PlaylistBanner(p, BannerRoom) { actions.playlist(p.id) } }
+                    if (glass) playlists.forEach { p -> line("playlist:${p.id}") { PlaylistLine(p) { actions.playlist(p.id) } } }
+                    else each(playlists, key = { "playlist:${it.id}" }) { p -> PlaylistBanner(p, BannerRoom) { actions.playlist(p.id) } }
                     line("new") {
                         val tools = LocalPlaylistTools.current
                         val buttons = @Composable { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -120,14 +122,15 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions, grid: LazyGridState 
                         if (playlists.isEmpty()) Message("No playlists yet", "Make one from any songs you like, or paste the link of a public Spotify playlist.") { buttons() }
                         else Box(Modifier.padding(horizontal = GridEdge, vertical = 8.dp)) { buttons() }
                     }
-                    line("smart") { Text("These fill themselves", Modifier.padding(horizontal = GridEdge).padding(top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium.copy(fontFamily = AppFont)) }
+                    line("smart") { Text("These fill themselves", Modifier.padding(horizontal = GridEdge).padding(top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium) }
                     Smart.entries.forEach { s -> line("smart:$s") { SmartRow(s, made?.lists?.get(s).orEmpty(), state, GridEdge) { actions.smart(s) } } }
                 }
                 Shelf.DOWNLOADED -> {
                     if (downloaded.isEmpty()) line("nothing") { Message("Nothing downloaded yet", "Open an album and tap the arrow next to Shuffle to keep it on your $thisDevice.") }
-                    each(downloaded, key = { it.id }) { AlbumBanner(it, BannerRoom) { actions.album(it) } }
+                    if (glass) each(downloaded, key = { it.id }) { AlbumCard(it, { actions.album(it) }, CardRoom) }
+                    else each(downloaded, key = { it.id }) { AlbumBanner(it, BannerRoom) { actions.album(it) } }
                 }
-                Shelf.ALBUMS -> eachIndexed(albums, key = { a -> a.id }) { i, a -> AlbumBanner(a, BannerRoom, if (i == 0 && isPhone) ({ actions.play(a.songs, 0, false) }) else null) { actions.album(a) } }
+                Shelf.ALBUMS -> if (glass) each(albums, key = { it.id }) { AlbumCard(it, { actions.album(it) }, CardRoom) } else eachIndexed(albums, key = { a -> a.id }) { i, a -> AlbumBanner(a, BannerRoom, if (i == 0 && isPhone) ({ actions.play(a.songs, 0, false) }) else null) { actions.album(a) } }
                 Shelf.ARTISTS -> state.artists.forEach { a -> line("artist:${a.name}") { ArtistRow(a, GridEdge) { actions.artist(a.name) } } }
                 Shelf.SONGS -> each(songs, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { s ->
                     val album = state.album(s.albumId)
@@ -138,6 +141,7 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions, grid: LazyGridState 
     }
 }
 
+private val CardRoom = Modifier.padding(horizontal = GridEdge, vertical = 6.dp)
 private val BannerRoom = Modifier.padding(horizontal = GridEdge, vertical = 5.dp)
 
 /** Albums with songs from addons that are on the phone, or on their way. They can be opened without a connection. */
