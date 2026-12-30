@@ -31,7 +31,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
@@ -187,7 +186,7 @@ fun AddonSettings() {
                         DropdownMenuItem({ Text("Remove") }, { menu = false; removing = a }, leadingIcon = { Icon(Icons.Rounded.Delete, null) })
                     }
                 }
-                Switch(a.on, { on -> container.scope.launch { container.addons.turn(a.key, on) } }, Modifier.padding(start = 4.dp).semantics { contentDescription = "Use ${a.name}" })
+                AppSwitch(a.on, { on -> container.scope.launch { container.addons.turn(a.key, on) } }, Modifier.padding(start = 4.dp).semantics { contentDescription = "Use ${a.name}" })
             }
         }
         TextField(

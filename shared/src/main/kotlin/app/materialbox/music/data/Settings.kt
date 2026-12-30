@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.Json
 
 data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false, val aiKey: String? = null, val aiModel: AiModel? = null, /** Lyrics collections that aren't asked. */ val lyricsOff: Set<String> = emptySet(), val signatures: Boolean = true, val endless: Boolean = true, /** It may use songs from addons too. */ val endlessAddons: Boolean = true, val history: Boolean = true, val evenVolume: Boolean = true, val equalizer: Equalizer = Equalizer(), /** In seconds, 0 is off. */ val crossfade: Int = 0, val brainzToken: String? = null, /** Whose it is. */ val brainzUser: String? = null, val movingCovers: Boolean = false, val playerStyle: PlayerStyle = PlayerStyle.MB, /** The colour of what Home opens with, known before its cover has loaded. 0 for one without colour. */ val homeColour: Int? = null,
-    /** For songs from addons: on Wi-Fi or a PC, on mobile data, and for downloads. */ val quality: Quality = Quality.LOSSLESS, val mobileQuality: Quality = Quality.LOSSLESS, val downloadQuality: Quality = Quality.LOSSLESS, /** Leaves the sound alone on its way to a USB device. */ val bitPerfect: Boolean = false)
+    /** For songs from addons: on Wi-Fi or a PC, on mobile data, and for downloads. */ val quality: Quality = Quality.LOSSLESS, val mobileQuality: Quality = Quality.LOSSLESS, val downloadQuality: Quality = Quality.LOSSLESS, /** Leaves the sound alone on its way to a USB device. */ val bitPerfect: Boolean = false, val style: AppStyle = AppStyle.MATERIAL)
 
 /** Everything the app remembers besides the library. It isn't backed up anywhere, so the sign-in never leaves the device. */
 class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope) {
@@ -33,6 +33,7 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
     private val black = booleanPreferencesKey("pure_black")
     private val wifi = booleanPreferencesKey("wifi_only")
     private val covers = booleanPreferencesKey("find_covers")
+    private val appStyle = stringPreferencesKey("app_style")
     private val playerStyle = stringPreferencesKey("player_style")
     private val moving = booleanPreferencesKey("moving_covers")
     private val bitPerfect = booleanPreferencesKey("bit_perfect")
@@ -58,6 +59,8 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
     private val savedQuality = stringPreferencesKey("quality_downloads")
     private fun Preferences.quality(of: Preferences.Key<String>) = Quality.entries.firstOrNull { it.name == this[of] } ?: Quality.LOSSLESS
 
+    private val Preferences.style get() = AppStyle.entries.firstOrNull { it.name == this[appStyle] } ?: AppStyle.MATERIAL
+
     /** What was searched for on this device, the last one first. */
     val searched: StateFlow<List<String>> = store.data.map { p -> p[searches]?.split('\n')?.filter { it.isNotEmpty() }.orEmpty() }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
@@ -69,8 +72,8 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
             p[aiModel]?.let { runCatching { json.decodeFromString(AiModel.serializer(), it) }.getOrNull() }, p[lyricsOff].orEmpty(), p[signatures] ?: true, p[endless] ?: true, p[endlessAddons] ?: true, p[history] ?: true, p[evenVolume] ?: true,
             p[equalizer]?.let { runCatching { json.decodeFromString(Equalizer.serializer(), it).sane() }.getOrNull() } ?: Equalizer(),
             (p[crossfade] ?: 0).coerceIn(0, Crossfade.MOST), p[brainzToken], p[brainzUser], p[moving] ?: false,
-            PlayerStyle.entries.firstOrNull { it.name == p[playerStyle] } ?: PlayerStyle.MB, p[homeColour],
-            p.quality(quality), p.quality(mobileQuality), p.quality(savedQuality), p[bitPerfect] ?: false,
+            PlayerStyle.entries.firstOrNull { it.name == p[playerStyle] } ?: if (p.style == AppStyle.GLASS) PlayerStyle.APPLE else PlayerStyle.MB, p[homeColour],
+            p.quality(quality), p.quality(mobileQuality), p.quality(savedQuality), p[bitPerfect] ?: false, p.style,
         )
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -120,6 +123,7 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
     suspend fun setTheme(value: ThemeMode) { store.edit { it[theme] = value.name } }
     /** Only for this device, so the computer can look different from the phone. */
     suspend fun setPlayerStyle(value: PlayerStyle) { store.edit { it[playerStyle] = value.name } }
+    suspend fun setStyle(value: AppStyle) { store.edit { it[appStyle] = value.name } }
     suspend fun setPureBlack(value: Boolean) { store.edit { it[black] = value } }
 
     /** These three are only for this device: what's worth it depends on its connection, room and speakers. */

@@ -25,7 +25,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -139,6 +138,6 @@ private fun EndlessRow(now: NowPlaying) {
                 else -> "Related songs join before the last one ends"
             }, style = MaterialTheme.typography.bodyMedium, color = Soft)
         }
-        Switch(on, null)
+        AppSwitch(on, null)
     }
 }

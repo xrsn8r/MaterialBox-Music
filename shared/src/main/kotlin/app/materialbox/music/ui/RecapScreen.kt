@@ -366,7 +366,7 @@ private fun Card(recap: Recap, artist: String?, covers: List<String>, outer: Mod
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Names("Top artists", l.artists.map { it.what }, Modifier.weight(1f)); Names("Top songs", l.songs.map { it.what.title }, Modifier.weight(1f))
         }
-        Text("MB Music", style = MaterialTheme.typography.labelMedium.copy(fontFamily = AppFont), color = soft())
+        Text("MB Music", style = MaterialTheme.typography.labelMedium, color = soft())
     }
 }
 

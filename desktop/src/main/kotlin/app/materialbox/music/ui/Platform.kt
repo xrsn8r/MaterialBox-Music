@@ -126,6 +126,9 @@ val AppFont = FontFamily(
     Font("font/mb_round_bold.ttf", FontWeight.Bold),
 )
 
+/** Only the phone has the Liquid glass style. */
+val GlassFont = AppFont
+
 /** PCs have no battery saver that apps should mind. */
 @Composable
 internal fun rememberPowerSave(): Boolean = false

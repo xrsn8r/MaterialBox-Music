@@ -1,5 +1,6 @@
 package app.materialbox.music
 
+import androidx.compose.runtime.remember
 import androidx.compose.ui.test.assertTextContains
 import app.materialbox.music.data.Film
 import app.materialbox.common.Family
@@ -246,15 +247,15 @@ class ScreensTest {
     }
     @After fun stop() { gate.countDown(); container.scope.cancel(); torbox.close() }
 
-    private fun shot(name: String) {
+    private fun shot(name: String, top: Boolean = false) {
         val dir = System.getenv("MB_SHOTS") ?: return
-        val bmp = compose.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
+        val bmp = compose.onAllNodes(isRoot()).let { if (top) it.onLast() else it.onFirst() }.captureToImage().asAndroidBitmap()
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private var blackTheme = false
     private fun show(mode: ThemeMode = ThemeMode.DARK, content: @Composable () -> Unit) = compose.setContent {
-        CompositionLocalProvider(LocalAppContainer provides container, LocalSheetBackdrop provides SheetBackdrop()) { MusicTheme(mode, blackTheme) { Surface(Modifier.fillMaxSize()) { content() } } }
+        CompositionLocalProvider(LocalAppContainer provides container, LocalSheetBackdrop provides remember { SheetBackdrop() }) { val style = container.settings.prefs.collectAsState().value?.style ?: app.materialbox.music.data.AppStyle.MATERIAL; MusicTheme(mode, blackTheme, style) { Surface(Modifier.fillMaxSize()) { content() } } }
     }
 
     private fun until(done: () -> Boolean) {
@@ -1067,6 +1068,42 @@ class ScreensTest {
         container.scope.launch { container.signIn("tok"); container.addons.install("${torbox.url}/shelf/manifest.json") }
         shows("Harbour"); settle(); shot("filled"); compose.onNodeWithText("About").performClick(); settle(); shot("filled-about")
         compose.onNodeWithText("1 from your TorBox, 8 from your addons").assertExists()
+    }
+
+    @Test fun greetsByTheHour() {
+        assertEquals(listOf("Good evening", "Good morning", "Good afternoon", "Good evening"), listOf(2, 8, 14, 21).map { app.materialbox.music.ui.greeting(it) })
+    }
+
+    @Test fun liquidGlass() {
+        kotlinx.coroutines.runBlocking { container.settings.setStyle(app.materialbox.music.data.AppStyle.GLASS) }
+        show(ThemeMode.LIGHT) { AppRoot(signedIn = true) }
+        signIn()
+        var ready = false
+        container.scope.launch { container.addons.install("${torbox.url}/shelf/manifest.json"); ready = true }
+        until { compose.waitForIdle(); ready && container.discovery.found.value.at > 0 }
+        container.playlists.make("Late trains"); container.liked.toggle(container.library.state.value.albums[2].songs[1])
+        val album = container.library.state.value.albums[1]
+        container.own.pretend(NowPlaying(album.songs.map { it.id }, 1, playing = true, durationMs = 224_000)); settle(); shot("glass-home")
+        val page = compose.onAllNodes(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).onFirst()
+        page.performTouchInput { swipeUp(bottom - 900f, bottom - 1500f, 300) }; compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-folded")
+        compose.onNodeWithContentDescription("Show tabs").performClick(); compose.mainClock.advanceTimeBy(1_000); settle()
+        fun chip(t: String) = compose.onNode(hasText(t) and SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab) and hasAnyAncestor(hasScrollToNodeAction())).performClick()
+        page.performScrollToIndex(0); settle(); chip("Explore"); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-explore")
+        chip("Playlists"); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-playlists"); shows("Late trains")
+        compose.onNodeWithContentDescription("Library").performClick(); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-library")
+        page.performTouchInput { swipeUp(bottom - 900f, bottom - 1900f, 300) }; compose.mainClock.advanceTimeBy(1_000); settle(); compose.onAllNodesWithText("Paper Boats").onFirst().performClick(); compose.mainClock.advanceTimeBy(2_000); settle(); shot("glass-album")
+        compose.onNodeWithContentDescription("Options for Rain on the Depot").performScrollTo().performClick(); compose.mainClock.advanceTimeBy(600); settle(); shot("glass-menu", top = true); compose.onNodeWithText("Add to playlist").performClick(); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-sheet", top = true); compose.onAllNodesWithText("Late trains").onLast().performClick(); compose.mainClock.advanceTimeBy(1_000); settle()
+        container.own.pretend(container.own.now.value.copy(playing = false)); settle()
+        compose.onNode(hasText("Rain on the Depot") and hasAnyAncestor(SemanticsMatcher("opens the player") { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)?.label == "Open player" }), useUnmergedTree = true).performClick(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("glass-player")
+        compose.onNodeWithContentDescription("Close player").performClick(); compose.mainClock.advanceTimeBy(1_500); settle()
+        compose.onNodeWithContentDescription("Search").performClick(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("glass-search")
+        compose.onNode(hasSetTextAction()).performTextInput("boats"); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-found")
+        compose.onNodeWithContentDescription("Home").performClick(); compose.mainClock.advanceTimeBy(1_500); settle()
+        compose.onNodeWithContentDescription("Settings").performClick(); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-settings")
+        open("Appearance"); shot("glass-appearance")
+        compose.onNodeWithText("Material").performScrollTo().performClick(); until { container.settings.prefs.value?.style == app.materialbox.music.data.AppStyle.MATERIAL }
+        compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-back"); compose.onNodeWithText("Pure black").assertExists()
+        assertTrue("It's only for this device", "app_style" !in kotlinx.coroutines.runBlocking { container.settings.sharedValues() })
     }
 
     @Test fun discoveringOnHome() {

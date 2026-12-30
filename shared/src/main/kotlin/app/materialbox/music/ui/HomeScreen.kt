@@ -1,5 +1,9 @@
 package app.materialbox.music.ui
 
+import app.materialbox.music.data.Smart
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import app.materialbox.music.data.Listening
@@ -46,8 +50,10 @@ import app.materialbox.common.UpdateState
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyListState, onAddonAlbum: (AddonAlbum) -> Unit = {}, /** The picks at the top. Without them there are tiles. */ front: Front? = null, /** Only the title for now. */ opening: Boolean = false) {
-    val container = LocalAppContainer.current
+internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyListState, onAddonAlbum: (AddonAlbum) -> Unit = {}, /** The picks at the top. Without them there are tiles. */ front: Front? = null, /** Only the title for now. */ opening: Boolean = false, onSettings: () -> Unit = {}) {
+    val container = LocalAppContainer.current; val glass = LocalLiquidGlass.current
+    var part by rememberSaveable { mutableStateOf(HomePart.HOME) }
+    val made by container.made.collectAsStateWithLifecycle()
     val state by container.library.state.collectAsStateWithLifecycle()
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
     val recent = remember(state.albums, prefs?.recent) { prefs?.recent.orEmpty().mapNotNull(state::album) }
@@ -76,6 +82,32 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyList
     // Dozens of artists take a while, so that goes on by itself.
     Refreshable(state, also = { container.scope.launch { container.lookForReleases(60 * 60_000L) }; if (addons.isNotEmpty()) container.discover(force = true) }) {
         LazyColumn(Modifier.fillMaxSize(), list, padding) {
+            if (glass) {
+                item("head") { GlassHead(actions, onSettings) }
+                val parts = listOfNotNull(HomePart.HOME, HomePart.EXPLORE.takeIf { !discover.isEmpty || looking }, HomePart.PLAYLISTS)
+                val shownPart = part.takeIf { it in parts } ?: HomePart.HOME
+                item("parts") { Pills(parts.map { it to it.label }, shownPart) { part = it } }
+                item("news") { Column(Modifier.padding(top = 12.dp)) { UpdateNotice(); Arrivals(state.arriving, Modifier.padding(horizontal = 16.dp)) } }
+                when (shownPart) {
+                    HomePart.HOME -> {
+                        if (state.albums.isEmpty()) item("none") { NoLibrary(state, actions) }
+                        else state.error?.let { item("error") { Text(it, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) } }
+                        ownMusic(state, recent, week, added, listOf(Smart.REPEAT, Smart.NEW).firstNotNullOfOrNull { s -> made?.lists?.get(s)?.takeIf { it.isNotEmpty() }?.let { s.title to it.map { p -> p.song } } }, state.album(MusicParser.LOOSE)?.songs.orEmpty(), actions)
+                    }
+                    HomePart.EXPLORE -> {
+                        item("releases") { NewReleasesRow(actions, owned, onAddonAlbum) }
+                        each(discover.rows, key = { "discover:${it.title}" }) { AddonAlbums(it.title, it.albums, onAddonAlbum) }
+                        if (discover.isEmpty) item("looking") { Busy() }
+                        item("songs") { SongColumns("Songs to discover", discover.songs, state, actions) }
+                    }
+                    HomePart.PLAYLISTS -> {
+                        if (playlists.isNotEmpty() || liked.isNotEmpty()) item("mine") { PlaylistCards(playlists, liked.size, actions) }
+                        item("for you") { ForYou(actions) }
+                        item("ask") { AskRow(state.albums, actions) }
+                    }
+                }
+                return@LazyColumn
+            }
             if (opening) {
                 item { ScreenTitle("Home", Modifier.belowStatusBar().padding(horizontal = 16.dp)) { RefreshButton(); HistoryButton(actions); AddButton(actions) }; LateLoading(Modifier.height(320.dp)) }
                 return@LazyColumn

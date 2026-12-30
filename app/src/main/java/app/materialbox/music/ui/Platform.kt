@@ -97,6 +97,10 @@ val AppFont = FontFamily(
     Font(R.font.mb_round_bold, FontWeight.Bold),
 )
 
+/** For the Liquid glass style. One file holds every weight. */
+@OptIn(androidx.compose.ui.text.ExperimentalTextApi::class)
+val GlassFont = FontFamily(listOf(400, 500, 600, 700).map { Font(R.font.inter, FontWeight(it), variationSettings = androidx.compose.ui.text.font.FontVariation.Settings(androidx.compose.ui.text.font.FontVariation.weight(it))) })
+
 internal fun Modifier.belowStatusBar() = statusBarsPadding()
 
 /** Loads a picture for its colours, at about [size]. [agent] is what the request calls itself. */

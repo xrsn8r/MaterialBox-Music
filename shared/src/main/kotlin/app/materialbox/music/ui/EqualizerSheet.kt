@@ -31,7 +31,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -94,7 +93,7 @@ internal fun EqualizerControls() {
                     style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(now.on, null)
+            AppSwitch(now.on, null)
         }
         Curve(now, Modifier.padding(horizontal = 24.dp, vertical = 12.dp)) { band, gain -> sound.set(sound.equalizer.value.with(band, gain)) }
         val chosen = now.preset.takeIf { now.on }

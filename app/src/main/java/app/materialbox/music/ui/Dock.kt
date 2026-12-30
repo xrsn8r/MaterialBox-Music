@@ -1,5 +1,7 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material.icons.rounded.FastForward
 import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
@@ -122,7 +124,7 @@ internal fun Dock(
 
 /** What's playing. The line below it is how far the song is. */
 @Composable
-internal fun DockPlayer(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Float) {
+internal fun DockPlayer(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Float, liquid: Boolean = false, /** Without the button for the next song, so the title has room. */ small: Boolean = false) {
     val container = LocalAppContainer.current
     val state by container.library.state.collectAsStateWithLifecycle()
     val error by container.connect.problem.collectAsStateWithLifecycle()
@@ -130,7 +132,7 @@ internal fun DockPlayer(now: NowPlaying, song: Song, sheet: PlayerSheet, height:
     val swipe = rememberSongSwipe(song)
     val ink = LocalContentColor.current
     Row(
-        Modifier.fillMaxSize().graphicsLayer { alpha = (1f - sheet.open.value * 3f).coerceIn(0f, 1f) }.progress(now, ink)
+        Modifier.fillMaxSize().graphicsLayer { alpha = (1f - sheet.open.value * 3f).coerceIn(0f, 1f) }.then(if (liquid) Modifier else Modifier.progress(now, ink))
             .clickable(onClickLabel = "Open player") { sheet.open() }.dragsSheet(sheet, height).changesSongs(swipe, now).padding(start = 9.dp, end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -138,7 +140,7 @@ internal fun DockPlayer(now: NowPlaying, song: Song, sheet: PlayerSheet, height:
             swipe.places.forEach { p ->
                 key(p.key) {
                     Row(Modifier.graphicsLayer { translationX = swipe.offset(p); alpha = swipe.near(p) }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-                        Cover(state.album(p.song.albumId), Modifier.size(46.dp), CircleShape, p.song)
+                        Cover(state.album(p.song.albumId), Modifier.size(if (liquid) 40.dp else 46.dp), if (liquid) RoundedCornerShape(10.dp) else CircleShape, p.song)
                         Column(Modifier.weight(1f)) {
                             Text(p.song.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val wrong = error.takeIf { p.song.id == song.id }
@@ -152,7 +154,7 @@ internal fun DockPlayer(now: NowPlaying, song: Song, sheet: PlayerSheet, height:
             }
         }
         PlayPause(now, Modifier.size(48.dp), 28)
-        IconButton({ container.player.next() }, Modifier.size(48.dp)) { Icon(Icons.Rounded.SkipNext, "Next", Modifier.size(28.dp)) }
+        if (!small) IconButton({ container.player.next() }, Modifier.size(48.dp)) { Icon(if (liquid) Icons.Rounded.FastForward else Icons.Rounded.SkipNext, "Next", Modifier.size(28.dp)) }
     }
 }
 
@@ -169,13 +171,14 @@ private fun Modifier.progress(now: NowPlaying, ink: Color): Modifier {
 
 /** The search field, with what's playing as a small cover at its end. */
 @Composable
-internal fun DockSearch(query: String, onQuery: (String) -> Unit, onDone: () -> Unit, playing: (@Composable () -> Unit)?) {
+internal fun DockSearch(query: String, onQuery: (String) -> Unit, onDone: () -> Unit, playing: (@Composable () -> Unit)?, /** Between it and the tabs below. */ line: Boolean = true) {
     val ink = LocalContentColor.current
     val listen = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
         if (r.resultCode == Activity.RESULT_OK) r.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let(onQuery)
     }
     val toast = rememberToast()
     Row(Modifier.fillMaxSize().drawBehind {
+        if (!line) return@drawBehind
         val y = size.height - 1.dp.toPx(); drawLine(ink.copy(alpha = 0.12f), Offset(20.dp.toPx(), y), Offset(size.width - 20.dp.toPx(), y), 1.5.dp.toPx(), StrokeCap.Round)
     }.padding(start = 20.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.Rounded.Search, null, Modifier.size(24.dp))
@@ -210,7 +213,7 @@ internal fun DockCover(song: Song, sheet: PlayerSheet) {
  * the one where it's let go.
  */
 @Composable
-private fun DockTabs(items: List<DockItem>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
+internal fun DockTabs(items: List<DockItem>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier, liquid: Boolean = false) {
     val haptics = LocalHapticFeedback.current; val scope = rememberCoroutineScope()
     val ink = dockInk; val paper = dockGlass
     val count = items.size
@@ -252,15 +255,20 @@ private fun DockTabs(items: List<DockItem>, selectedIndex: Int, onSelect: (Int) 
         val tabWidth = maxWidth / count
         val density = LocalDensity.current
         SideEffect { tabWidthPx = with(density) { tabWidth.toPx() } }
-        Box(Modifier.offset { IntOffset(indicatorX.value.roundToInt(), 0) }.width(tabWidth).fillMaxHeight().padding(horizontal = 4.dp).graphicsLayer { alpha = seen }.background(ink, CircleShape))
+        Box(Modifier.offset { IntOffset(indicatorX.value.roundToInt(), 0) }.width(tabWidth).fillMaxHeight().padding(horizontal = if (liquid) 0.dp else 4.dp).graphicsLayer { alpha = seen }.then(if (liquid) Modifier.background(ink.copy(alpha = 0.17f), CircleShape).rim() else Modifier.background(ink, CircleShape)))
         Row(Modifier.fillMaxSize()) {
             items.forEachIndexed { index, item ->
                 val active = index == shown
-                val tint by animateColorAsState(if (active) paper else ink.copy(alpha = 0.66f), MaterialTheme.motionScheme.fastEffectsSpec(), label = "tint")
+                val tint by animateColorAsState(if (liquid) ink else if (active) paper else ink.copy(alpha = 0.66f), MaterialTheme.motionScheme.fastEffectsSpec(), label = "tint")
                 Box(
                     Modifier.weight(1f).fillMaxHeight().clip(CircleShape).clickable(role = Role.Tab) { onSelect(index) }.semantics { contentDescription = item.label; this.selected = index == selectedIndex },
                     contentAlignment = Alignment.Center,
-                ) { Icon(if (active) item.selectedIcon else item.icon, null, Modifier.size(24.dp), tint = tint) }
+                ) {
+                    if (liquid) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(item.selectedIcon, null, Modifier.size(26.dp), tint = tint)
+                        Text(item.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = tint)
+                    } else Icon(if (active) item.selectedIcon else item.icon, null, Modifier.size(24.dp), tint = tint)
+                }
             }
         }
     }

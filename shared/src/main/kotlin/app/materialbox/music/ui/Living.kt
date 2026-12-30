@@ -70,6 +70,8 @@ internal fun rememberLook(cover: String?): Look? {
     val dark = LocalDarkTheme.current; val black = LocalPureBlack.current
     // Known ones are there from the first frame, so a page you've seen before doesn't change colour as it opens.
     val seed by produceState(ArtworkColors.known(cover), cover) { value = cover?.let { attempt { ArtworkColors.seed(context, it) }; ArtworkColors.known(it) } }
+    val glass = LocalLiquidGlass.current; val scheme = MaterialTheme.colorScheme
+    if (glass) return remember(scheme) { Look(null, scheme, Color.Black, Color.Black) }
     return remember(seed, dark, black) { seed?.let { Look.of(it.takeIf { c -> c != 0 }, dark, black) } }
 }
 
@@ -124,12 +126,12 @@ internal fun BrightButton(text: String, icon: ImageVector, modifier: Modifier = 
 /** The quieter ones beside it. */
 @Composable
 internal fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
-    modifier.size(ButtonHeight).clip(CircleShape).background(roundFill()).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center,
+    modifier.size(ButtonHeight).clip(CircleShape).background(roundFill()).then(if (LocalLiquidGlass.current) Modifier.rim() else Modifier).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center,
 ) { Icon(icon, null, Modifier.size(24.dp)) }
 
 /** Shows on a dark cover as well as on a light one. */
 @Composable
-internal fun roundFill(): Color = if (LocalDarkTheme.current) Color(0xFF8A8A94).copy(alpha = 0.36f) else Color.White.copy(alpha = 0.7f)
+internal fun roundFill(): Color = if (LocalLiquidGlass.current) Color(0xFF242427).copy(alpha = 0.82f) else if (LocalDarkTheme.current) Color(0xFF8A8A94).copy(alpha = 0.36f) else Color.White.copy(alpha = 0.7f)
 
 /** Play and shuffle, and what else a page has. */
 @Composable

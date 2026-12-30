@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
                 // A few milliseconds until the settings are read, so the app never flashes the wrong mode.
                 val prefs by container.settings.prefs.collectAsStateWithLifecycle()
                 val p = prefs ?: return@CompositionLocalProvider
-                MusicTheme(p.theme, p.pureBlack) {
+                MusicTheme(p.theme, p.pureBlack, p.style) {
                     val dark = LocalDarkTheme.current
                     LaunchedEffect(dark) {
                         val style = if (dark) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)

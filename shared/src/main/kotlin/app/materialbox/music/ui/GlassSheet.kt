@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import app.materialbox.common.GlassSheetFrame
 import app.materialbox.common.LocalPowerSave
 import app.materialbox.common.LocalSheetBackdrop
@@ -42,7 +43,7 @@ internal fun GlassMenu(open: Boolean, onDismiss: () -> Unit, content: @Composabl
         backdrop.sheets++
         onDispose { backdrop.sheets-- }
     }
-    val tint = glassTint(); val shape = MaterialTheme.shapes.large
+    val tint = glassTint(); val glass = LocalLiquidGlass.current; val shape = if (glass) RoundedCornerShape(22.dp) else MaterialTheme.shapes.large
     DropdownMenu(
         open, onDismiss,
         if (backdrop != null) Modifier.hazeBlur(backdrop.all, HazeMaterials.thin(tint)) else Modifier,
