@@ -259,7 +259,7 @@ class PlayerConnection(
         val left = if (queue.isEmpty()) 0 else generateSequence(index) { i -> order.let { o -> if (o == null) (i + 1).takeIf { it < queue.size } else o.after(i) } }.drop(1).take(NowPlaying.ENOUGH).count()
         _now.value = NowPlaying(
             ids, index, moving, wanted && (phase == Phase.LOADING || phase == Phase.READY && stalled), order != null, repeat,
-            durationMs, left, wanted && phase != Phase.IDLE, added, number, order?.order, jumps,
+            durationMs, left, wanted && phase != Phase.IDLE, added, number, order?.order, jumps, sound = decoded?.takeIf { it.first === queue.getOrNull(index) }?.second,
         )
     }
 
@@ -428,7 +428,7 @@ class PlayerConnection(
         phase = Phase.READY; skips = 0; at(heardMs)
         surround()
         show(); lookAhead()
-        queue.getOrNull(index)?.let { onLoaded(it.id); measure(it) }
+        queue.getOrNull(index)?.let { onLoaded(it.id); measure(it); listen(it) }
     }
 
     private fun ended(item: Item?, why: String?, error: String?) {
@@ -439,6 +439,25 @@ class PlayerConnection(
             "eof" -> if (phase == Phase.READY) { if (around?.second == null) over() else overIfIdle() }
             // The Stop key. Playing again picks up from here.
             "stop" -> if (phase == Phase.READY && around != null) { at(positionMs); phase = Phase.IDLE; wanted = false; show(); save() }
+        }
+    }
+
+    /** What the current song turned out to be, once mpv decodes it. */
+    private var decoded: Pair<Item, FileSound>? = null
+    private fun listen(item: Item) {
+        if (decoded?.first === item) return
+        val at = opened; val d = deck
+        scope.launch {
+            repeat(40) {
+                val s = d.ask { m ->
+                    fun text(what: String) = m.get(what)?.jsonPrimitiveOrNull()?.contentOrNull.orEmpty()
+                    val rate = m.get("audio-params/samplerate")?.jsonPrimitiveOrNull()?.intOrNull ?: return@ask null
+                    FileSound.named(text("audio-codec-name"), rate, text("audio-params/format"), (m.get("current-tracks/audio/demux-bitrate") ?: m.get("audio-bitrate"))?.jsonPrimitiveOrNull()?.doubleOrNull?.toInt())
+                }
+                if (opened != at || d !== deck || queue.getOrNull(index) !== item) return@launch
+                if (s != null) { decoded = item to s; show(); return@launch }
+                delay(250)
+            }
         }
     }
 
@@ -525,7 +544,7 @@ class PlayerConnection(
         index = to; openedAt = 0; stalled = false; at(0); durationMs = d.durationMs.takeIf { it > 0 } ?: song(p.next.id)?.durationMs ?: 0; around = null; opened++
         onProblem(null, null)
         surround(); show(); save()
-        onLoaded(p.next.id); measure(p.next)
+        onLoaded(p.next.id); measure(p.next); listen(p.next)
         blending?.cancel(); blending = scope.launch {
             var done = 0.0; var last = System.nanoTime()
             while (done < ms) {

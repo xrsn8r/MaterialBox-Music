@@ -85,8 +85,8 @@ private const val ON_HOME = 12
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun ReleaseCard(r: Release, line: String, looking: Boolean, onOpen: () -> Unit) = Box {
-    AlbumCard(r.shown(line), onOpen, Modifier.width(152.dp))
-    if (looking) Box(Modifier.size(152.dp).clip(MaterialTheme.shapes.large).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) { LoadingIndicator(color = Color.White) }
+    AlbumCard(r.shown(line), onOpen, Modifier.width(cardSide()))
+    if (looking) Box(Modifier.size(cardSide()).clip(MaterialTheme.shapes.large).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) { LoadingIndicator(color = Color.White) }
 }
 
 internal fun Release.shown(line: String) = Album("${Addons.PREFIX}release:$title:$line", title, line, year, emptyList(), coverUrl = coverUrl)

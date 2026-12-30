@@ -1,5 +1,7 @@
 package app.materialbox.music
 
+import app.materialbox.music.player.findMpv
+import app.materialbox.music.data.MovingCovers
 import app.materialbox.music.connect.Connect
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import app.materialbox.music.data.Addition
@@ -44,6 +46,7 @@ import java.net.NetworkInterface
 @Serializable
 data class DeskPrefs(val volume: Int = 80, /** Where downloads go; null for the Music folder. */ val folder: String? = null, val width: Int = 1240, val height: Int = 800, val maximized: Boolean = false,
     /** Closing the window while music plays leaves it playing. */ val keepPlaying: Boolean = true, /** That was explained once. */ val toldAboutIcon: Boolean = false,
+    /** Your library and what's playing, next to every page when the window is wide enough. */ val library: Boolean = true, val playing: Boolean = true,
     /** Where the mini player was last. */ val miniX: Int? = null, val miniY: Int? = null)
 
 /** Everything the Windows app is made of, created once. */
@@ -91,6 +94,9 @@ class AppContainer(private val dir: File = home(), services: Services = Services
 
     private fun learn(id: String) { scope.launch { attempt { song(id)?.let { s -> tagsOf(s) } }.getOrNull()?.let { library.learn(id, it) } } }
     override suspend fun tagsOf(song: Song): ReadTags? = runInterruptible(Dispatchers.IO) { tags.read(song.id) }
+
+    // Clips are played by mpv too.
+    override val moving: MovingCovers? = if (findMpv() == null) null else MovingCovers(http, File(dir, "moving-covers")) { artist, album -> sync.movingCover(artist, album) }
 
     override fun online() = connected
 

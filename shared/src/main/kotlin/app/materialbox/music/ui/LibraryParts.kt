@@ -1,5 +1,14 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,11 +55,22 @@ internal fun Refreshable(state: LibraryState, also: suspend () -> Unit = {}, con
     val container = LocalAppContainer.current
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    PullToRefreshBox(
-        busy || state.refreshing && state.loaded,
-        { scope.launch { busy = true; try { coroutineScope { launch { container.library.refresh(thorough = true) }; also() } } finally { busy = false } } },
-        Modifier.fillMaxSize(),
-    ) { content() }
+    val now = busy || state.refreshing && state.loaded
+    fun refresh() { scope.launch { busy = true; try { coroutineScope { launch { container.library.refresh(thorough = true) }; also() } } finally { busy = false } } }
+    // With a mouse there's a button for it. Pulling happened by accident while scrolling.
+    if (isPhone) PullToRefreshBox(now, ::refresh, Modifier.fillMaxSize()) { content() }
+    else CompositionLocalProvider(LocalRefresh provides Refresh(now, ::refresh)) { Box(Modifier.fillMaxSize()) { content() } }
+}
+
+private class Refresh(val busy: Boolean, val start: () -> Unit)
+private val LocalRefresh = compositionLocalOf<Refresh?> { null }
+
+/** Looks for new music. Only where the page can't be pulled down. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun RefreshButton() {
+    val refresh = LocalRefresh.current ?: return
+    FilledTonalIconButton({ if (!refresh.busy) refresh.start() }) { if (refresh.busy) LoadingIndicator(Modifier.size(28.dp).semantics { contentDescription = "Refreshing" }, LocalContentColor.current) else Icon(Icons.Rounded.Refresh, "Refresh") }
 }
 
 /** What to show instead of the library while there isn't one. */
@@ -61,7 +81,7 @@ internal fun NoLibrary(state: LibraryState, actions: Actions) {
     when {
         state.error != null -> Message("Couldn't load your music", state.error) { Button({ scope.launch { container.library.refresh() } }) { Text("Try again") } }
         !state.loaded || state.refreshing -> LoadingBox(Modifier.height(320.dp))
-        else -> Message("No music yet", "Add an album to TorBox here or on its website. Pull down to look again.") { Button(actions.add) { Text("Add music") } }
+        else -> Message("No music yet", "Add an album to TorBox here or on its website. ${if (isPhone) "Pull down" else "Press refresh"} to look again.") { Button(actions.add) { Text("Add music") } }
     }
 }
 
@@ -72,7 +92,7 @@ fun RowTitle(text: String) = Text(text, Modifier.padding(horizontal = 16.dp, ver
 internal fun AlbumRow(title: String, albums: List<Album>, actions: Actions) = Column(Modifier.padding(bottom = 8.dp)) {
     RowTitle(title)
     SideRow {
-        items(albums, key = { it.id }) { AlbumCard(it, { actions.album(it) }, Modifier.width(152.dp)) }
+        items(albums, key = { it.id }) { AlbumCard(it, { actions.album(it) }, Modifier.width(cardSide())) }
     }
 }
 

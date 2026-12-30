@@ -96,7 +96,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun SettingsScreen(padding: PaddingValues, scroll: ScrollState = rememberScrollState(), onCleanUp: () -> Unit = {}) {
+fun SettingsScreen(padding: PaddingValues, scroll: ScrollState = rememberScrollState(), onStartFresh: () -> Unit = {}, onCleanUp: () -> Unit = {}) {
     val container = LocalAppContainer.current
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
     val library by container.library.state.collectAsStateWithLifecycle()
@@ -110,7 +110,7 @@ fun SettingsScreen(padding: PaddingValues, scroll: ScrollState = rememberScrollS
         ScreenTitle("Settings") { FamilyApps(sync.profile) }
         listOf(
             Group("Appearance", Icons.Rounded.Palette, listOfNotNull(prefs?.theme?.label, "Pure black".takeIf { prefs?.pureBlack == true }).joinToString()) { LookSettings() },
-            Group("TorBox", Icons.Rounded.CloudQueue, if (library.refreshing) "Looking for new music…" else library.error ?: airlock.problem ?: libraryLine(library)) { TorBoxSettings(onCleanUp) },
+            Group("TorBox", Icons.Rounded.CloudQueue, if (library.refreshing) "Looking for new music…" else library.error ?: airlock.problem ?: libraryLine(library)) { TorBoxSettings(onStartFresh, onCleanUp) },
             Group("Addons", Icons.Rounded.Extension, when {
                 addons.isEmpty() -> "None yet"
                 addons.none { it.on } -> "Off"
@@ -170,7 +170,7 @@ private fun Folder(group: Group) {
 private fun Part(title: String) = Text(title, Modifier.padding(top = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
 
 @Composable
-private fun TorBoxSettings(onCleanUp: () -> Unit) {
+private fun TorBoxSettings(onStartFresh: () -> Unit, onCleanUp: () -> Unit) {
     val container = LocalAppContainer.current
     val prefs by container.settings.prefs.collectAsStateWithLifecycle()
     val state by container.library.state.collectAsStateWithLifecycle()
@@ -197,6 +197,10 @@ private fun TorBoxSettings(onCleanUp: () -> Unit) {
     )
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onCleanUp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text("Clean up", style = MaterialTheme.typography.bodyLarge); Note("Finds albums you have twice, or that miss songs or details") }
+        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onStartFresh).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { Text("Start fresh", style = MaterialTheme.typography.bodyLarge); Note("Deletes all your music from TorBox. You see what goes first") }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -295,7 +299,7 @@ private fun DetailSettings() {
         val problem by moving.problem.collectAsStateWithLifecycle()
         // So what it says is still true.
         LaunchedEffect(prefs?.movingCovers) { if (prefs?.movingCovers == true) moving.check() }
-        Setting("Moving covers", "Some albums have a short clip as their cover. It plays on the album's page and in the player, but not in Battery Saver. Your sync server finds them, so it can see which albums you open. About 7 MB each, kept for next time", prefs?.movingCovers == true) { container.settings.setMovingCovers(it) }
+        Setting("Moving covers", "Some albums have a short clip as their cover. It plays on the album's page and in the player${if (isPhone) ", but not in Battery Saver" else ""}. Your sync server finds them, so it can see which albums you open. About 7 MB each, kept for next time", prefs?.movingCovers == true) { container.settings.setMovingCovers(it) }
         problem?.takeIf { prefs?.movingCovers == true }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
     }
     Setting("Artist signatures", "Asks artistsignature.velixir.run about artists whose page you open. They're collected by volunteers and not checked", prefs?.signatures == true) { container.settings.setSignatures(it) }

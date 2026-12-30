@@ -94,7 +94,7 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions, grid: LazyGridState 
             fun line(key: Any, content: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) { content() }
             line("title") { ScreenTitle("Library", Modifier.padding(horizontal = GridEdge)) {
                 if (state.albums.isNotEmpty()) FilledTonalIconButton({ actions.play(state.albums.flatMap { it.songs }, 0, true) }) { Icon(Icons.Rounded.Shuffle, "Shuffle everything") }
-                AddButton(actions)
+                RefreshButton(); AddButton(actions)
             } }
             if (state.arriving.isNotEmpty()) line("arriving") { Arrivals(state.arriving, Modifier.padding(horizontal = GridEdge)) }
             val pinned = playlists.filter { it.pinned == true }

@@ -101,10 +101,11 @@ private fun ContentDrawScope.melted(from: Float, to: Float) {
 }
 
 /** Comes in from the start of a wide page. */
-internal fun Modifier.meltSideways() = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
+internal fun Modifier.meltSideways(/** Also at its end, where something stands next to it. */ both: Boolean = false) = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
     drawContent()
     drawRect(Brush.verticalGradient(0.45f to Color.Black, 0.98f to Color.Transparent), blendMode = BlendMode.DstIn)
     drawRect(Brush.horizontalGradient(0f to Color.Transparent, 0.18f to Color.Black.copy(alpha = 0.1f), 0.4f to Color.Black.copy(alpha = 0.4f), 0.62f to Color.Black.copy(alpha = 0.8f), 0.85f to Color.Black), blendMode = BlendMode.DstIn)
+    if (both) drawRect(Brush.horizontalGradient(0.72f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
 }
 
 /** The height of the buttons on these pages. */

@@ -1,5 +1,8 @@
 package app.materialbox.music
 
+import org.junit.Assert.assertFalse
+import androidx.compose.ui.unit.dp
+import app.materialbox.music.ui.Panels
 import app.materialbox.music.data.PlayerStyle
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeTimeoutException
@@ -126,9 +129,10 @@ class ScreensTest {
         File(to, "$name.png").writeBytes(image.png())
     }
 
-    private fun shown(width: Int = 1240, height: Int = 800, theme: ThemeMode = ThemeMode.DARK, black: Boolean = false, block: DesktopComposeUiTest.(AppContainer, BackActions) -> Unit) {
+    private fun shown(width: Int = 1240, height: Int = 800, theme: ThemeMode = ThemeMode.DARK, black: Boolean = false, /** Your library and what's playing beside each page. */ panels: Boolean = false, block: DesktopComposeUiTest.(AppContainer, BackActions) -> Unit) {
         val app = AppContainer(dir, Services(box.url, box.url, box.url, box.url, box.url, brainz = box.url), connectPlayer = false)
         runBlocking { app.settings.setFindCovers(false); app.settings.setEndless(false); app.settings.setTheme(theme) }
+        app.saveDesk(app.desk.value.copy(library = panels, playing = panels))
         app.scope.launch { app.signIn("tok") }
         try {
             runDesktopComposeUiTest(width, height, testTimeout = 3.minutes) {
@@ -213,6 +217,19 @@ class ScreensTest {
         }
     }
 
+    @Test fun startingFresh() {
+        names = names.take(2) + "The Lamp (Unabridged)"
+        shown { app, _ ->
+            fun there(text: String) = onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
+            onNode(tab("Settings")).tap(this); onNode(hasText("TorBox") and hasClickAction()).tap(this); waitForIdle(); Thread.sleep(400)
+            onNodeWithText("Start fresh").performScrollTo().tap(this); waitUntil("the list", 10_000) { there("Delete 2 downloads") && there("Maybe not music") }; Thread.sleep(500); shot("start-fresh")
+            onNodeWithText("Delete 2 downloads", substring = true).tap(this); waitUntil("the question", 5_000) { there("Delete 2 downloads?") }; Thread.sleep(300); shot("start-fresh-sure")
+            assertTrue("Nothing goes without a yes", removed.isEmpty())
+            onNodeWithText("Delete for good").tap(this); waitUntil("gone", 15_000) { app.fresh.state.value.let { it.left == null && it.deleted == 2 } }
+            assertEquals(2, removed.size); assertTrue("$removed", removed.all { "\"all\":false" in it && "\"torrent_id\":3" !in it })
+            assertTrue(app.library.state.value.albums.none { it.title == "Paper Boats" }); waitUntil("told", 5_000) { there("2 downloads deleted.") }
+        }
+    }
     @Test fun editingAnAlbum() = shown { app, _ ->
         fun there(text: String) = waitUntil(text, 10_000) { onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty() }
         val album = app.library.state.value.albums.first { it.title == "Small Weather" }
@@ -319,6 +336,22 @@ class ScreensTest {
     }
 
     @Test fun homeInLight() = looks("light", ThemeMode.LIGHT, false)
+    /** Your library and what's playing, next to Home. */
+    @Test fun panelsBesideThePage() = shown(1560, 620, panels = true) { app, _ ->
+        fun there(text: String) = onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        app.pretendPlaying(); waitUntil("the panels", 10_000) { there("Your library") && there("Next up") }
+        onNode(hasContentDescription("Refresh")).tap(this); waitUntil("refreshed", 10_000) { onAllNodes(hasContentDescription("Refresh")).fetchSemanticsNodes().isNotEmpty() }
+        onNode(hasContentDescription("Hide your library")).tap(this); waitUntil("no library", 10_000) { !there("Your library") }; onNode(tab("Search")).tap(this); onNode(tab("Home")).tap(this); assertFalse(app.desk.value.library)
+        onNode(hasContentDescription("Hide what's playing")).tap(this); waitUntil("nothing beside it", 10_000) { !there("Next up") }; assertFalse(app.desk.value.playing)
+        onNode(hasContentDescription("Show your library")).tap(this); waitUntil("the library again", 10_000) { there("Your library") }
+    }
+    /** How a large window looks. Drawing it takes long without a graphics card, so only when there's somewhere to put it. */
+    private fun large(what: DesktopComposeUiTest.(AppContainer) -> Unit) { if (System.getenv("MB_SHOTS") != null) shown(2300, 1240, panels = true) { app, _ -> mainClock.autoAdvance = false; app.pretendPlaying(); what(app) } }
+    @Test fun aLargeHome() = large { app -> app.listenedForAges(this); forThePicture(1_500); shot("wide-home") }
+    @Test fun whatFitsBesideAPage() {
+        assertEquals(Panels(false, false), Panels.fitting(1100.dp, true, true)); assertEquals(Panels(false, true), Panels.fitting(1300.dp, true, true))
+        assertEquals(Panels(true, false), Panels.fitting(1200.dp, true, false)); assertEquals(Panels(true, true), Panels.fitting(1900.dp, true, true))
+    }
     @Test fun homeInBlack() = looks("black", ThemeMode.DARK, true)
 
     @Test fun makingAPlaylist() = shown { app, _ ->

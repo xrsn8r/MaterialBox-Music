@@ -1,5 +1,9 @@
 package app.materialbox.music.ui
 
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.animation.core.animateDpAsState
 import app.materialbox.common.LocalWindowChrome
 import app.materialbox.common.ResizeEdges
 import app.materialbox.common.WindowButtons
@@ -131,10 +135,27 @@ private fun Player(sheet: PlayerSheet, shortcuts: Shortcuts) {
         AnimatedContent(entry?.destination.tab(), Modifier.fillMaxSize().hazeSource(haze), { fadeIn(tween(400)) togetherWith fadeOut(tween(400)) }, label = "background") { tab ->
             if (tab != null) Backdrop(tab, { app.scrolls.of(tab) }) else Box(Modifier.fillMaxSize())
         }
-        AppPages(app, PaddingValues(start = MenuGap + PillWidth, bottom = bar + 12.dp), Modifier.hazeSource(haze))
-        SidePill(app, places.indexOfFirst { entry?.destination?.hasRoute(it.route::class) == true }, haze, Modifier.align(Alignment.CenterStart).padding(start = MenuGap))
+        val desk by container.desk.collectAsStateWithLifecycle()
+        val panels = Panels.fitting(maxWidth, desk.library, desk.playing && song != null); val fits = Panels.fitting(maxWidth, true, desk.playing && song != null).library
+        // Your library has the pages at its top, so the pill is only there without it.
+        val menu = MenuGap + if (panels.library) LibraryWidth else PillWidth
+        val before by animateDpAsState(menu, label = "library")
+        val after by animateDpAsState(if (panels.playing) PlayingWidth + PanelGap else 0.dp, label = "playing")
+        val taken = menu + if (panels.playing) PlayingWidth + PanelGap else 0.dp
+        CompositionLocalProvider(LocalTaken provides taken, LocalHidden provides (sheet.shown || LocalHidden.current)) {
+            AppPages(app, PaddingValues(start = before, end = after, bottom = bar + 12.dp), Modifier.hazeSource(haze))
+            val beside = Modifier.fillMaxHeight().padding(top = TitleStrip, bottom = bar)
+            val place = places.indexOfFirst { entry?.destination?.hasRoute(it.route::class) == true }
+            AnimatedVisibility(panels.library, Modifier.align(Alignment.CenterStart).padding(start = MenuGap), enter = fadeIn(), exit = fadeOut()) {
+                LibraryPanel(app.actions, haze, beside, { container.saveDesk(desk.copy(library = false)) }) { Row(Modifier.padding(horizontal = 10.dp).selectableGroup(), Arrangement.spacedBy(4.dp)) { places.forEachIndexed { i, p -> PlaceButton(p, i == place, Modifier.weight(1f)) { app.go(p.route) } } } }
+            }
+            AnimatedVisibility(!panels.library, Modifier.align(Alignment.CenterStart).padding(start = MenuGap), enter = fadeIn(), exit = fadeOut()) { SidePill(app, place, haze, Modifier, if (fits) ({ container.saveDesk(desk.copy(library = true)) }) else null) }
+            // Keeps the last song while it fades away.
+            var last by remember { mutableStateOf(song) }; if (song != null) last = song
+            AnimatedVisibility(panels.playing, Modifier.align(Alignment.CenterEnd).padding(end = PanelGap), enter = fadeIn(), exit = fadeOut()) { last?.let { PlayingPanel(now, it, app.actions, haze, beside) { sheet.open() } } }
+        }
         if (song != null) {
-            PlayerBar(now, song, sheet, app.actions, haze, roomy, Modifier.align(Alignment.BottomCenter).padding(12.dp))
+            PlayerBar(now, song, sheet, app.actions, haze, roomy, if (maxWidth >= 1200.dp) desk.playing else null, { container.saveDesk(desk.copy(playing = !desk.playing)) }, Modifier.align(Alignment.BottomCenter).padding(12.dp))
             if (sheet.shown) NowPlayingPage(now, song, sheet, height, app.actions)
         }
     }
@@ -146,14 +167,19 @@ private val PillWidth = 64.dp
 
 /** The way around the app: a slim pill beside every page, on the same glass as the player bar. */
 @Composable
-private fun SidePill(app: AppNav, at: Int, haze: HazeState, modifier: Modifier) = Column(modifier.width(PillWidth).frosted(haze, CircleShape).padding(7.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
+private fun SidePill(app: AppNav, at: Int, haze: HazeState, modifier: Modifier, /** Null where your library doesn't fit. */ onLibrary: (() -> Unit)?) = Column(modifier.width(PillWidth).frosted(haze, CircleShape).padding(7.dp).selectableGroup(), Arrangement.spacedBy(8.dp)) {
+    places.forEachIndexed { i, p -> PlaceButton(p, i == at, Modifier.fillMaxWidth()) { app.go(p.route) } }
+    if (onLibrary != null) Box(Modifier.fillMaxWidth().height(52.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onLibrary), contentAlignment = Alignment.Center) {
+        Icon(Icons.AutoMirrored.Rounded.ViewList, "Show your library", Modifier.size(24.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** One of the main pages, in the pill or at the top of your library. */
+@Composable
+private fun PlaceButton(p: Place, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    places.forEachIndexed { i, p ->
-        val on = i == at
-        val fill = if (on) colors.onSurface else colors.onSurface.copy(alpha = 0f)
-        Box(Modifier.fillMaxWidth().height(52.dp).clip(CircleShape).background(fill).selectable(on, role = Role.Tab) { app.go(p.route) }, contentAlignment = Alignment.Center) {
-            Icon(if (on) p.chosen else p.icon, p.label, Modifier.size(24.dp), tint = if (on) colors.surface else colors.onSurfaceVariant)
-        }
+    Box(modifier.height(52.dp).clip(CircleShape).background(if (on) colors.onSurface else colors.onSurface.copy(alpha = 0f)).selectable(on, role = Role.Tab, onClick = onClick), contentAlignment = Alignment.Center) {
+        Icon(if (on) p.chosen else p.icon, p.label, Modifier.size(24.dp), tint = if (on) colors.surface else colors.onSurfaceVariant)
     }
 }
 
@@ -162,7 +188,7 @@ private val BarHeight = 80.dp
 /** What's playing, floating at the bottom of every page. */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun PlayerBar(now: NowPlaying, song: Song, sheet: PlayerSheet, actions: Actions, haze: HazeState, roomy: Boolean, modifier: Modifier) {
+private fun PlayerBar(now: NowPlaying, song: Song, sheet: PlayerSheet, actions: Actions, haze: HazeState, roomy: Boolean, panel: Boolean?, onPanel: () -> Unit, modifier: Modifier) {
     val container = LocalAppContainer.current; val player = container.player
     val library by container.library.state.collectAsStateWithLifecycle()
     val error by container.connect.problem.collectAsStateWithLifecycle()
@@ -192,6 +218,7 @@ private fun PlayerBar(now: NowPlaying, song: Song, sheet: PlayerSheet, actions: 
             IconButton({ sheet.asked = PlayerView.LYRICS; sheet.open() }) { Icon(Icons.Rounded.Lyrics, "Lyrics", tint = quiet) }
             IconButton({ sheet.asked = PlayerView.QUEUE; sheet.open() }) { Icon(Icons.AutoMirrored.Rounded.QueueMusic, "Queue", tint = quiet) }
             IconButton({ sheet.asked = PlayerView.CONNECT; sheet.open() }) { Icon(Icons.Rounded.Devices, "Connect", tint = if (elsewhere != null) MaterialTheme.colorScheme.primary else quiet) }
+            if (panel != null) IconButton(onPanel) { Icon(Icons.AutoMirrored.Rounded.ViewSidebar, if (panel) "Hide what's playing" else "Show what's playing", tint = if (panel) MaterialTheme.colorScheme.onSurface else quiet) }
             val volume = rememberVolume() ?: return@Row
             var before by remember { mutableStateOf(0.8f) }
             IconButton({ if (volume.level > 0f) { before = volume.level; volume.set(0f) } else volume.set(before) }) { Icon(if (volume.level > 0f) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff, if (volume.level > 0f) "Mute" else "Unmute", tint = quiet) }

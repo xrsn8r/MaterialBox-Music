@@ -38,19 +38,19 @@ private val Side = 128.dp
 @Composable
 internal fun NumberedRow(title: String, albums: List<Album>, onOpen: (Album) -> Unit) = Column(Modifier.padding(bottom = 16.dp)) {
     val spots = LocalCoverSpots.current
-    RowTitle(title)
+    RowTitle(title); val k = roomFactor(); val side = Side * k
     SideRow {
         itemsIndexed(albums.take(NUMBERED), key = { _, a -> a.id }) { i, a ->
             var cover by remember { mutableStateOf<LayoutCoordinates?>(null) }
             Column(Modifier.clip(MaterialTheme.shapes.large).clickable { spots.tap(cover); onOpen(a) }) {
-                Box(Modifier.height(Side)) {
+                Box(Modifier.height(side)) {
                     Text(
                         "${i + 1}", Modifier.align(Alignment.BottomStart).clearAndSetSemantics {}, softWrap = false,
-                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 132.sp, lineHeight = 128.sp, fontWeight = FontWeight.ExtraBold), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
+                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 132.sp * k, lineHeight = 128.sp * k, fontWeight = FontWeight.ExtraBold), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
                     )
-                    Cover(a, Modifier.padding(start = if (i == 0) 46.dp else 62.dp).width(Side).onPlaced { cover = it }, RoundedCornerShape(22.dp))
+                    Cover(a, Modifier.padding(start = if (i == 0) 46.dp * k else 62.dp * k).width(side).onPlaced { cover = it }, RoundedCornerShape(22.dp))
                 }
-                Column(Modifier.padding(start = if (i == 0) 46.dp else 62.dp).width(Side).padding(start = 4.dp, top = 8.dp, bottom = 4.dp)) {
+                Column(Modifier.padding(start = if (i == 0) 46.dp * k else 62.dp * k).width(side).padding(start = 4.dp, top = 8.dp, bottom = 4.dp)) {
                     Text(a.title, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     a.artist?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 }

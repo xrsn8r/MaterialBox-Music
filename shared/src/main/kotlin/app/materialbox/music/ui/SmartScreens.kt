@@ -109,11 +109,14 @@ internal fun ForYou(actions: Actions) {
     if (lists.isEmpty() && year == null) return
     Column(Modifier.padding(bottom = 16.dp)) {
         RowTitle("For you")
+        // Few cards are wider in a large window, so the row still reaches its end.
+        val side = cardSide(); val n = lists.size + if (year != null) 1 else 0
+        val card = if (roomFactor() > 1f) Modifier.size(((pageWidth() - 32.dp - 12.dp * (n - 1)) / n).coerceIn(side, side * 2), side) else Modifier.size(side)
         SideRow {
-            if (year != null) item { YearCard(year, rememberCoversOf(lists[Smart.MOST].orEmpty().map { it.song }, state), Modifier.size(152.dp)) { actions.recap(year) } }
+            if (year != null) item { YearCard(year, rememberCoversOf(lists[Smart.MOST].orEmpty().map { it.song }, state), card) { actions.recap(year) } }
             // Without keys: the row would stay with the card it began with when others arrive before it.
             items(lists.entries.toList()) { (smart, songs) ->
-                SmartCover(smart, songs, state, Modifier.size(152.dp).clip(MaterialTheme.shapes.large).clickable { actions.smart(smart) }, badge = 44.dp, titled = true)
+                SmartCover(smart, songs, state, card.clip(MaterialTheme.shapes.large).clickable { actions.smart(smart) }, badge = 44.dp, titled = true)
             }
         }
     }

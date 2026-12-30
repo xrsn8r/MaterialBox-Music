@@ -1,5 +1,6 @@
 package app.materialbox.music
 
+import app.materialbox.music.ui.ClipPictures
 import app.materialbox.music.data.Quality
 import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.Offline
@@ -133,6 +134,30 @@ class PlayerTest {
         main { app.addons.remember(found); player.play(found.map { it.id }) }
         until("playing") { now.playing && player.positionMs > 100 }
         assertTrue(app.addons.stream(found.single().id).url.endsWith("/cdn/9/0"))
+    }
+
+    /** A cover that moves: every picture whole, the right way up, and starting over at the end. */
+    @Test fun aClipIsPicturesOverAndOver() {
+        val clip = File(dir, "clip.mp4").apply { writeBytes(PlayerTest::class.java.getResource("/bright.mp4")!!.readBytes()) }
+        ClipPictures(findMpv()!!, clip, 64).use { c ->
+            assertEquals(24.0, c.perSecond, 0.1)
+            val p = ByteArray(64 * 64 * 4); val tops = ArrayList<Int>()
+            fun blue(x: Int, y: Int) = p[(y * 64 + x) * 4].toInt() and 0xFF
+            fun red(x: Int, y: Int) = p[(y * 64 + x) * 4 + 2].toInt() and 0xFF
+            // Half a second long: red above, blue below, and it gets brighter.
+            repeat(30) { c.next(p); assertTrue("$it: ${red(32, 60)} ${blue(32, 60)}", blue(32, 60) > 150 && red(32, 60) < 90); tops += red(32, 4) }
+            assertTrue("$tops", tops[10] > tops[0] + 40); assertEquals("From the start again", tops[0].toDouble(), tops[12].toDouble(), 6.0)
+        }
+    }
+
+    @Test fun whatASongTurnsOutToBe() = runBlocking {
+        main { player.play(ids) }
+        until("what it is") { now.sound != null }; assertEquals("FLAC", now.sound!!.codec); assertTrue(now.sound!!.lossless); assertFalse(now.sound!!.hiRes)
+        // Also from an addon that says nothing about its files.
+        val found = app.addons.search(app.addons.install("${box.url}/crate/manifest.json"), "x").songs
+        main { app.addons.remember(found); player.play(found.map { it.id }) }
+        assertNull("Not what the last one was", main { now.sound }); until("the addon's") { now.sound?.codec == "FLAC" }
+        until("the next song") { !now.playing || now.songId != found.single().id || now.sound != null }
     }
 
     @Test fun pauseSeekSkipAndRepeat() = runBlocking {

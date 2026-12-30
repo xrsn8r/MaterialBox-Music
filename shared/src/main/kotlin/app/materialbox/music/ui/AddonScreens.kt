@@ -92,7 +92,7 @@ internal fun rememberEverywhere(on: List<Addon>, query: String, owned: Owned): E
 internal fun AddonAlbums(title: String, albums: List<AddonAlbum>, onOpen: (AddonAlbum) -> Unit) {
     RowTitle(title)
     SideRow {
-        items(albums, key = { "${it.addon}:${it.kind}:${it.id}" }) { a -> AlbumCard(a.shown(), { onOpen(a) }, Modifier.width(152.dp)) }
+        items(albums, key = { "${it.addon}:${it.kind}:${it.id}" }) { a -> AlbumCard(a.shown(), { onOpen(a) }, Modifier.width(cardSide())) }
     }
 }
 
@@ -116,7 +116,7 @@ internal fun AddonAlbumScreen(of: AddonAlbum, padding: PaddingValues, actions: A
     val answer by produceState<Answer<Album>>(null, of, tries) { value = null; value = attempt { addons.album(of) } }
     val album = answer?.getOrNull()
     if (album != null && album.songs.isNotEmpty()) return AlbumPage(album, padding, actions, onBack)
-    Column(Modifier.belowStatusBar().padding(start = padding.side).padding(horizontal = 16.dp)) {
+    Column(Modifier.belowStatusBar().besides(padding).padding(horizontal = 16.dp)) {
         ScreenTitle(of.title, onBack = onBack)
         val now = answer
         when {

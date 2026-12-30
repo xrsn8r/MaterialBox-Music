@@ -24,6 +24,14 @@ data class FileSound(val codec: String, val lossless: Boolean, val hiRes: Boolea
             return if (format in WHOLE) FileSound(format, true) else FileSound(format, false, kbps = rate)
         }
 
+        /** Pure: from what mpv and ffmpeg call things. [sample] is how one sample is kept, such as s16. */
+        fun named(codec: String, rate: Int, sample: String, bitsPerSecond: Int?): FileSound? {
+            val name = when { codec.startsWith("pcm") -> "WAV"; codec.startsWith("mp3") -> "MP3"; codec.startsWith("aac") -> "AAC"; codec == "opus" || codec == "libopus" -> "Opus"; codec.contains("vorbis") -> "Vorbis"; codec.isBlank() -> return null; else -> codec.uppercase() }
+            // 24 bits are kept in 32.
+            if (name in WHOLE) return FileSound(name, true, hiRes = rate > 48_000 || sample.startsWith("s32") || sample.startsWith("s24") || sample.startsWith("float"))
+            return FileSound(name, false, kbps = bitsPerSecond?.takeIf { it > 0 }?.let { near((it / 1000.0).roundToInt()) })
+        }
+
         /** Pure: 319 is 320, but 245 stays 245. */
         fun near(kbps: Int) = COMMON.firstOrNull { abs(it - kbps) <= it * 0.03 } ?: kbps
     }

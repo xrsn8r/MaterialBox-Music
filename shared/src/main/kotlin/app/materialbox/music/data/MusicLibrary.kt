@@ -207,6 +207,13 @@ class MusicLibrary(
         }
     }
 
+    /** Forgets downloads that were deleted from TorBox, except for their songs saved on this device. */
+    suspend fun forget(what: Set<Pair<String, Long>>) = lock.withLock {
+        downloads = withContext(Dispatchers.Default) { keepSaved(downloads.filter { (it.type to it.id) !in what }) }
+        withContext(Dispatchers.IO) { write(listFile, ListSerializer(Download.serializer()), downloads) }
+        publish()
+    }
+
     suspend fun clear() = lock.withLock {
         reading?.cancel(); unreadable.clear(); unlisted.clear()
         withContext(Dispatchers.IO) { dir.deleteRecursively(); dir.mkdirs(); coverDir.mkdirs() }

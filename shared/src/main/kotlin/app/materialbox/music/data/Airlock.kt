@@ -134,10 +134,12 @@ class Airlock(
         private val KEYS = SetSerializer(String.serializer())
         private val Download.key get() = "$type:$id"
 
-        /** Mostly songs. A film that comes with its soundtrack would only fill the Airlock. */
+        /** Mostly songs. A film that comes with its soundtrack would only fill the Airlock. Covers and scanned booklets belong to an album, however large they are. */
         fun isMusic(d: Download): Boolean {
-            val songs = d.files.filter { it.path.substringAfterLast('.', "").lowercase() in MusicParser.AUDIO }
-            return songs.isNotEmpty() && songs.sumOf { it.size } * 2 >= d.files.sumOf { it.size }
+            fun ext(f: RemoteFile) = f.path.substringAfterLast('.', "").lowercase()
+            val songs = d.files.filter { ext(it) in MusicParser.AUDIO }
+            return songs.isNotEmpty() && songs.sumOf { it.size } * 2 >= d.files.filter { ext(it) !in SCANS }.sumOf { it.size }
         }
+        private val SCANS = setOf("jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff", "pdf")
     }
 }

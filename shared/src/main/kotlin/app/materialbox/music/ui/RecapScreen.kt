@@ -134,7 +134,7 @@ internal fun RecapScreen(year: Int, padding: PaddingValues, actions: Actions, on
     }) {
         val now = when (parts[pager.targetPage]) { Part.ARTIST -> listOfNotNull(artist); Part.ALBUMS -> albums; Part.TIME, Part.WHEN -> songs.reversed(); else -> songs }
         Haze(rememberMix(now, 2, 3, apart = true), Modifier.fillMaxSize(), strength = 1.25f, millis = 700)
-        Column(Modifier.fillMaxSize().belowStatusBar().padding(start = padding.side, bottom = padding.calculateBottomPadding())) {
+        Column(Modifier.fillMaxSize().belowStatusBar().padding(start = padding.side, end = padding.farSide, bottom = padding.calculateBottomPadding())) {
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(Modifier.weight(1f).semantics { contentDescription = "Page ${pager.targetPage + 1} of ${parts.size}" }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     parts.indices.forEach { i ->

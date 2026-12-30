@@ -79,13 +79,13 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyList
     Refreshable(state, also = { container.scope.launch { container.lookForReleases(60 * 60_000L) }; if (addons.isNotEmpty()) container.discover(force = true) }) {
         LazyColumn(Modifier.fillMaxSize(), list, padding) {
             if (opening) {
-                item { ScreenTitle("Home", Modifier.belowStatusBar().padding(horizontal = 16.dp)) { HistoryButton(actions); AddButton(actions) }; LateLoading(Modifier.height(320.dp)) }
+                item { ScreenTitle("Home", Modifier.belowStatusBar().padding(horizontal = 16.dp)) { RefreshButton(); HistoryButton(actions); AddButton(actions) }; LateLoading(Modifier.height(320.dp)) }
                 return@LazyColumn
             }
             item {
-                val title = @Composable { ScreenTitle("Home", Modifier.padding(horizontal = 16.dp)) { HistoryButton(actions); AddButton(actions) } }
+                val title = @Composable { ScreenTitle("Home", Modifier.padding(horizontal = 16.dp)) { RefreshButton(); HistoryButton(actions); AddButton(actions) } }
                 Column(if (front == null) Modifier.belowStatusBar() else Modifier) {
-                    if (front != null) { if (isPhone) FrontPager(front, actions, title) else WideFront(front, actions, title); FrontCards(front, actions, if (isPhone) 146.dp else 172.dp); Spacer(Modifier.height(16.dp)) } else title()
+                    if (front != null) { if (isPhone) FrontPager(front, actions, title) else WideFront(front, actions, title); FrontCards(front, actions, if (isPhone) 146.dp else 172.dp * roomFactor()); Spacer(Modifier.height(16.dp)) } else title()
                     if (front == null && (liked.isNotEmpty() || pinned.isNotEmpty() || quick.isNotEmpty())) Shortcuts(liked.isNotEmpty(), pinned, quick, actions, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
                     if (front == null && (state.albums.isNotEmpty() || addons.isNotEmpty())) AskRow(state.albums, actions)
                     UpdateNotice()

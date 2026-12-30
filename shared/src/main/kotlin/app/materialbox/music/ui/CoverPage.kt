@@ -59,15 +59,15 @@ internal fun CoverPage(
     val list = rememberLazyListState()
     val clear by remember { derivedStateOf { list.firstVisibleItemIndex == 0 && list.firstVisibleItemScrollOffset < 40 } }
     LookPage(look, clear) {
-        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(start = padding.side, bottom = padding.calculateBottomPadding())) {
+        LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(start = padding.side, end = padding.farSide, bottom = padding.calculateBottomPadding())) {
             item("head") {
-                Box(Modifier.behindMenu(padding.side).fillMaxWidth()) {
+                Box(Modifier.behindMenu(padding.side, padding.farSide).fillMaxWidth()) {
                     if (upright) Box(Modifier.fillMaxWidth().height(side).clipToBounds(), contentAlignment = Alignment.Center) { if (covers.isNotEmpty()) art(Modifier.requiredSize(side).melt(0.46f, 0.98f).veiled(0.74f)) }
-                    else if (covers.isNotEmpty()) art(Modifier.align(Alignment.TopEnd).size(side).meltSideways())
-                    Row(Modifier.padding(start = padding.side).belowStatusBar().padding(start = 16.dp, top = 12.dp, end = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    else if (covers.isNotEmpty()) art(Modifier.align(Alignment.TopEnd).padding(end = (padding.farSide - Under).coerceAtLeast(0.dp)).size(side).meltSideways(both = padding.farSide > 0.dp))
+                    Row(Modifier.besides(padding).belowStatusBar().padding(start = 16.dp, top = 12.dp, end = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         OverCover { BackButton(onBack); Row(horizontalArrangement = Arrangement.spacedBy(4.dp), content = buttons) }
                     }
-                    val text = Modifier.padding(start = padding.side).fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
+                    val text = Modifier.besides(padding).fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
                     if (upright) Column(text.padding(top = side * (if (tall > COVER_TALL) 0.7f else 0.72f))) { head() }
                     else Column(text.belowStatusBar().padding(top = 76.dp).widthIn(max = 640.dp).heightIn(min = if (some && !isPhone) 250.dp else 0.dp), verticalArrangement = Arrangement.Bottom) { head() }
                 }

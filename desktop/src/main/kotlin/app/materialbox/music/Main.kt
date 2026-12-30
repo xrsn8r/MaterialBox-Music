@@ -34,6 +34,7 @@ import androidx.compose.ui.window.rememberWindowState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.common.attempt
 import app.materialbox.music.ui.AppRoot
+import app.materialbox.music.ui.LocalHidden
 import app.materialbox.music.ui.BackActions
 import app.materialbox.music.ui.LocalAppContainer
 import app.materialbox.music.ui.LocalBackActions
@@ -148,7 +149,7 @@ internal fun open(home: File, make: (File) -> AppContainer) {
             }
             CompositionLocalProvider(
                 LocalAppContainer provides container, LocalWindowChrome provides chrome, LocalBackActions provides back,
-                LocalSheetBackdrop provides remember { SheetBackdrop() }, LocalToasts provides remember { Toasts() },
+                LocalSheetBackdrop provides remember { SheetBackdrop() }, LocalToasts provides remember { Toasts() }, LocalHidden provides state.isMinimized,
             ) {
                 InterceptPlatformTextInput({ request, next -> typing++; try { next.startInputMethod(request) } finally { typing-- } }) {
                     // A moment until the settings are read, so the app never flashes the wrong colours.

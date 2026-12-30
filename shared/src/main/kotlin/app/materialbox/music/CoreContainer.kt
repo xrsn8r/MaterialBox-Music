@@ -1,5 +1,6 @@
 package app.materialbox.music
 
+import app.materialbox.music.data.StartFresh
 import app.materialbox.music.data.Soundtracks
 import app.materialbox.music.data.Soundtrack
 import app.materialbox.music.data.Film
@@ -156,6 +157,8 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
     val newReleases = NewReleases(File(files, "releases.json"), artists)
     val brainz = ListenBrainz(http, services.brainz, File(files, "listens.json"), scope, appVersion) { settings.prefs.value?.brainzToken }
     val lyrics = LyricsFinder(File(files, "lyrics"), listOf(LrcLib(http, services.lyrics), Unison(http, services.unison)), off = { settings.prefs.value?.lyricsOff.orEmpty() }, more = { addons.lyrics() })
+    /** Deletes music from TorBox, when you ask for it. */
+    val fresh: StartFresh by lazy { StartFresh(scope, torbox, gone = { library.forget(it) }) }
     val airlock: Airlock = Airlock(File(files, "airlock.json"), scope, torbox, on = { settings.prefs.value?.airlock == true }, turnOff = { settings.setAirlock(false) })
     val corrections = Corrections(File(files, "corrections.json"), scope)
     val cleanUp = CleanUp(File(files, "cleanup.json"), covers)
@@ -319,6 +322,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
         own.stop()
         offline.removeAll()
         settings.setToken(null)
+        fresh.stop()
         links.clear()
         library.clear()
         airlock.forget()

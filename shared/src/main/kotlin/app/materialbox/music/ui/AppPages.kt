@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.unit.Dp
 import app.materialbox.music.data.Film
 import app.materialbox.common.sheetBackdrop
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,6 +59,7 @@ import app.materialbox.music.AppContainer
 @Serializable internal data object HistoryRoute
 @Serializable internal data object ReleasesRoute
 @Serializable internal data object CleanUpRoute
+@Serializable internal data object StartFreshRoute
 @Serializable internal data class PlaylistRoute(val id: String)
 // By name: an enum in a route is looked up by its class name, which the release build changes.
 @Serializable internal data class SmartRoute(val kind: String)
@@ -163,9 +165,9 @@ private fun Main(app: AppNav, tab: Tab, content: @Composable () -> Unit) = Box(M
 
 /** Home has the pick's cover behind it. Only a phone on its side has no room for that. */
 @Composable
-private fun Home(app: AppNav, content: @Composable (front: Front?, opening: Boolean) -> Unit) = if (isPhone) PhoneHome(app, content) else FrontTheme(app.front) { Box(Modifier.fillMaxSize()) {
+private fun Home(app: AppNav, far: Dp, content: @Composable (front: Front?, opening: Boolean) -> Unit) = if (isPhone) PhoneHome(app, content) else FrontTheme(app.front) { Box(Modifier.fillMaxSize()) {
     val front = app.front.takeIf { it.picks.isNotEmpty() }
-    if (front != null) WideFrontBackdrop(front) { app.scrolls.of(Tab.HOME) }
+    if (front != null) WideFrontBackdrop(front, far) { app.scrolls.of(Tab.HOME) }
     content(front, false)
 } }
 
@@ -199,9 +201,9 @@ fun AppPages(app: AppNav, padding: PaddingValues, modifier: Modifier = Modifier)
         // The same for a back swipe, which moves them along with the finger.
         predictivePopEnterTransition = { comeBack() }, predictivePopExitTransition = { leave() },
     ) {
-        composable<HomeRoute> { Home(app) { front, opening -> Beside(padding) { HomeScreen(it, actions, app.scrolls.home, open, front, opening) } } }
+        composable<HomeRoute> { Home(app, padding.farSide) { front, opening -> Beside(padding) { HomeScreen(it, actions, app.scrolls.home, open, front, opening) } } }
         composable<LibraryRoute> { Main(app, Tab.LIBRARY) { Beside(padding) { LibraryScreen(it, actions, app.scrolls.library) } } }
-        composable<SettingsRoute> { Main(app, Tab.SETTINGS) { Beside(padding) { SettingsScreen(it, app.scrolls.settings) { nav.navigate(CleanUpRoute) { launchSingleTop = true } } } } }
+        composable<SettingsRoute> { Main(app, Tab.SETTINGS) { Beside(padding) { SettingsScreen(it, app.scrolls.settings, { nav.navigate(StartFreshRoute) { launchSingleTop = true } }) { nav.navigate(CleanUpRoute) { launchSingleTop = true } } } } }
         composable<SearchRoute> { Main(app, Tab.SEARCH) { Beside(padding) { SearchScreen(it, actions, app, open) } } }
         composable<DecadeRoute> { DecadeScreen(it.toRoute<DecadeRoute>().from, padding, actions) { nav.popBackStack() } }
         composable<AlbumRoute> { e -> FromCover(spots[e.id]) { AlbumScreen(e.toRoute<AlbumRoute>().id, padding, actions) { nav.popBackStack() } } }
@@ -209,6 +211,7 @@ fun AppPages(app: AppNav, padding: PaddingValues, modifier: Modifier = Modifier)
         composable<LikedRoute> { LikedScreen(padding, actions) { nav.popBackStack() } }
         composable<HistoryRoute> { Beside(padding) { ListeningScreen(it, actions, open) { nav.popBackStack() } } }
         composable<ReleasesRoute> { Beside(padding) { NewReleasesScreen(it, actions, open) { nav.popBackStack() } } }
+        composable<StartFreshRoute> { Beside(padding) { StartFreshScreen(it) { nav.popBackStack() } } }
         composable<CleanUpRoute> { Beside(padding) { CleanUpScreen(it, actions) { nav.popBackStack() } } }
         composable<SmartRoute> { entry -> SmartScreen(Smart.entries.first { it.name == entry.toRoute<SmartRoute>().kind }, padding, actions) { nav.popBackStack() } }
         composable<RecapRoute> { RecapScreen(it.toRoute<RecapRoute>().year, padding, actions) { nav.popBackStack() } }
@@ -230,4 +233,4 @@ fun AppSheets(app: AppNav) {
     if (app.adding || incoming != null) key(incoming) { AddMusicSheet(incoming, app.actions.playlist) { app.adding = false; container.incoming.value = null } }
 }
 
-private fun NavDestination.isPage() = hasRoute(SoundtrackRoute::class) || hasRoute(DecadeRoute::class) || hasRoute(LikedRoute::class) || hasRoute(HistoryRoute::class) || hasRoute(ReleasesRoute::class) || hasRoute(CleanUpRoute::class) || hasRoute(SmartRoute::class) || hasRoute(RecapRoute::class) || hasRoute(PlaylistRoute::class) || hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)
+private fun NavDestination.isPage() = hasRoute(SoundtrackRoute::class) || hasRoute(DecadeRoute::class) || hasRoute(LikedRoute::class) || hasRoute(HistoryRoute::class) || hasRoute(ReleasesRoute::class) || hasRoute(CleanUpRoute::class) || hasRoute(StartFreshRoute::class) || hasRoute(SmartRoute::class) || hasRoute(RecapRoute::class) || hasRoute(PlaylistRoute::class) || hasRoute(AlbumRoute::class) || hasRoute(ArtistRoute::class) || hasRoute(AddonAlbumRoute::class)
