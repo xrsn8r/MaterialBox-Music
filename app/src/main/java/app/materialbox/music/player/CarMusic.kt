@@ -153,8 +153,8 @@ class CarMusic(private val context: Context, private val container: AppContainer
     private fun web(url: String) = CoverProvider.address(context, "web $url")
     private fun cover(a: Album): Uri = CoverProvider.address(context, "album ${a.id}")
     private fun cover(s: Song): Uri? = when {
-        s.fromAddon -> s.coverUrl?.let(::web)
-        s.albumId == MusicParser.LOOSE -> CoverProvider.address(context, "song ${s.id}")
+        s.fromAddon && s.coverUrl != null -> web(s.coverUrl!!)
+        s.fromAddon || s.albumId == MusicParser.LOOSE -> CoverProvider.address(context, "song ${s.id}")
         else -> CoverProvider.address(context, "album ${s.albumId}")
     }
 

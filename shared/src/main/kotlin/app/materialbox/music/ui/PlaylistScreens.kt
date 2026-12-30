@@ -57,7 +57,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalFocusManager
@@ -73,7 +72,6 @@ import app.materialbox.music.data.Owned
 import app.materialbox.music.data.Playlist
 import app.materialbox.music.data.Song
 import app.materialbox.common.attempt
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
 /** The songs whose covers make its picture, when it has none of its own: four, or else one. */
@@ -86,7 +84,7 @@ internal fun PlaylistCover(p: Playlist, modifier: Modifier, shape: Shape) = Box(
     val songs = remember(p.entries, p.cover) { p.pictured() }
     @Composable fun One(s: Song, m: Modifier) = Cover(state.album(s.albumId), m, RectangleShape, s)
     when {
-        p.cover != null -> AsyncImage(p.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        p.cover != null -> CoverImage(p.cover, Modifier.fillMaxSize())
         songs.size == 4 -> Column { songs.chunked(2).forEach { row -> Row { row.forEach { One(it, Modifier.weight(1f)) } } } }
         songs.isNotEmpty() -> One(songs.first(), Modifier.fillMaxSize())
         else -> Icon(Icons.AutoMirrored.Rounded.QueueMusic, null, Modifier.fillMaxSize(0.4f), tint = MaterialTheme.colorScheme.onSecondaryContainer)

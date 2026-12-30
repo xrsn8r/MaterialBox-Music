@@ -1,5 +1,7 @@
 package app.materialbox.music
 
+import app.materialbox.music.ui.pictureLoader
+import coil3.SingletonImageLoader
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -82,6 +84,7 @@ private fun fitting(width: Int, height: Int): DpSize {
 internal fun open(home: File, make: (File) -> AppContainer) {
     var toFront: () -> Unit = {}
     if (!onlyOne(home) { java.awt.EventQueue.invokeLater { toFront() } }) return
+    SingletonImageLoader.setSafe(::pictureLoader)
     val container = make(home)
     application {
         val desk = remember { container.desk.value }

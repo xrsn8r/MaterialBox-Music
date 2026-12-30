@@ -44,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,7 +64,6 @@ import app.materialbox.music.data.TopSong
 import app.materialbox.common.attempt
 import app.materialbox.music.data.mainArtist
 import app.materialbox.music.data.nameKey
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 
 /** One of the most played songs, and the one it is in your library or in an addon when that's known. */
@@ -138,7 +136,7 @@ internal fun ArtistScreen(name: String, padding: PaddingValues, actions: Actions
         val playing = songs.ifEmpty { top.mapNotNull { it.song } }
         CoverPage(
             listOfNotNull(picture), padding, onBack, PHOTO_TALL, hold = info == null,
-            art = { m -> AsyncImage(picture, null, m, contentScale = ContentScale.Crop) },
+            art = { m -> CoverImage(picture, m) },
             head = {
                 Signature(signature, name)
                 PageTitle(mine?.name ?: who)
@@ -238,7 +236,7 @@ private fun LazyListScope.releases(title: String, all: List<Release>, looking: A
 @Composable
 private fun Similar(artist: OtherArtist, onClick: () -> Unit) = Column(Modifier.width(112.dp).clip(MaterialTheme.shapes.large).clickable(onClick = onClick).padding(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     Box(Modifier.size(104.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh), contentAlignment = Alignment.Center) {
-        if (artist.photo != null) AsyncImage(artist.photo, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (artist.photo != null) CoverImage(artist.photo, Modifier.fillMaxSize())
         else Icon(Icons.Rounded.Person, null, Modifier.size(40.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     Text(artist.name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)

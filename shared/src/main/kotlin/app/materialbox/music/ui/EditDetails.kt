@@ -42,7 +42,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -56,7 +55,6 @@ import app.materialbox.music.data.MusicParser
 import app.materialbox.music.data.Song
 import app.materialbox.music.data.SongFix
 import app.materialbox.common.attempt
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -187,8 +185,8 @@ private fun CoverChoice(artist: String, title: String, single: Boolean, chosen: 
     }
     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 2.dp)) {
         item("now") { Option("Cover it has now", chosen == start, { onChoose(start) }) { now(it) } }
-        own?.let { o -> item("own") { Option("Your picture", chosen == o, { onChoose(o) }) { AsyncImage(container.library.coverFile(o).path, null, it, contentScale = ContentScale.Crop) } } }
-        each(found, key = { it.large }) { p -> Option("${p.title} by ${p.artist}", chosen == p.large, { onChoose(p.large) }) { AsyncImage(p.small, null, it, contentScale = ContentScale.Crop) } }
+        own?.let { o -> item("own") { Option("Your picture", chosen == o, { onChoose(o) }) { CoverImage(container.library.coverFile(o).path, it) } } }
+        each(found, key = { it.large }) { p -> Option("${p.title} by ${p.artist}", chosen == p.large, { onChoose(p.large) }) { CoverImage(p.small, it) } }
     }
     val note = if (own != null && chosen == own) "Your own picture stays on this $thisDevice. Other devices show the usual cover." else state.takeIf { it != "busy" }
     if (!note.isNullOrEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

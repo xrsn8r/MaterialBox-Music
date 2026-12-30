@@ -20,7 +20,7 @@ class CoverSearch(private val http: OkHttpClient, private val base: String = "ht
     suspend fun find(artist: String, title: String, single: Boolean): ByteArray? = runInterruptible(Dispatchers.IO) {
         val name = core(title)
         val (path, field) = if (single) "search" to "track" else "search/album" to "album"
-        val queries = listOf("""artist:"${quoted(artist)}" $field:"${quoted(name)}"""", "$artist $name")
+        val queries = listOf("""artist:"${quoted(artist)}" $field:"${quoted(name)}"""", "$artist $name") + listOfNotNull(mainArtist(artist).takeIf { it != artist }?.let { "$it $name" })
         val url = queries.firstNotNullOfOrNull { q -> results(path, q).firstNotNullOfOrNull { match(it, artist, name) } } ?: return@runInterruptible null
         get(url).use { it.body.bytes() }
     }
@@ -156,7 +156,7 @@ class CoverSearch(private val http: OkHttpClient, private val base: String = "ht
 
     private fun match(found: JsonObject, artist: String, title: String): String? {
         val by = (found["artist"] as? JsonObject)?.text("name") ?: return null
-        if (!same(by, artist) || plain(core(found.text("title") ?: return null)) != plain(title)) return null
+        if (!(same(by, artist) || same(by, mainArtist(artist))) || plain(core(found.text("title") ?: return null)) != plain(title)) return null
         val album = found["album"] as? JsonObject ?: found
         // Without a picture of its own, the address leads to a grey stand-in.
         if (album.text("md5_image").isNullOrEmpty()) return null

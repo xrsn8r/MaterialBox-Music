@@ -133,7 +133,7 @@ class WidgetUpdater(private val context: Context, private val container: AppCont
     }.distinctUntilChanged().let { all -> kotlinx.coroutines.flow.flow { all.collect { if (it != null) emit(it) } } }
 
     private suspend fun cover(song: Song): String? = attempt {
-        if (song.fromAddon) song.coverUrl
+        if (song.fromAddon) song.coverUrl ?: container.library.cover(song)?.path
         else (if (song.albumId == MusicParser.LOOSE) container.library.cover(song) else container.library.state.value.album(song.albumId)?.let { container.library.cover(it) })?.path
     }.getOrNull()
 
