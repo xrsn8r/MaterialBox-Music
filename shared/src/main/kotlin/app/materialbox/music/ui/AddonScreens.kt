@@ -15,8 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -92,14 +90,14 @@ internal fun rememberEverywhere(on: List<Addon>, query: String, owned: Owned): E
 internal fun AddonAlbums(title: String, albums: List<AddonAlbum>, onOpen: (AddonAlbum) -> Unit) {
     RowTitle(title)
     SideRow {
-        items(albums, key = { "${it.addon}:${it.kind}:${it.id}" }) { a -> AlbumCard(a.shown(), { onOpen(a) }, Modifier.width(cardSide())) }
+        each(albums, key = { "${it.addon}:${it.kind}:${it.id}" }) { a -> AlbumCard(a.shown(), { onOpen(a) }, Modifier.width(cardSide())) }
     }
 }
 
 internal fun LazyListScope.addonSongs(title: String, songs: List<Song>, actions: Actions) {
     if (songs.isEmpty()) return
     item("addon songs") { RowTitle(title) }
-    itemsIndexed(songs, key = { _, s -> s.id }) { i, s -> SongRow(s, { actions.play(songs, i, false) }) { Cover(null, Modifier.size(48.dp), MaterialTheme.shapes.small, s) } }
+    eachIndexed(songs, key = { s -> s.id }) { i, s -> SongRow(s, { actions.play(songs, i, false) }) { Cover(null, Modifier.size(48.dp), MaterialTheme.shapes.small, s) } }
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

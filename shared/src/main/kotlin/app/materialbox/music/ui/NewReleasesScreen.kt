@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -77,7 +76,7 @@ internal fun NewReleasesRow(actions: Actions, owned: Owned, onAddonAlbum: (Addon
             Box(Modifier.weight(1f)) { RowTitle("New releases") }
             TextButton(actions.releases) { Text("See all") }
         }
-        SideRow { items(new, key = { "${it.artist} ${it.title} ${it.full}" }) { r -> ReleaseCard(r, r.artist, opening.looking == r) { opening.open(r) } } }
+        SideRow { each(new, key = { "${it.artist} ${it.title} ${it.full}" }) { r -> ReleaseCard(r, r.artist, opening.looking == r) { opening.open(r) } } }
     }
 }
 private const val ON_HOME = 12
@@ -110,7 +109,7 @@ internal fun NewReleasesScreen(padding: PaddingValues, actions: Actions, onAddon
         When.entries.forEach { part ->
             val all = parts[part] ?: return@forEach
             item(part.name) { RowTitle(part.label) }
-            items(all, key = { "${it.artist} ${it.title} ${it.full}" }) { r ->
+            each(all, key = { "${it.artist} ${it.title} ${it.full}" }) { r ->
                 Row(
                     Modifier.fillMaxWidth().clickable(role = Role.Button) { opening.open(r) }.heightIn(min = 80.dp).padding(horizontal = 16.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp),

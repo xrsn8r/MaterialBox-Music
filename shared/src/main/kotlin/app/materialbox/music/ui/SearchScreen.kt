@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -57,7 +56,7 @@ internal fun SearchScreen(padding: PaddingValues, actions: Actions, app: AppNav,
         val r = found ?: return@LazyColumn searchStart(start, actions, { focus.clearFocus(); app.query = it }, { q -> container.scope.launch { container.settings.forgetSearch(q) } }, opening.open)
         val none = r.albums.isEmpty() && r.artists.isEmpty() && r.songs.isEmpty()
         if (none && (more == null || more.page.isEmpty && !more.asking && more.problems.isEmpty())) item { Message("Nothing found", if (addons.isEmpty()) "Search looks through the music in your TorBox." else "It's not in your TorBox or your addons.") }
-        items(r.artists, key = { "artist:${it.name}" }) { a -> ArtistRow(a) { done(); actions.artist(a.name) } }
+        each(r.artists, key = { "artist:${it.name}" }) { a -> ArtistRow(a) { done(); actions.artist(a.name) } }
         if (r.albums.isNotEmpty()) item("albums") { AlbumRow("Albums", r.albums, Actions({ done(); actions.album(it) }, actions.artist, actions.play)) }
         val (artists, albums) = more?.page?.albums.orEmpty().partition { it.kind == "artist" }
         if (albums.isNotEmpty()) item("addon albums") { AddonAlbums(if (r.albums.isEmpty()) "Albums" else "Albums from your addons", albums) { done(); onAddonAlbum(it) } }
@@ -65,7 +64,7 @@ internal fun SearchScreen(padding: PaddingValues, actions: Actions, app: AppNav,
         // A long list of your own songs would hide what the addons have.
         val mine = if (all || more == null || r.songs.size <= FEW_SONGS + 2) r.songs else r.songs.take(FEW_SONGS)
         if (r.songs.isNotEmpty()) item("songs") { RowTitle("Songs") }
-        itemsIndexed(mine, key = { _, s -> s.id }) { i, s ->
+        eachIndexed(mine, key = { s -> s.id }) { i, s ->
             val album = state.album(s.albumId)
             CoverSongRow(s, album, { done(); actions.play(r.songs, i, false) }, { album?.let(actions.album) })
         }

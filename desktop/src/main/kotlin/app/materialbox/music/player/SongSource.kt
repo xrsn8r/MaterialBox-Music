@@ -26,7 +26,8 @@ class SongSource(private val http: OkHttpClient, private val links: Links, priva
         if (id.startsWith(Addons.PREFIX)) addon(id, from, quality, same) else Opened(torbox(FileRef.parse(id) ?: throw IOException("Not a song"), from), null)
 
     private fun get(url: String, headers: Map<String, String>, from: Long, torbox: Boolean): Response {
-        val request = Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) }; if (from > 0) header("Range", "bytes=$from-") }.build()
+        val request = try { Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) }; if (from > 0) header("Range", "bytes=$from-") }.build() }
+        catch (_: IllegalArgumentException) { throw IOException("Not an address") }
         val answer = http.newCall(request).execute()
         if (!answer.isSuccessful) { answer.close(); throw Refused(answer.code, torbox) }
         // A server that ignores the range starts over, so what's before it is skipped here.

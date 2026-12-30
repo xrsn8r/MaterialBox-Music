@@ -201,6 +201,23 @@ class PlayerTest {
         delay(300); assertNull(now.songId)
     }
 
+    /** Whatever goes wrong with one thing it's told, the player still listens to the next. */
+    @Test fun aSongThatCannotEvenBeAskedForDoesNotStopThePlayer() = runBlocking {
+        val odd = app.song(ids[0])!!.copy(id = "addon:x:1", albumId = "addon:x", streamUrl = "https://a b/%")
+        main { app.addons.remember(listOf(odd)); player.play(listOf(odd.id)) }
+        until("said so") { app.playbackError.value != null && !now.playing }
+        main { player.play(ids) }; until("the next one plays") { now.playing && player.positionMs > 100 }
+        assertNull(main { app.playbackError.value })
+    }
+
+    /** The PC can end mpv, and so can a driver that fails. */
+    @Test fun itPlaysOnAfterItsPlayerWasEnded() = runBlocking {
+        main { player.play(ids) }; until("playing") { now.playing && player.positionMs > 100 }
+        ProcessHandle.current().descendants().filter { it.info().command().orElse("").contains("mpv") }.forEach { it.destroyForcibly() }
+        until("it noticed") { !now.playing }
+        main { player.toggle() }; until("goes on") { now.playing && player.positionMs > 100 && now.songId == ids[0] }
+    }
+
     @Test fun itTakesOverWhatPlayedElsewhere() = runBlocking {
         main { player.play(listOf(ids[0])) }; until("playing") { now.playing }
         val theirs = NowPlaying(ids, 1, shuffle = true, repeat = Repeat.ALL, order = listOf(2, 1, 0), added = setOf(ids[2]))

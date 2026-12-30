@@ -1,5 +1,7 @@
 package app.materialbox.music.player
 
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.Job
 import androidx.media3.common.C
 import android.content.ComponentName
 import android.content.Context
@@ -29,6 +31,7 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
     private var controller: MediaController? = null
     private val waiting = ArrayList<(MediaController) -> Unit>()
     private var connecting = false
+    private var watchingUsb: Job? = null
     private var added = emptySet<String>()
     private var number = 0
     private var jumps = 0
@@ -51,7 +54,13 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
         connecting = true
         val future = MediaController.Builder(context, SessionToken(context, ComponentName(context, PlaybackService::class.java)))
             .setListener(object : MediaController.Listener {
-                override fun onDisconnected(c: MediaController) { if (controller === c) controller = null }
+                override fun onDisconnected(c: MediaController) {
+                    if (controller !== c) return
+                    controller = null
+                    // Android stopped the player. Nothing plays any more, and what's pressed next starts it again.
+                    pretended = c.currentPosition.coerceAtLeast(0)
+                    _now.update { it.copy(playing = false, loading = false, wanted = false) }
+                }
             }).buildAsync()
         future.addListener({
             connecting = false
@@ -64,9 +73,10 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
                     if (events.containsAny(Player.EVENT_IS_PLAYING_CHANGED, Player.EVENT_MEDIA_ITEM_TRANSITION, Player.EVENT_TIMELINE_CHANGED, Player.EVENT_SHUFFLE_MODE_ENABLED_CHANGED, Player.EVENT_REPEAT_MODE_CHANGED)) save(player)
                 }
             })
-            if (c.mediaItemCount == 0 && waiting.isEmpty()) restore()
+            // Also when something was pressed meanwhile: "play" is about these songs.
+            if (c.mediaItemCount == 0) restore()
             show(c)
-            scope.launch { usb.drop(1).collect { show(c, order = false) } }
+            watchingUsb?.cancel(); watchingUsb = scope.launch { usb.drop(1).collect { if (controller === c) show(c, order = false) } }
             waiting.forEach { it(c) }
             waiting.clear()
             _ready.value = true

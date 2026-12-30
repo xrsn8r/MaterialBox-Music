@@ -112,9 +112,12 @@ class MusicLibrary(
         if (_state.value.refreshing) return
         if (!quiet) _state.update { it.copy(refreshing = true, error = null) }
         if (thorough) { forgetMissingCovers(); unreadable.clear(); unlisted.clear() }
+        val asked = account
         try {
             attempt { torbox.list(fresh = quiet || thorough || adding.isNotEmpty()) }.onSuccess { all ->
                 lock.withLock {
+                    // Signed out while TorBox was answering.
+                    if (asked != account) return
                     follow(all)
                     downloads = withContext(Dispatchers.Default) { keepSaved(all.done.mapNotNull(::music)) }
                     withContext(Dispatchers.IO) { write(listFile, ListSerializer(Download.serializer()), downloads) }
@@ -214,7 +217,11 @@ class MusicLibrary(
         publish()
     }
 
+    /** Another one after signing out. */
+    private var account = 0
+
     suspend fun clear() = lock.withLock {
+        account++
         reading?.cancel(); unreadable.clear(); unlisted.clear()
         withContext(Dispatchers.IO) { dir.deleteRecursively(); dir.mkdirs(); coverDir.mkdirs() }
         downloads = emptyList(); tags = emptyMap(); adding = emptyMap(); noCover.clear()
@@ -374,7 +381,7 @@ class MusicLibrary(
                 if (file.exists()) return@withPermit file
             }
             tryTo { search()?.let { save(key, it) } }?.let { return@withPermit it }
-            if (reached) withContext(Dispatchers.IO) { missingFile(key).writeWhole(ByteArray(0)) } else noCover[key] = System.currentTimeMillis() + TRY_AGAIN_MS
+            if (reached) withContext(Dispatchers.IO) { runCatching { missingFile(key).writeWhole(ByteArray(0)) } } else noCover[key] = System.currentTimeMillis() + TRY_AGAIN_MS
             null
         }
     }
@@ -387,11 +394,12 @@ class MusicLibrary(
 
     private suspend fun save(key: String, picture: ByteArray): File? = withContext(Dispatchers.IO) {
         val small = shrink(picture) ?: return@withContext null
-        coverFile(key).also { it.writeWhole(small); _covers.update { n -> n + 1 } }
+        coverFile(key).takeIf { f -> runCatching { f.writeWhole(small) }.isSuccess }?.also { _covers.update { n -> n + 1 } }
     }
 
     private fun <T> read(file: File, type: KSerializer<T>): T? = runCatching { json.decodeFromString(type, file.readText()) }.getOrNull()
-    private fun <T> write(file: File, type: KSerializer<T>, value: T) = file.writeWhole(json.encodeToString(type, value).toByteArray())
+    /** On a full disk it's only kept until the app closes. */
+    private fun <T> write(file: File, type: KSerializer<T>, value: T) { runCatching { file.writeWhole(json.encodeToString(type, value).toByteArray()) } }
 
     companion object {
         private val NAMES = MapSerializer(String.serializer(), String.serializer())
@@ -404,7 +412,7 @@ class MusicLibrary(
         fun coverKey(song: Song) = if (song.albumId == MusicParser.LOOSE) song.id else song.albumId
 
         /** Albums from file names, corrected by the tags that are known so far. */
-        fun build(downloads: List<Download>, tags: Map<String, Tags>): List<Album> = MusicParser.albums(downloads).map { album ->
+        fun build(downloads: List<Download>, tags: Map<String, Tags>): List<Album> = MusicParser.albums(downloads.distinctBy { it.type to it.id }.map { d -> d.copy(files = d.files.distinctBy { it.id }) }).map { album ->
             val known = album.songs.mapNotNull { tags[it.id] }
             if (known.isEmpty()) return@map album
             val loose = album.id == MusicParser.LOOSE

@@ -23,9 +23,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -96,7 +94,7 @@ internal fun LazyListScope.searchStart(start: SearchStart, actions: Actions, onS
             TextButton({ onForget(null) }) { Text("Clear") }
         }
     }
-    items(start.recent, key = { "recent:$it" }) { q ->
+    each(start.recent, key = { "recent:$it" }) { q ->
         Row(Modifier.animateItem().fillMaxWidth().clickableRow { onSearch(q) }.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Rounded.History, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(q, Modifier.weight(1f).padding(horizontal = 16.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -110,7 +108,7 @@ internal fun LazyListScope.searchStart(start: SearchStart, actions: Actions, onS
     if (start.artists.isNotEmpty()) item("your artists") {
         Column(Modifier.padding(top = if (start.recent.isEmpty()) 0.dp else 12.dp, bottom = 12.dp)) {
             RowTitle("Your artists")
-            SideRow { items(start.artists, key = { it.name }) { a -> ArtistCard(a.name, a.albums.firstOrNull(), null, null) { actions.artist(a.name) } } }
+            SideRow { each(start.artists, key = { it.name }) { a -> ArtistCard(a.name, a.albums.firstOrNull(), null, null) { actions.artist(a.name) } } }
         }
     }
     if (start.decades.isNotEmpty()) item("decades") {
@@ -177,6 +175,6 @@ internal fun DecadeScreen(from: Int, padding: PaddingValues, actions: Actions, o
                 if (songs.isNotEmpty()) PlayRow(songs, actions, Modifier.padding(vertical = 16.dp))
             }
         }
-        items(decade.albums, key = { it.id }) { AlbumBanner(it, Modifier.padding(horizontal = GridEdge, vertical = 5.dp)) { actions.album(it) } }
+        each(decade.albums, key = { it.id }) { AlbumBanner(it, Modifier.padding(horizontal = GridEdge, vertical = 5.dp)) { actions.album(it) } }
     }
 }

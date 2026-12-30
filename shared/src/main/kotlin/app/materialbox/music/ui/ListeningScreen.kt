@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -120,14 +119,14 @@ internal fun ListeningScreen(padding: PaddingValues, actions: Actions, onAddonAl
         if (l.artists.isNotEmpty()) item("artists") {
             RowTitle("Artists")
             SideRow(Modifier.padding(bottom = 8.dp)) {
-                items(l.artists.take(20), key = { it.what }) { a ->
+                each(l.artists.take(20), key = { it.what }) { a ->
                     ArtistCard(a.what, state.album(a.last.albumId), a.last, plays(a.plays)) { actions.artist(a.what) }
                 }
             }
         }
         if (l.albums.isNotEmpty()) item("albums") {
             RowTitle("Albums")
-            SideRow(Modifier.padding(bottom = 8.dp)) { items(l.albums.take(20), key = { "${it.what.id} ${it.what.title}" }) { AlbumCard(it.what, { open(it.what) }, Modifier.width(152.dp)) } }
+            SideRow(Modifier.padding(bottom = 8.dp)) { each(l.albums.take(20), key = { "${it.what.id} ${it.what.title}" }) { AlbumCard(it.what, { open(it.what) }, Modifier.width(152.dp)) } }
         }
         songRows("Recently played", l.latest.map { where(it.song) }, allLatest, { allLatest = true }, actions, state::album) { i, s -> listOfNotNull(s.artist, moment(l.latest[i].at)).joinToString("  ·  ") }
     }

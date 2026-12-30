@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -189,7 +188,7 @@ private fun CoverChoice(artist: String, title: String, single: Boolean, chosen: 
     LazyRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 2.dp)) {
         item("now") { Option("Cover it has now", chosen == start, { onChoose(start) }) { now(it) } }
         own?.let { o -> item("own") { Option("Your picture", chosen == o, { onChoose(o) }) { AsyncImage(container.library.coverFile(o).path, null, it, contentScale = ContentScale.Crop) } } }
-        items(found, key = { it.large }) { p -> Option("${p.title} by ${p.artist}", chosen == p.large, { onChoose(p.large) }) { AsyncImage(p.small, null, it, contentScale = ContentScale.Crop) } }
+        each(found, key = { it.large }) { p -> Option("${p.title} by ${p.artist}", chosen == p.large, { onChoose(p.large) }) { AsyncImage(p.small, null, it, contentScale = ContentScale.Crop) } }
     }
     val note = if (own != null && chosen == own) "Your own picture stays on this $thisDevice. Other devices show the usual cover." else state.takeIf { it != "busy" }
     if (!note.isNullOrEmpty()) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

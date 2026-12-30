@@ -41,10 +41,12 @@ class TorBox(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
+    private fun odd() = TorBoxException("TorBox sent an answer this app doesn't understand. Try again.", 200)
+
     suspend fun startSignIn(): SignInCode {
         val d = io { call(url("user/auth/device/start") { addQueryParameter("app", "MaterialBoxMusic") }) }.jsonObject
         return SignInCode(
-            d.text("device_code")!!, d.text("code")!!, d.text("verification_url_complete") ?: d.text("verification_url")!!,
+            d.text("device_code") ?: throw odd(), d.text("code") ?: throw odd(), d.text("verification_url_complete") ?: d.text("verification_url") ?: throw odd(),
             (d["interval"] as? JsonPrimitive)?.intOrNull?.coerceIn(2, 30) ?: 5,
             (d["expires_in"] as? JsonPrimitive)?.intOrNull ?: 600,
         )

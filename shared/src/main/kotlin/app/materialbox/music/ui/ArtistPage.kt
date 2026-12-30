@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -155,12 +154,12 @@ internal fun ArtistScreen(name: String, padding: PaddingValues, actions: Actions
             }
             if (albums.isNotEmpty()) item("mine") {
                 RowTitle("In your library")
-                CardRow { items(albums, key = { it.id }) { AlbumCard(it, { actions.album(it) }, Modifier.width(152.dp)) } }
+                CardRow { each(albums, key = { it.id }) { AlbumCard(it, { actions.album(it) }, Modifier.width(152.dp)) } }
             }
             val singles = songs.filter { it.albumId == MusicParser.LOOSE }
             if (singles.isNotEmpty()) {
                 item("loose") { RowTitle("Your singles") }
-                itemsIndexed(singles, key = { _, s -> s.id }) { i, s -> SongRow(s, { actions.play(singles, i, false) }, subtitle = null) { Cover(null, Modifier.size(48.dp), MaterialTheme.shapes.small, s) } }
+                eachIndexed(singles, key = { s -> s.id }) { i, s -> SongRow(s, { actions.play(singles, i, false) }, subtitle = null) { Cover(null, Modifier.size(48.dp), MaterialTheme.shapes.small, s) } }
             }
             if (on.isNotEmpty()) {
                 val new = about?.releases.orEmpty().filter { r -> AddonAlbum("", "album", "", r.title, name, r.year, null) !in owned }
@@ -172,7 +171,7 @@ internal fun ArtistScreen(name: String, padding: PaddingValues, actions: Actions
             val similar = about?.similar.orEmpty()
             if (similar.isNotEmpty()) item("similar") {
                 RowTitle("Similar artists")
-                CardRow { items(similar, key = { it.name }) { Similar(it) { actions.artist(it.name) } } }
+                CardRow { each(similar, key = { it.name }) { Similar(it) { actions.artist(it.name) } } }
             }
             // Neither here nor anywhere else.
             val asking = info == null || everywhere?.asking == true
@@ -229,7 +228,7 @@ private fun LazyListScope.releases(title: String, all: List<Release>, looking: A
     if (all.isNotEmpty()) item(title) {
         RowTitle(title)
         CardRow {
-            items(all, key = { "${it.title} ${it.year}" }) { r ->
+            each(all, key = { "${it.title} ${it.year}" }) { r ->
                 ReleaseCard(r, r.year?.toString().orEmpty(), looking == r) { onOpen(r) }
             }
         }

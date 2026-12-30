@@ -1,6 +1,5 @@
 package app.materialbox.music.ui
 
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,9 +15,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
@@ -113,7 +110,7 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions, grid: LazyGridState 
             }
             when (shelf) {
                 Shelf.PLAYLISTS -> {
-                    items(playlists, key = { "playlist:${it.id}" }) { p -> PlaylistBanner(p, BannerRoom) { actions.playlist(p.id) } }
+                    each(playlists, key = { "playlist:${it.id}" }) { p -> PlaylistBanner(p, BannerRoom) { actions.playlist(p.id) } }
                     line("new") {
                         val tools = LocalPlaylistTools.current
                         val buttons = @Composable { Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -128,11 +125,11 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions, grid: LazyGridState 
                 }
                 Shelf.DOWNLOADED -> {
                     if (downloaded.isEmpty()) line("nothing") { Message("Nothing downloaded yet", "Open an album and tap the arrow next to Shuffle to keep it on your $thisDevice.") }
-                    items(downloaded, key = { it.id }) { AlbumBanner(it, BannerRoom) { actions.album(it) } }
+                    each(downloaded, key = { it.id }) { AlbumBanner(it, BannerRoom) { actions.album(it) } }
                 }
-                Shelf.ALBUMS -> itemsIndexed(albums, key = { _, a -> a.id }) { i, a -> AlbumBanner(a, BannerRoom, if (i == 0 && isPhone) ({ actions.play(a.songs, 0, false) }) else null) { actions.album(a) } }
+                Shelf.ALBUMS -> eachIndexed(albums, key = { a -> a.id }) { i, a -> AlbumBanner(a, BannerRoom, if (i == 0 && isPhone) ({ actions.play(a.songs, 0, false) }) else null) { actions.album(a) } }
                 Shelf.ARTISTS -> state.artists.forEach { a -> line("artist:${a.name}") { ArtistRow(a, GridEdge) { actions.artist(a.name) } } }
-                Shelf.SONGS -> items(songs, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { s ->
+                Shelf.SONGS -> each(songs, key = { it.id }, span = { GridItemSpan(maxLineSpan) }) { s ->
                     val album = state.album(s.albumId)
                     CoverSongRow(s, album, { actions.play(songs, songs.indexOf(s), false) }, { album?.let(actions.album) }, GridEdge)
                 }

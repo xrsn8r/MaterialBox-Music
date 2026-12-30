@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -102,12 +100,12 @@ internal fun HomeScreen(padding: PaddingValues, actions: Actions, list: LazyList
             item("for you") { ForYou(actions) }
             item("releases") { NewReleasesRow(actions, owned, onAddonAlbum) }
             if (earlier.isNotEmpty() && new.isNotEmpty()) item { AlbumRow("New in your TorBox", new, actions) }
-            items(discover.rows, key = { "discover:${it.title}" }) { AddonAlbums(it.title, it.albums, onAddonAlbum) }
+            each(discover.rows, key = { "discover:${it.title}" }) { AddonAlbums(it.title, it.albums, onAddonAlbum) }
             if (discover.isEmpty && looking) item("looking") { RowTitle("Discover"); Busy() }
             addonSongs("Songs to discover", discover.songs, actions)
             state.album(MusicParser.LOOSE)?.let { singles ->
                 item { RowTitle("Singles") }
-                items(singles.songs.take(8), key = { it.id }) { song -> CoverSongRow(song, null, { actions.play(singles.songs, singles.songs.indexOf(song), false) }, null) }
+                each(singles.songs.take(8), key = { it.id }) { song -> CoverSongRow(song, null, { actions.play(singles.songs, singles.songs.indexOf(song), false) }, null) }
             }
         }
     }

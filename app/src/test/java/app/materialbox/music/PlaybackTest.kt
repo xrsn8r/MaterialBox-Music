@@ -96,6 +96,7 @@ class PlaybackTest {
     /** Uncompressed songs, which the player can really play here, one to an album. */
     @Volatile private var tones: List<ByteArray>? = null
     private lateinit var box: FakeTorBox
+    private var stopped = false
     private val serviceController = Robolectric.buildService(PlaybackService::class.java)
     private val app get() = RuntimeEnvironment.getApplication() as App
     private val container get() = app.container
@@ -188,7 +189,7 @@ class PlaybackTest {
     }
 
     // The settings are shared by all tests, so an app that goes on listening to them would get in the way of the next one.
-    @After fun stop() { serviceController.destroy(); container.scope.cancel(); box.close() }
+    @After fun stop() { if (!stopped) serviceController.destroy(); container.scope.cancel(); box.close() }
 
     private fun until(what: String, wait: Long = 5, done: () -> Boolean) {
         val end = System.currentTimeMillis() + 15_000
@@ -309,6 +310,32 @@ class PlaybackTest {
         assertEquals("Nothing is loaded before it's played", links, linksGiven); assertEquals(2_000L, container.own.positionMs); assertNull(now().order)
         container.player.toggle(); until("when asked") { now().playing && container.own.positionMs >= 2_000 }
         val jumps = now().jumps; container.player.seekTo(500); until("a jump") { now().jumps > jumps }
+    }
+
+    /** Android may stop the player to save memory. What was on then waits, and "play" goes on with it. */
+    @Test fun playsOnAfterAndroidStoppedThePlayer() {
+        container.player.play(songs)
+        until("playing") { container.own.now.value.let { it.playing && it.durationMs > 0 } }
+        container.own.saveNow()
+        until("kept") { File(app.filesDir, "queue.json").let { it.exists() && songs[1] in it.readText() } }
+        serviceController.destroy(); stopped = true
+        until("nothing plays") { container.own.now.value.let { !it.playing && !it.wanted } }
+        val again = Robolectric.buildService(PlaybackService::class.java).create()
+        shadowOf(app).setComponentNameAndServiceForBindService(ComponentName(app, PlaybackService::class.java), again.get().onBind(Intent(MediaSessionService.SERVICE_INTERFACE)))
+        container.player.toggle()
+        until("goes on") { container.own.now.value.let { it.playing && it.queue == songs } }
+        again.destroy()
+    }
+
+    /** The page that signs in closes as soon as there's a token. */
+    @Test fun signingInFinishesWithoutItsPage() {
+        container.scope.launch { container.signOut() }
+        until("signed out") { container.settings.prefs.value?.token == null && container.library.state.value.albums.isEmpty() }
+        val page = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
+        page.launch { container.signIn("tok") }
+        until("a token") { container.settings.prefs.value?.token != null }
+        page.cancel()
+        until("library") { container.library.state.value.albums.isNotEmpty() }
     }
 
     @Test fun getsANewLinkWhenTheOldOneClosed() {

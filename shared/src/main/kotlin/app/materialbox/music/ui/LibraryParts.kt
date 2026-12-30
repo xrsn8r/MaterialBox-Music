@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -92,7 +90,7 @@ fun RowTitle(text: String) = Text(text, Modifier.padding(horizontal = 16.dp, ver
 internal fun AlbumRow(title: String, albums: List<Album>, actions: Actions) = Column(Modifier.padding(bottom = 8.dp)) {
     RowTitle(title)
     SideRow {
-        items(albums, key = { it.id }) { AlbumCard(it, { actions.album(it) }, Modifier.width(cardSide())) }
+        each(albums, key = { it.id }) { AlbumCard(it, { actions.album(it) }, Modifier.width(cardSide())) }
     }
 }
 

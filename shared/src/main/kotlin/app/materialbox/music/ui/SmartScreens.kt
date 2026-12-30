@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.EmojiEvents
@@ -167,7 +166,7 @@ internal fun SmartScreen(smart: Smart, padding: PaddingValues, actions: Actions,
             if (songs.isNotEmpty()) PageButtons(songs, actions)
         },
     ) {
-        itemsIndexed(all, key = { _, s -> s.song.id }) { i, s ->
+        eachIndexed(all, key = { s -> s.song.id }) { i, s ->
             val album = state.album(s.song.albumId)
             SongRow(
                 s.song, { actions.play(songs, songs.indexOf(s.song), false) }, Modifier.animateItem(), subtitle = listOfNotNull(s.song.artist, s.line(smart)).joinToString("  ·  "),

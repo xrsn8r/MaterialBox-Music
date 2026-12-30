@@ -12,7 +12,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -256,7 +255,7 @@ internal fun FrontCards(front: Front, actions: Actions, side: Dp) {
     // Also when something new comes in at the start.
     LaunchedEffect(front.chosen, front.picks.first().id) { row.animateScrollToItem(front.chosen) }
     LazyRow(state = row, contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        itemsIndexed(front.picks, key = { _, p -> p.id }) { i, p ->
+        eachIndexed(front.picks, key = { p -> p.id }) { i, p ->
             val shown = i == front.chosen
             val tap = { if (shown) actions.open(p) else { haptics.performHapticFeedback(HapticFeedbackType.SegmentTick); front.go(p.id) } }
             if (p.playlist != null) Pinnable(p.playlist) { hold -> PickCard(p, shown, side, tap, hold) } else PickCard(p, shown, side, tap, null)

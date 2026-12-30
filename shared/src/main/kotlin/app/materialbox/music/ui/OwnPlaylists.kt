@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -120,7 +119,7 @@ internal fun AddToPlaylist(songs: List<Song>, onDone: () -> Unit) {
                 Surface(Modifier.size(56.dp), shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.primaryContainer) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Rounded.Add, null) } }
             }
         }
-        items(playlists, key = { it.id }) { p ->
+        each(playlists, key = { it.id }) { p ->
             val new = remember(p.entries, songs) { p.without(songs) }
             Line(
                 p.name, if (new.isNotEmpty()) songCount(p.entries.size) else if (songs.size == 1) "Already in it" else "All of them are in it",
@@ -178,8 +177,8 @@ internal fun EditSongs(p: Playlist, padding: PaddingValues, onDone: () -> Unit) 
     OnBack(true, onDone)
     LazyColumn(Modifier.fillMaxSize().belowStatusBar(), list, contentPadding = padding) {
         item("title") { ScreenTitle("Edit songs", Modifier.padding(horizontal = 16.dp)) { Button(onDone) { Text("Done") } } }
-        items(rows.order, key = { it }) { track ->
-            val e = entries[track] ?: return@items
+        each(rows.order, key = { it }) { track ->
+            val e = entries[track] ?: return@each
             val at = rows.order.indexOf(track)
             fun shift(by: Int): Boolean { if (at + by !in rows.order.indices) return false; playlists.move(p.id, track, at + by); return true }
             Row(

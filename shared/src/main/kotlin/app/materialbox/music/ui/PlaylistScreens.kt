@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Add
@@ -202,9 +201,9 @@ internal fun PlaylistScreen(id: String, padding: PaddingValues, actions: Actions
                 Progress(p) { choosing = it }
             },
         ) {
-            itemsIndexed(rows, key = { _, r -> r.first.track }) { i, (e, found) ->
+            eachIndexed(rows, key = { r -> r.first.track }) { i, (e, found) ->
                 val part = Modifier
-                if (found == null) { Waiting(e, part) { choosing = e.track }; return@itemsIndexed }
+                if (found == null) { Waiting(e, part) { choosing = e.track }; return@eachIndexed }
                 val (song, there) = found
                 KeptSongRow(song, there, state.album(song.albumId), playable, actions, part) { close ->
                     DropdownMenuItem({ Text("Choose another version") }, { close(); choosing = e.track }, leadingIcon = { Icon(Icons.Rounded.SwapHoriz, null) })
@@ -363,7 +362,7 @@ internal fun ChooseSong(p: Playlist, track: String, onNext: (String) -> Unit, on
                 Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 24.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
             )
         }
-        items(songs, key = { it.id }) { s -> Candidate(s, chosen = s.id == entry.song?.id) { focus.clearFocus(); container.playlists.choose(p.id, track, s); next() } }
+        each(songs, key = { it.id }) { s -> Candidate(s, chosen = s.id == entry.song?.id) { focus.clearFocus(); container.playlists.choose(p.id, track, s); next() } }
         if (more?.asking == true) item("asking") { Busy() }
         items(more?.problems.orEmpty()) { Text(it, Modifier.padding(horizontal = 24.dp, vertical = 8.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }

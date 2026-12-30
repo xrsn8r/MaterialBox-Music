@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -74,11 +72,11 @@ internal fun AlbumPage(album: Album, padding: PaddingValues, actions: Actions, o
         when (part) {
             1 -> item("about") { About(album) }
             2 -> item("others") {
-                LazyRow(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(others, key = { it.id }) { a -> AlbumCard(a, { actions.album(a) }, Modifier.width(148.dp)) } }
+                LazyRow(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { each(others, key = { it.id }) { a -> AlbumCard(a, { actions.album(a) }, Modifier.width(148.dp)) } }
             }
             else -> discs.forEach { (disc, songs) ->
                 if (discs.size > 1) item("disc$disc") { Text("Disc $disc", Modifier.padding(start = 20.dp, top = 16.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                itemsIndexed(songs, key = { _, s -> s.id }) { _, song ->
+                eachIndexed(songs, key = { s -> s.id }) { _, song ->
                     val (title, guests) = remember(song.title) { withoutGuests(song.title) }
                     SongRow(
                         song, { actions.play(album.songs, album.songs.indexOf(song), false) },

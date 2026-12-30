@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -86,9 +85,9 @@ internal fun LibraryPanel(actions: Actions, haze: HazeState, modifier: Modifier,
         LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp)) {
             if (part != "Albums") {
                 if (liked.isNotEmpty()) item("liked") { Line("Liked Songs", songCount(liked.size), actions.liked) { LikedCover(48.dp, MaterialTheme.shapes.small) } }
-                items(lists, key = { "p:${it.id}" }) { p -> Pinnable(p) { hold -> Line(p.name, "Playlist", { actions.playlist(p.id) }) { PlaylistCover(p, Modifier.size(48.dp), MaterialTheme.shapes.small) } } }
+                each(lists, key = { "p:${it.id}" }) { p -> Pinnable(p) { hold -> Line(p.name, "Playlist", { actions.playlist(p.id) }) { PlaylistCover(p, Modifier.size(48.dp), MaterialTheme.shapes.small) } } }
             }
-            if (part != "Playlists") items(albums, key = { it.id }) { a -> Line(a.title, a.artist ?: songCount(a.songs.size), { actions.album(a) }) { Cover(a, Modifier.size(48.dp), MaterialTheme.shapes.small) } }
+            if (part != "Playlists") each(albums, key = { it.id }) { a -> Line(a.title, a.artist ?: songCount(a.songs.size), { actions.album(a) }) { Cover(a, Modifier.size(48.dp), MaterialTheme.shapes.small) } }
         }
     }
 }
@@ -131,7 +130,7 @@ internal fun PlayingPanel(now: NowPlaying, song: Song, actions: Actions, haze: H
             Spacer(Modifier.height(20.dp))
             if (next.isNotEmpty()) Heading("Next up", Modifier.padding(bottom = 4.dp))
         }
-        items(next, key = { "$it:${now.queue[it]}" }) { i ->
+        each(next, key = { "$it:${now.queue[it]}" }) { i ->
             val s = known(now.queue[i])
             Column(Modifier.padding(horizontal = 8.dp)) { Line(s?.title ?: "No longer available", s?.artist.orEmpty(), { container.player.skipTo(i) }) { Cover(state.album(s?.albumId), Modifier.size(48.dp), MaterialTheme.shapes.small, s) } }
         }

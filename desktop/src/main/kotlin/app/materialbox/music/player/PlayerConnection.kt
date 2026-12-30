@@ -1,5 +1,6 @@
 package app.materialbox.music.player
 
+import app.materialbox.common.attempt
 import app.materialbox.music.data.FileRef
 import app.materialbox.music.data.Song
 import app.materialbox.common.writeWhole
@@ -283,7 +284,7 @@ class PlayerConnection(
         /** Its volume is about to be changed. */
         val turning = AtomicBoolean()
 
-        init { scope.launch(Dispatchers.IO) { for (w in work) w() } }
+        init { scope.launch(Dispatchers.IO) { for (w in work) attempt { w() } } }
 
         fun tell(after: () -> Unit = {}, block: (Mpv) -> Unit) {
             val at = opened
@@ -292,8 +293,9 @@ class PlayerConnection(
                     block(mpv?.takeIf { it.alive } ?: start(this))
                 } catch (_: Mpv.MpvException) {
                     // Such as seeking in a song that isn't there yet.
-                } catch (e: IOException) {
-                    mpv = null
+                } catch (e: Exception) {
+                    // Not only a closed connection: whatever went wrong, the next thing it's told has to be heard.
+                    mpv?.close(); mpv = null
                     scope.launch { if (this@Deck === deck) { if (opened == at) broke(e.message ?: "") } else failed = true }
                 } finally { after() }
             }
@@ -315,7 +317,7 @@ class PlayerConnection(
     /** What mpv says, dealt with one at a time and in order. */
     private val news = Channel<suspend () -> Unit>(Channel.UNLIMITED)
 
-    init { scope.launch { for (n in news) n() } }
+    init { scope.launch { for (n in news) attempt { n() } } }
 
     private fun engine(after: () -> Unit = {}, block: (Mpv) -> Unit) = deck.tell(after, block)
     private fun engineIfRunning(block: (Mpv) -> Unit) { if (deck.mpv != null) engine(block = block) }

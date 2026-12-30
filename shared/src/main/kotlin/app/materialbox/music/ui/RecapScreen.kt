@@ -132,7 +132,7 @@ internal fun RecapScreen(year: Int, padding: PaddingValues, actions: Actions, on
         val by = if (e.isCtrlPressed || e.type != KeyEventType.KeyDown) 0 else when (e.key) { Key.DirectionRight -> 1; Key.DirectionLeft -> -1; else -> 0 }
         if (by != 0) go(by); by != 0
     }) {
-        val now = when (parts[pager.targetPage]) { Part.ARTIST -> listOfNotNull(artist); Part.ALBUMS -> albums; Part.TIME, Part.WHEN -> songs.reversed(); else -> songs }
+        val now = when (parts[pager.targetPage.coerceIn(parts.indices)]) { Part.ARTIST -> listOfNotNull(artist); Part.ALBUMS -> albums; Part.TIME, Part.WHEN -> songs.reversed(); else -> songs }
         Haze(rememberMix(now, 2, 3, apart = true), Modifier.fillMaxSize(), strength = 1.25f, millis = 700)
         Column(Modifier.fillMaxSize().belowStatusBar().padding(start = padding.side, end = padding.farSide, bottom = padding.calculateBottomPadding())) {
             Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

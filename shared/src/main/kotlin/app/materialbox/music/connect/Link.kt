@@ -88,7 +88,7 @@ internal class Link(http: OkHttpClient, private val online: () -> Boolean, /** R
     private suspend fun once(account: Account, kind: String, status: (Status) -> Unit, heard: suspend (Heard) -> Unit): End = coroutineScope {
         val texts = Channel<String>(Channel.UNLIMITED)
         var opened = false; var end = End.FAILED
-        val request = Request.Builder().url("${account.server}/api/music/live?profile=${account.profile}").header("Authorization", "Bearer ${account.token}").build()
+        val request = runCatching { Request.Builder().url("${account.server}/api/music/live?profile=${account.profile}").header("Authorization", "Bearer ${account.token}").build() }.getOrNull() ?: return@coroutineScope End.FAILED
         val ws = http.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) { socket = webSocket; texts.trySend("") }
             override fun onMessage(webSocket: WebSocket, text: String) { texts.trySend(text) }

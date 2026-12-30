@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
@@ -66,7 +65,7 @@ internal fun SoundtrackScreen(film: Film, padding: PaddingValues, actions: Actio
             found == null -> item("busy") { Busy() }
             found.isFailure -> item("problem") { Message("That didn't work", found.exceptionOrNull()?.message ?: "Try again in a moment.") { Button({ tries++ }) { Text("Try again") } } }
             found.getOrThrow().isEmpty() -> item("none") { Message("No soundtrack found", "It may go by another name.") { Button({ onSearch("${film.title} soundtrack") }) { Text("Search for it") } } }
-            else -> items(found.getOrThrow(), key = { "${it.artist} ${it.title}" }) { s ->
+            else -> each(found.getOrThrow(), key = { "${it.artist} ${it.title}" }) { s ->
                 val shown = remember(s, mine) { s.mine ?: s.addon?.shown() ?: s.asRelease().shown("") }
                 Row(
                     Modifier.fillMaxWidth().clickable(role = Role.Button) { open(s) }.heightIn(min = 88.dp).padding(horizontal = 16.dp, vertical = 8.dp),

@@ -1,5 +1,6 @@
 package app.materialbox.music
 
+import kotlinx.coroutines.CoroutineExceptionHandler
 import app.materialbox.music.data.StartFresh
 import app.materialbox.music.data.Soundtracks
 import app.materialbox.music.data.Soundtrack
@@ -118,7 +119,8 @@ data class Services(
  * downloads and updates, and calls [start] once those are there.
  */
 abstract class CoreContainer(protected val files: File, deviceName: String, services: Services) {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /** Something unexpected in the background is written down, but never ends the app. */
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, e -> System.err.println("In the background: ${e.stackTraceToString()}") })
     protected val http: OkHttpClient = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
 
     abstract val settings: Settings
@@ -284,19 +286,21 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
             }
         }
         starting = scope.launch {
-            sound.load()
-            liked.load()
-            corrections.load()
+            // Each on its own: what one of them can't read mustn't keep the others from being there.
+            suspend fun read(what: suspend () -> Unit) { attempt { what() }.onFailure { System.err.println("While starting: ${it.stackTraceToString()}") } }
+            read { sound.load() }
+            read { liked.load() }
+            read { corrections.load() }
             // Before the library, as Home shows both together.
-            playlists.read()
-            library.load()
-            addons.load()
-            discovery.load()
-            offline.load()
-            playlists.look()
-            history.load()
-            newReleases.load()
-            airlock.load()
+            read { playlists.read() }
+            read { library.load() }
+            read { addons.load() }
+            read { discovery.load() }
+            read { offline.load() }
+            read { playlists.look() }
+            read { history.load() }
+            read { newReleases.load() }
+            read { airlock.load() }
             loaded.complete(Unit)
             sync.start(merge(liked.stars, playlists.all, addons.installed, history.pages, corrections.all, settings.changes), startOver = liked.unreadable || playlists.unreadable || addons.unreadable || history.unreadable || corrections.unreadable)
             if (connectPlayer) own.connect()
@@ -312,9 +316,12 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
     }
 
     suspend fun signIn(token: String) {
-        settings.setToken(token)
-        settings.prefs.first { it?.token == token }
-        library.refresh()
+        // Not in the caller's hands: the page that asks closes as soon as there's a token, and would take the rest with it.
+        scope.launch {
+            settings.setToken(token)
+            settings.prefs.first { it?.token == token }
+            library.refresh()
+        }.join()
     }
 
     suspend fun signOut() {

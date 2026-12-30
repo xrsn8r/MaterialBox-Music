@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -72,7 +71,7 @@ fun LikedScreen(padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
             if (playable.isNotEmpty()) PageButtons(playable, actions)
         },
     ) {
-        itemsIndexed(songs, key = { _, s -> s.first.id }) { i, (song, there) -> KeptSongRow(song, there, state.album(song.albumId), playable, actions, Modifier) }
+        eachIndexed(songs, key = { s -> s.first.id }) { i, (song, there) -> KeptSongRow(song, there, state.album(song.albumId), playable, actions, Modifier) }
     }
 }
 

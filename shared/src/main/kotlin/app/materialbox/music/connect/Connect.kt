@@ -1,5 +1,6 @@
 package app.materialbox.music.connect
 
+import app.materialbox.common.attempt
 import app.materialbox.common.Account
 import app.materialbox.music.data.Song
 import app.materialbox.common.writeWhole
@@ -528,7 +529,8 @@ class Connect internal constructor(
         scope.launch { ownProblem.collect { show(); changed() } }
         scope.launch { timer.at.collect { show(); changed() } }
         volume?.let { v -> scope.launch { v.level.collect { changed() } } }
-        scope.launch { for (x in outbox) x() }
+        // One that fails mustn't keep the rest from being sent.
+        scope.launch { for (x in outbox) attempt { x() } }
     }
 
     companion object {

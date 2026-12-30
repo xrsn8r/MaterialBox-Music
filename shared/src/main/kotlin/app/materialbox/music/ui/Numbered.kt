@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,7 +39,7 @@ internal fun NumberedRow(title: String, albums: List<Album>, onOpen: (Album) -> 
     val spots = LocalCoverSpots.current
     RowTitle(title); val k = roomFactor(); val side = Side * k
     SideRow {
-        itemsIndexed(albums.take(NUMBERED), key = { _, a -> a.id }) { i, a ->
+        eachIndexed(albums.take(NUMBERED), key = { a -> a.id }) { i, a ->
             var cover by remember { mutableStateOf<LayoutCoordinates?>(null) }
             Column(Modifier.clip(MaterialTheme.shapes.large).clickable { spots.tap(cover); onOpen(a) }) {
                 Box(Modifier.height(side)) {

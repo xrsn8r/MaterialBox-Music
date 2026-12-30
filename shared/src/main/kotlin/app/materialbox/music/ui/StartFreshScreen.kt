@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -68,7 +67,7 @@ internal fun StartFreshScreen(padding: PaddingValues, onBack: () -> Unit) {
                 TextButton({ chosen = if (every) chosen - keys else chosen + keys }, enabled = !busy) { Text(if (every) "Untick all" else "Tick all") }
             }
         }
-        items(list, key = { it.key }) { d ->
+        each(list, key = { it.key }) { d ->
             Row(Modifier.fillMaxWidth().toggleable(d.key in chosen, enabled = !busy, role = Role.Checkbox) { chosen = if (it) chosen + d.key else chosen - d.key }.heightIn(min = 60.dp).padding(start = 8.dp, end = 16.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Checkbox(d.key in chosen, null, Modifier.padding(12.dp), enabled = !busy)
                 Column(Modifier.weight(1f)) {

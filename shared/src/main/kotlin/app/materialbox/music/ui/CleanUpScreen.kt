@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -63,7 +62,7 @@ internal fun CleanUpScreen(padding: PaddingValues, actions: Actions, onBack: () 
         item("title") { ScreenTitle("Clean up", Modifier.padding(horizontal = 16.dp), onBack) }
         if (twice.isNotEmpty()) {
             item("twice") { Heading("Albums you have twice", "Removing a copy deletes it from your TorBox. Your stars and playlists go on with the one you keep.") }
-            items(twice, key = { it.key }) { c ->
+            each(twice, key = { it.key }) { c ->
                 Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.padding(vertical = 8.dp)) {
                         c.albums.forEachIndexed { i, a -> Line(a, listOfNotNull("Best copy".takeIf { i == 0 }, about(a)).joinToString("  ·  "), "Remove", { actions.album(a) }) { removing = a to c.albums.first { it.id != a.id } } }
@@ -74,11 +73,11 @@ internal fun CleanUpScreen(padding: PaddingValues, actions: Actions, onBack: () 
         }
         if (gaps.isNotEmpty()) {
             item("gaps") { Heading("Albums with missing songs", "Compared with Deezer's list. Open one to play the missing songs from your addons, if they have them.") }
-            items(gaps, key = { it.key }) { g -> Line(g.album, "${g.total - g.missing.size} of ${g.total} songs  ·  Missing: ${g.missing.joinToString()}", "Hide", { actions.album(g.album) }) { hide(g.key) } }
+            each(gaps, key = { it.key }) { g -> Line(g.album, "${g.total - g.missing.size} of ${g.total} songs  ·  Missing: ${g.missing.joinToString()}", "Hide", { actions.album(g.album) }) { hide(g.key) } }
         }
         if (plain.isNotEmpty()) {
             item("bare") { Heading("Albums without all their details", "Tap one to fill in the artist or choose a cover.") }
-            items(plain, key = { "bare ${it.id}" }) { a -> Line(a, if (a.artist == null) "No artist" else "No cover", "Hide", { editor?.edit(a) }) { hide("bare ${a.id}") } }
+            each(plain, key = { "bare ${it.id}" }) { a -> Line(a, if (a.artist == null) "No artist" else "No cover", "Hide", { editor?.edit(a) }) { hide("bare ${a.id}") } }
         }
         val quiet = when {
             prefs?.findCovers == false -> "To find missing songs too, turn on “Look up covers and names” in Settings."
