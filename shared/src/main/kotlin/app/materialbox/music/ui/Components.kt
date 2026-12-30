@@ -111,8 +111,8 @@ fun Message(title: String, body: String, modifier: Modifier = Modifier, action: 
 /** The saved cover's path once there is one. Looks for it (in TorBox, then inside the songs) the first time. */
 @Composable
 fun rememberCover(album: Album?, song: Song? = null): String? {
-    if (song?.fromAddon == true) return song.coverUrl
-    if (album?.fromAddon == true) return album.coverUrl
+    if (song?.fromAddon == true) return song.coverUrl ?: rememberFound(song)
+    if (album?.fromAddon == true) return album.coverUrl ?: if (album.id.split(':').getOrNull(2) == "album") rememberFound(null, album) else null
     val library = LocalAppContainer.current.library
     val saved by library.covers.collectAsStateWithLifecycle()
     // Singles don't share a cover: each has its own.
@@ -124,11 +124,27 @@ fun rememberCover(album: Album?, song: Song? = null): String? {
     return path
 }
 
+/** A cover from a file or an address. It fills its place. */
+@Composable
+internal fun CoverImage(from: Any?, modifier: Modifier = Modifier, onError: () -> Unit = {}) =
+    AsyncImage(from, null, modifier, contentScale = ContentScale.Crop, onError = { onError() })
+
+/** The cover for something from an addon that came without one. */
+@Composable
+private fun rememberFound(song: Song?, album: Album? = null): String? {
+    val library = LocalAppContainer.current.library
+    val saved by library.covers.collectAsStateWithLifecycle()
+    val key = song?.let(library::keyOf) ?: album?.let(library::keyOf) ?: return null
+    return produceState(library.coverFile(key).takeIf { it.exists() }?.path, key, saved) { value = (if (song != null) library.cover(song) else library.cover(album!!))?.path }.value
+}
+
 @Composable
 fun Cover(album: Album?, modifier: Modifier = Modifier, shape: Shape = MaterialTheme.shapes.large, song: Song? = null) {
-    val path = rememberCover(album, song)
+    val given = rememberCover(album, song)
+    var broken by remember(given) { mutableStateOf(false) }
+    val path = if (broken) (if (song?.fromAddon == true) rememberFound(song) else album?.takeIf { it.fromAddon }?.let { rememberFound(null, it) }) else given
     Box(modifier.aspectRatio(1f).clip(shape).background(standIn(song?.takeIf { it.fromAddon || it.albumId == MusicParser.LOOSE }?.title ?: album?.title.orEmpty())), contentAlignment = Alignment.Center) {
-        if (path != null) AsyncImage(path, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (path != null) CoverImage(path, Modifier.fillMaxSize()) { broken = true }
         else Icon(Icons.Rounded.MusicNote, null, Modifier.fillMaxSize(0.34f), tint = Color.White.copy(alpha = 0.35f))
     }
 }

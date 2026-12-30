@@ -73,7 +73,6 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -88,7 +87,6 @@ import app.materialbox.music.data.LibraryState
 import app.materialbox.music.data.Listening
 import app.materialbox.music.data.Recap
 import app.materialbox.common.attempt
-import coil3.compose.AsyncImage
 import java.time.LocalDate
 import java.time.Month
 import java.time.format.DateTimeFormatter
@@ -193,7 +191,7 @@ private fun Head(text: String, shown: Boolean) = Text(text, Modifier.rise(shown,
 
 @Composable
 private fun Picture(url: String?, modifier: Modifier, shape: Shape) = Box(modifier.clip(shape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))) {
-    if (url != null) AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    if (url != null) CoverImage(url, Modifier.fillMaxSize())
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)

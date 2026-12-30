@@ -1,5 +1,9 @@
 package app.materialbox.music
 
+import app.materialbox.music.data.Song
+import org.junit.Assert.assertNull
+import app.materialbox.music.ui.pictureLoader
+import coil3.SingletonImageLoader
 import org.junit.Assert.assertFalse
 import androidx.compose.ui.unit.dp
 import app.materialbox.music.ui.Panels
@@ -98,6 +102,8 @@ class ScreensTest {
             path.endsWith("/controltorrent") -> { removed += ex.requestBody.readBytes().decodeToString(); ok("null") }
             path == "/search/album" && "Small Weather" in q["q"]!! -> 200 to """{"data":[${(1..5).joinToString(",") { """{"id":$it,"title":"Small Weather","nb_tracks":${10 + it},"artist":{"name":"Ivy Lane"},"md5_image":"a","cover_medium":"$url/cdn/$it/50","cover_xl":"$url/cdn/$it/50"}""" }}]}"""
             path == "/album/1/tracks" -> 200 to """{"data":[${(tracks + "Paper Lanterns" + "Closing Time").joinToString(",") { """{"title":"$it"}""" }}]}"""
+            path == "/search" && ("Paper Boats" in q["q"]!! || "Lantern" in q["q"]!!) -> (if ("Lantern" in q["q"]!!) "Lantern" to 6 else "Paper Boats" to 2).let { (t, c) -> 200 to """{"data":[{"title":"$t","artist":{"name":"The Meadowlarks"},"album":{"title":"$t","md5_image":"a","cover_xl":"$url/cdn/$c/50"}}]}""" }
+            path == "/search" -> 200 to """{"data":[]}"""
             path == "/search/artist" || path == "/search/album" -> 200 to """{"data":[]}"""
             else -> no(404, "NOT_FOUND")
         }
@@ -119,6 +125,8 @@ class ScreensTest {
     private fun ImageBitmap.png() = Image.makeFromBitmap(asSkiaBitmap()).encodeToData(EncodedImageFormat.PNG)!!.bytes
 
     private var shared: ImageBitmap? = null
+
+    init { SingletonImageLoader.setSafe(::pictureLoader) }
 
     @After fun end() { box.close(); dir.deleteRecursively() }
 
@@ -337,6 +345,15 @@ class ScreensTest {
 
     @Test fun homeInLight() = looks("light", ThemeMode.LIGHT, false)
     /** Your library and what's playing, next to Home. */
+    @Test fun addonSongsWithoutACoverGetOne() = shown(1560, 620, panels = true) { app, _ ->
+        runBlocking { app.settings.setFindCovers(true) }
+        fun song(id: Int, title: String, cover: String? = null) = Song("addon:a:$id", title, "The Meadowlarks, Ivy Lane", "addon:a", "", null, null, "", 0, coverUrl = cover)
+        val songs = listOf(song(1, "Paper Boats"), song(2, "Lantern", "${box.url}/gone.jpg"), song(3, "Nowhere"))
+        app.addons.remember(songs); app.own.pretend(NowPlaying(songs.map { it.id }, 0, durationMs = 224_000), 41_000)
+        waitUntil("both covers", 15_000) { songs.take(2).all { app.library.savedCover(it) != null } }
+        Thread.sleep(800); shot("addon-covers")
+        assertNull("A song nobody knows keeps the note", app.library.savedCover(songs[2]))
+    }
     @Test fun panelsBesideThePage() = shown(1560, 620, panels = true) { app, _ ->
         fun there(text: String) = onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
         app.pretendPlaying(); waitUntil("the panels", 10_000) { there("Your library") && there("Next up") }

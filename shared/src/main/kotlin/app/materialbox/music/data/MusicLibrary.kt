@@ -315,6 +315,8 @@ class MusicLibrary(
     }
 
     private val coverSlots = Semaphore(2)
+    /** These only ask the cover search, so they needn't wait for songs that are being read. */
+    private val lookUps = Semaphore(2)
     /** When to look again for covers that couldn't be looked up just now. */
     private val noCover = ConcurrentHashMap<String, Long>()
 
@@ -323,7 +325,7 @@ class MusicLibrary(
     private fun missingFile(key: String) = File(coverDir, coverFile(key).name.replace(".jpg", ".missing"))
 
     /** The album's cover as a file on the phone. The first time it comes from TorBox, a song, or the cover search. */
-    suspend fun cover(album: Album): File? = chosen(album)?.let { chosenCover(it) } ?: cover(album.id, album.coverFile, listOf(album.songs.first(), album.songs.last()).distinct()) {
+    suspend fun cover(album: Album): File? = if (album.fromAddon) cover(keyOf(album), null, emptyList(), lookUps) { album.artist?.let { lookup(it, album.title, false) } } else chosen(album)?.let { chosenCover(it) } ?: cover(album.id, album.coverFile, listOf(album.songs.first(), album.songs.last()).distinct()) {
         // Reading the songs may have corrected the names.
         val a = _state.value.album(album.id) ?: album
         a.artist?.let { by ->
@@ -334,6 +336,8 @@ class MusicLibrary(
 
     /** A single's own cover; for any other song, its album's. */
     suspend fun cover(song: Song): File? {
+        // Not every addon has covers, and some of their addresses stop working.
+        if (song.fromAddon) return cover(coverKey(song), null, emptyList(), lookUps) { song.artist?.let { lookup(it, song.title, true) } }
         if (song.albumId != MusicParser.LOOSE) return _state.value.album(song.albumId)?.let { cover(it) }
         fixes().songs[song.id]?.cover?.let { chosenCover(it) }?.let { return it }
         return cover(song.id, null, listOf(song)) {
@@ -344,7 +348,7 @@ class MusicLibrary(
 
     private fun chosen(album: Album) = if (album.id == MusicParser.LOOSE) null else fixes().of(album)?.cover
     /** What an album's cover is kept under now. Another one has another name, so nobody shows the old one. */
-    fun keyOf(album: Album) = chosen(album) ?: album.id
+    fun keyOf(album: Album) = if (album.fromAddon) named("album", album.artist, album.title) else chosen(album) ?: album.id
     fun keyOf(song: Song): String = (if (song.albumId == MusicParser.LOOSE) fixes().songs[song.id]?.cover else _state.value.album(song.albumId)?.let(::chosen)) ?: coverKey(song)
     /** A song's cover, if it's on this device already. */
     fun savedCover(song: Song): File? = listOf(keyOf(song), coverKey(song)).map(::coverFile).firstOrNull { it.exists() }
@@ -365,12 +369,12 @@ class MusicLibrary(
     /** Whether a cover was looked for and not found. */
     fun hasNoCover(album: Album) = album.id != MusicParser.LOOSE && chosen(album) == null && !coverFile(album.id).exists() && missingFile(album.id).exists()
 
-    private suspend fun cover(key: String, picture: String?, songs: List<Song>, search: suspend () -> ByteArray?): File? {
+    private suspend fun cover(key: String, picture: String?, songs: List<Song>, slots: Semaphore = coverSlots, search: suspend () -> ByteArray?): File? {
         val file = coverFile(key)
         if (file.exists()) return file
         fun hopeless() = (noCover[key] ?: 0) > System.currentTimeMillis() || missingFile(key).let { it.exists() && it.lastModified() > System.currentTimeMillis() - LOOK_AGAIN_MS }
         if (hopeless()) return null
-        return coverSlots.withPermit {
+        return slots.withPermit {
             if (file.exists()) return@withPermit file
             if (hopeless()) return@withPermit null
             var reached = true
@@ -409,7 +413,9 @@ class MusicLibrary(
         private const val TRY_AGAIN_MS = 5 * 60_000L
 
         /** What a song's cover is kept under: its album or, for a single, the song itself. */
-        fun coverKey(song: Song) = if (song.albumId == MusicParser.LOOSE) song.id else song.albumId
+        fun coverKey(song: Song) = if (song.fromAddon) named("song", song.artist, song.title) else if (song.albumId == MusicParser.LOOSE) song.id else song.albumId
+        /** The same song has the same cover, whichever addon it came from. */
+        private fun named(what: String, artist: String?, title: String) = "found:$what:${artist.orEmpty().trim().lowercase()}:${title.trim().lowercase()}"
 
         /** Albums from file names, corrected by the tags that are known so far. */
         fun build(downloads: List<Download>, tags: Map<String, Tags>): List<Album> = MusicParser.albums(downloads.distinctBy { it.type to it.id }.map { d -> d.copy(files = d.files.distinctBy { it.id }) }).map { album ->

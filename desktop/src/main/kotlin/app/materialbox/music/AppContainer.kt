@@ -1,5 +1,6 @@
 package app.materialbox.music
 
+import app.materialbox.music.ui.shrunk
 import app.materialbox.music.player.findMpv
 import app.materialbox.music.data.MovingCovers
 import app.materialbox.music.connect.Connect
@@ -35,9 +36,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
-import org.jetbrains.skia.Rect
-import org.jetbrains.skia.SamplingMode
-import org.jetbrains.skia.Surface
 import java.io.File
 import java.net.Inet6Address
 import java.net.NetworkInterface
@@ -104,9 +102,7 @@ class AppContainer(private val dir: File = home(), services: Services = Services
         val image = runCatching { Image.makeFromEncoded(picture) }.getOrNull() ?: return null
         val scale = (COVER_PX.toFloat() / minOf(image.width, image.height)).coerceAtMost(1f)
         val w = (image.width * scale).toInt().coerceAtLeast(1); val h = (image.height * scale).toInt().coerceAtLeast(1)
-        val small = Surface.makeRasterN32Premul(w, h)
-        small.canvas.drawImageRect(image, Rect.makeWH(image.width.toFloat(), image.height.toFloat()), Rect.makeWH(w.toFloat(), h.toFloat()), SamplingMode.MITCHELL, null, true)
-        return small.makeImageSnapshot().encodeToData(EncodedImageFormat.JPEG, 90)?.bytes
+        return Image.makeFromBitmap(image.shrunk(w, h)).encodeToData(EncodedImageFormat.JPEG, 90)?.bytes
     }
 
     suspend fun readTorrent(file: File): Addition.Torrent? = withContext(Dispatchers.IO) { file.inputStream().use { Addition.readTorrent(file.name, it) } }
