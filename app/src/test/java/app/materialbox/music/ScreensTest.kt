@@ -249,7 +249,7 @@ class ScreensTest {
 
     private fun shot(name: String, top: Boolean = false) {
         val dir = System.getenv("MB_SHOTS") ?: return
-        val bmp = compose.onAllNodes(isRoot()).let { if (top) it.onLast() else it.onFirst() }.captureToImage().asAndroidBitmap()
+        val bmp = (if (top) compose.onNode(androidx.compose.ui.test.isDialog()) else compose.onAllNodes(isRoot()).onFirst()).captureToImage().asAndroidBitmap()
         File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
@@ -1092,7 +1092,7 @@ class ScreensTest {
         chip("Playlists"); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-playlists"); shows("Late trains")
         compose.onNodeWithContentDescription("Library").performClick(); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-library")
         page.performTouchInput { swipeUp(bottom - 900f, bottom - 1900f, 300) }; compose.mainClock.advanceTimeBy(1_000); settle(); compose.onAllNodesWithText("Paper Boats").onFirst().performClick(); compose.mainClock.advanceTimeBy(2_000); settle(); shot("glass-album")
-        compose.onNodeWithContentDescription("Options for Rain on the Depot").performScrollTo().performClick(); compose.mainClock.advanceTimeBy(600); settle(); shot("glass-menu", top = true); compose.onNodeWithText("Add to playlist").performClick(); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-sheet", top = true); compose.onAllNodesWithText("Late trains").onLast().performClick(); compose.mainClock.advanceTimeBy(1_000); settle()
+        compose.onNodeWithContentDescription("Options for Rain on the Depot").performScrollTo().performClick(); compose.mainClock.advanceTimeBy(600); settle(); shot("glass-menu"); compose.onNodeWithText("Add to playlist").performClick(); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-sheet", top = true); compose.onAllNodesWithText("Late trains").onLast().performClick(); compose.mainClock.advanceTimeBy(1_000); settle()
         container.own.pretend(container.own.now.value.copy(playing = false)); settle()
         compose.onNode(hasText("Rain on the Depot") and hasAnyAncestor(SemanticsMatcher("opens the player") { it.config.getOrNull(androidx.compose.ui.semantics.SemanticsActions.OnClick)?.label == "Open player" }), useUnmergedTree = true).performClick(); compose.mainClock.advanceTimeBy(1_500); settle(); shot("glass-player")
         compose.onNodeWithContentDescription("Close player").performClick(); compose.mainClock.advanceTimeBy(1_500); settle()
