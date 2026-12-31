@@ -143,7 +143,9 @@ fun rememberAppNav(): AppNav {
 
 /** Where each of the main pages is scrolled to. */
 @Stable
-internal class Scrolls(val home: LazyListState, val search: LazyListState, val library: LazyGridState, val settings: ScrollState) {
+internal class Scrolls(val home: LazyListState, val search: LazyListState, library: LazyGridState, val settings: ScrollState) {
+    /** That of the part of the library that's open. */
+    var library by mutableStateOf(library)
     /** In pixels, or without end once the top of the page is gone. */
     fun of(tab: Tab): Float = when (tab) {
         Tab.HOME -> of(home); Tab.SEARCH -> of(search); Tab.SETTINGS -> settings.value.toFloat()
@@ -208,7 +210,7 @@ fun AppPages(app: AppNav, padding: PaddingValues, modifier: Modifier = Modifier)
         predictivePopEnterTransition = { comeBack() }, predictivePopExitTransition = { leave() },
     ) {
         page<HomeRoute> { Home(app, padding.farSide) { front, opening -> Beside(padding) { HomeScreen(it, actions, app.scrolls.home, open, front, opening) { app.go(SettingsRoute) } } } }
-        page<LibraryRoute> { Main(app, Tab.LIBRARY) { Beside(padding) { LibraryScreen(it, actions, app.scrolls.library) } } }
+        page<LibraryRoute> { Main(app, Tab.LIBRARY) { Beside(padding) { LibraryScreen(it, actions, app.scrolls.library) { g -> app.scrolls.library = g } } } }
         page<SettingsRoute> { Main(app, Tab.SETTINGS) { Beside(padding) { SettingsScreen(it, app.scrolls.settings, { nav.navigate(StartFreshRoute) { launchSingleTop = true } }) { nav.navigate(CleanUpRoute) { launchSingleTop = true } } } } }
         page<SearchRoute> { Main(app, Tab.SEARCH) { Beside(padding) { SearchScreen(it, actions, app, open) } } }
         page<DecadeRoute> { DecadeScreen(it.toRoute<DecadeRoute>().from, padding, actions) { nav.popBackStack() } }

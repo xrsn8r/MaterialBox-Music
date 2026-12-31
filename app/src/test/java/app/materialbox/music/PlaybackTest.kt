@@ -127,6 +127,13 @@ class PlaybackTest {
                 path == "/ai/chat/completions" -> { aiAsked += ex.requestBody.readBytes().decodeToString(); 200 to """{"choices":[{"finish_reason":"stop","message":{"content":"{\"order\":[3,1,2]}"}}]}""" }
                 path == "/search/artist" -> 200 to """{"data":[{"id":7,"name":"Ivy Lane","nb_fan":3}]}"""
                 path == "/artist/7/radio" -> { while (holdMix) Thread.sleep(10); 200 to """{"data":[{"title":"Lanterns","duration":4,"artist":{"name":"Guest"},"album":{"title":"Whole Year"}}]}""" }
+                path == "/lamp/manifest.json" -> 200 to """{"name":"Lamp","resources":["search","stream"]}"""
+                path == "/lamp/search" -> 200 to """{"tracks":[{"id":"9","title":"Borrowed","artist":"Guest"}]}"""
+                path == "/lamp/stream/9" -> 200 to """{"url":"${box.url}/cdn/${++linksGiven}/0"}"""
+                path == "/shelf/stream/1" && shelfDoes == "nothing" -> 503 to "busy"
+                path == "/shelf/stream/1" && shelfDoes == "nonsense" -> 200 to "<html>Log in</html>"
+                path == "/shelf/stream/1" && shelfDoes == "junk" -> 200 to """{"url":"${box.url}/junk"}"""
+                path == "/junk" -> 200 to "<html>This isn't music</html>".repeat(200)
                 path == "/shelf/stream/1" -> 200 to """{"url":"${box.url}/cdn/${++linksGiven}/0","headers":{"X-Shelf":"yes"}}""".also { shelfAsked++ }
                 path.endsWith("/requestdl") -> if (limit) no(429, "DAILY_BANDWIDTH_LIMIT_EXCEEDED") else ok("\"${box.url}/cdn/${++linksGiven}/${q["file_id"]}\"")
                 path.startsWith("/cdn/") -> {
@@ -441,6 +448,34 @@ class PlaybackTest {
         container.player.play(listOf(alone.id))
         until("error") { container.playbackError.value != null }
         assertEquals("The server with this song can't open it right now (error 500). Try again later.", container.playbackError.value)
+    }
+
+    @Volatile private var shelfDoes = ""
+
+    /** However an addon fails, another one that has the song plays it. */
+    @Test fun anotherAddonStepsIn() {
+        for (trouble in listOf("nothing", "nonsense", "junk")) {
+            shelfDoes = trouble
+            var found: List<app.materialbox.music.data.Song>? = null
+            container.scope.launch {
+                container.addons.installed.value.forEach { container.addons.remove(it.key) }
+                val shelf = container.addons.install("${box.url}/shelf/manifest.json"); container.addons.install("${box.url}/lamp/manifest.json")
+                found = container.addons.search(shelf, "x").songs.map { it.copy(id = "${it.id}") }
+            }
+            until("search") { found != null }
+            val song = found!!.single(); container.addons.remember(found!!); container.addons.setStandIn(song.id, null)
+            container.player.play(listOf(song.id))
+            until("$trouble: the other one") { container.own.now.value.let { it.playing && it.durationMs > 0 } }
+            assertEquals(song.id, container.own.now.value.songId); assertNull(container.playbackError.value)
+            assertEquals("Lamp", container.addons.installed.value.first { container.addons.standIn(song.id)!!.startsWith("addon:${it.key}:") }.name)
+            container.own.stop(); until("quiet") { !container.own.now.value.playing }
+        }
+        // Nobody has one that plays: it says so, and doesn't try for ever.
+        shelfDoes = "junk"; var alone: List<app.materialbox.music.data.Song>? = null
+        container.scope.launch { container.addons.installed.value.forEach { container.addons.remove(it.key) }; alone = container.addons.search(container.addons.install("${box.url}/shelf/manifest.json"), "y").songs }
+        until("only one") { alone != null }; container.addons.remember(alone!!); container.addons.setStandIn(alone!!.single().id, null)
+        container.player.play(listOf(alone!!.single().id)); until("the reason") { container.playbackError.value != null }
+        assertEquals("This phone can't play this file.", container.playbackError.value)
     }
 
     @Test fun songsFromAddonsStreamWithoutTorBox() {

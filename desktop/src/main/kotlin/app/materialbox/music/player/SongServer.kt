@@ -48,6 +48,8 @@ class SongServer(private val source: SongSource, private val cache: SongCache, p
     /** The song as it was played before in this quality. */
     fun played(id: String, quality: Quality): File? = cache.file(name(id, quality))
     private fun name(id: String, quality: Quality) = if (!id.startsWith(Addons.PREFIX)) id else if (quality == Quality.LOSSLESS) "$id best" else "$id ${quality.name}"
+    /** What was kept of the song doesn't play. */
+    fun forget(id: String) { Quality.entries.forEach { cache.forget(name(id, it)) }; cache.forget("$id less") }
     /** Why the song couldn't be opened the last time. */
     fun problem(id: String): IOException? = problems[id]
 

@@ -1148,6 +1148,18 @@ class ScreensTest {
         chip("Playlists"); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-playlists"); shows("Late trains")
         compose.onNodeWithContentDescription("Library").performClick(); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-library")
         compose.onNodeWithText("Liked").performClick(); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-liked"); compose.onNodeWithText("Liked").assertIsSelected()
+        // The same along the parts of the library: the page only changes where it's let go, and comes in from that side.
+        fun spot(t: String) = compose.onNodeWithText(t).fetchSemanticsNode().boundsInRoot.center
+        val begin = spot("Liked"); val end = spot("Artists"); compose.mainClock.autoAdvance = false
+        whole.performTouchInput { down(begin) }; compose.mainClock.advanceTimeBy(300); shot("glass-parts-held")
+        for (i in 1..12) { whole.performTouchInput { moveTo(androidx.compose.ui.geometry.Offset(begin.x + (end.x - begin.x) * 0.72f * i / 12, begin.y)) }; compose.mainClock.advanceTimeBy(24) }
+        shot("glass-parts-drag"); compose.mainClock.advanceTimeBy(500); compose.onNodeWithText("Liked").assertIsSelected()
+        whole.performTouchInput { moveTo(end) }; compose.mainClock.advanceTimeBy(300); whole.performTouchInput { up() }; compose.mainClock.advanceTimeBy(110); shot("glass-parts-slide")
+        compose.mainClock.advanceTimeBy(1_000); compose.mainClock.autoAdvance = true; settle(); compose.onNodeWithText("Artists").assertIsSelected(); shot("glass-parts-artists")
+        // At the end of the bar the rest comes closer.
+        val right = compose.onNodeWithText("Albums").fetchSemanticsNode().root!!.let { whole.fetchSemanticsNode().boundsInRoot.right } - 60f; val y = spot("Artists").y
+        compose.mainClock.autoAdvance = false; whole.performTouchInput { down(spot("Artists")) }; compose.mainClock.advanceTimeBy(200); whole.performTouchInput { moveTo(androidx.compose.ui.geometry.Offset(right, y)) }; compose.mainClock.advanceTimeBy(1_500)
+        shot("glass-parts-end"); whole.performTouchInput { up() }; compose.mainClock.advanceTimeBy(1_000); compose.mainClock.autoAdvance = true; settle(); compose.onNodeWithText("Offline").assertIsSelected()
         compose.onNodeWithText("Albums").performClick(); compose.mainClock.advanceTimeBy(1_000); settle()
         page.performTouchInput { swipeUp(bottom - 900f, bottom - 1900f, 300) }; compose.mainClock.advanceTimeBy(1_000); settle(); compose.onAllNodesWithText("Paper Boats").onFirst().performClick(); compose.mainClock.advanceTimeBy(2_000); settle(); shot("glass-album")
         compose.onNodeWithContentDescription("Options for Rain on the Depot").performScrollTo().performClick(); compose.mainClock.advanceTimeBy(600); settle(); shot("glass-menu"); compose.onNodeWithText("Add to playlist").performClick(); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-sheet", top = true); compose.onAllNodesWithText("Late trains").onLast().performClick(); compose.mainClock.advanceTimeBy(1_000); settle()

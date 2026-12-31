@@ -44,31 +44,17 @@ class AddonSource(private val upstream: DataSource, private val others: DataSour
         val id = addonSong(spec.uri); val halfway = spec.position > 0
         // Halfway through, only the file the song began with will do.
         val same = begun.takeIf { !saving } ?: if (halfway) addons.savedAs(id) else null
-        val wanted = quality()
-        fun attempt(from: String, fresh: Boolean): Long {
-            val all = addons.streams(from, wanted, fresh, same?.what).let { if (halfway) it.take(1) else it }
-            all.forEachIndexed { i, s ->
+        return addons.play(id, quality(), halfway, same, { (it as? HttpDataSource.InvalidResponseCodeException)?.responseCode }) { from, all ->
+            all.firstNotNullOfOrNull { s ->
                 try {
                     val size = upstream.open(spec.buildUpon().setUri(s.url).setHttpRequestHeaders(spec.httpRequestHeaders + s.headers).build())
                     val file = Begun(from, s.what)
                     if (!saving) begun = file else if (!halfway) addons.setSavedAs(id, file)
                     addons.opened.tryEmit(Unit)
-                    return size
-                } catch (e: HttpDataSource.HttpDataSourceException) { addons.failed(from, s); if (i == all.lastIndex) throw e; upstream.close() }
-            }
-            throw IOException("Nothing to play")
+                    size
+                } catch (e: HttpDataSource.HttpDataSourceException) { upstream.close(); if (Addons.cancelled(e)) throw e; addons.failed(from, s); if (s === all.last()) throw e; null }
+            } ?: throw IOException("Nothing to play")
         }
-        val from = same?.copy ?: if (halfway) addons.standIn(id) ?: id else addons.copy(id, wanted)
-        var broken: IOException = try { return attempt(from, false) } catch (e: HttpDataSource.InvalidResponseCodeException) { if (e.responseCode == 416) throw e else e }
-            catch (e: AddonException) { if (e.gone || e.broken) e else throw e }
-        upstream.close()
-        // The link may just be old. Failing that, the song may well be there a second time, on another album.
-        try { return attempt(from, true) } catch (e: IOException) { upstream.close(); if (gone(e)) broken = e else if (e !is AddonException && e !is HttpDataSource.InvalidResponseCodeException) throw e }
-        if (halfway || same != null) throw broken
-        for (other in listOf(id) + addons.others(id)) if (other != from) try {
-            return attempt(other, false).also { addons.setStandIn(id, other.takeIf { it != id }) }
-        } catch (_: HttpDataSource.HttpDataSourceException) { upstream.close() } catch (_: AddonException) { upstream.close() }
-        throw addons.verdict(id, broken)
     }
     private var last: Uri? = null
 

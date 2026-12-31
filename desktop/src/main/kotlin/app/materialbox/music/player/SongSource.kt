@@ -43,26 +43,11 @@ class SongSource(private val http: OkHttpClient, private val links: Links, priva
         get(links.get(ref), emptyMap(), from, torbox = true)
     }
 
-    private fun addon(id: String, position: Long, quality: Quality, same: Begun?): Opened {
-        val halfway = position > 0
-        fun attempt(from: String, fresh: Boolean): Opened {
-            // Halfway through, only the file the song began with will do.
-            val all = addons.streams(from, quality, fresh, same?.what).let { if (halfway) it.take(1) else it }
-            all.forEachIndexed { i, s ->
-                try { return Opened(get(s.url, s.headers, position, torbox = false), Begun(from, s.what), quality == Quality.LOSSLESS && s.lossy).also { addons.opened.tryEmit(Unit) } }
-                catch (e: IOException) { addons.failed(from, s); if (i == all.lastIndex) throw e }
-            }
-            throw IOException("Nothing to play")
+    private fun addon(id: String, position: Long, quality: Quality, same: Begun?): Opened =
+        addons.play(id, quality, position > 0, same, { (it as? Refused)?.code }) { from, all ->
+            all.firstNotNullOfOrNull { s ->
+                try { Opened(get(s.url, s.headers, position, torbox = false), Begun(from, s.what), quality == Quality.LOSSLESS && s.lossy).also { addons.opened.tryEmit(Unit) } }
+                catch (e: IOException) { if (Addons.cancelled(e)) throw e; addons.failed(from, s); if (s === all.last()) throw e; null }
+            } ?: throw IOException("Nothing to play")
         }
-        val from = same?.copy ?: if (halfway) addons.standIn(id) ?: id else addons.copy(id, quality)
-        var broken: IOException = try { return attempt(from, false) } catch (e: Refused) { if (e.code == 416) throw e else e }
-            catch (e: AddonException) { if (e.gone || e.broken) e else throw e }
-        // The link may just be old. Failing that, the song may well be there a second time, on another album.
-        try { return attempt(from, true) } catch (e: IOException) { if (gone(e)) broken = e else if (e !is Refused && e !is AddonException) throw e }
-        if (halfway || same != null) throw broken
-        for (other in listOf(id) + addons.others(id)) if (other != from) try {
-            return attempt(other, false).also { addons.setStandIn(id, other.takeIf { it != id }) }
-        } catch (_: IOException) {}
-        throw addons.verdict(id, broken)
-    }
 }
