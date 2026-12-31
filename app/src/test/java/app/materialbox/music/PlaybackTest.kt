@@ -306,7 +306,8 @@ class PlaybackTest {
                 until("it knows how") { container.crossfade.mix(a, 64_000, next) != null || container.automix.news.value > 1 && next == c }
                 val mix = container.crossfade.mix(a, 64_000, next)!!; assertEquals("$mix", next == b, mix.onTheBeat); assertEquals("$mix", if (next == b) 120 / 124.0 else 1.0, mix.speed, 0.001)
                 val from = 40_000L; container.player.seekTo(from); until("there") { container.player.positionMs in from..from + 8_000 }; var last = 0L; val before = bytes
-                until("the next one") { container.player.now.value.let { n -> if (n.index == 0) last = container.player.positionMs; n.index == 1 } }
+                // As a mix begins the clock leaps to the end of the song, a moment before the next one is the current one. Without a mix it would get there step by step.
+                until("the next one", 10) { container.player.now.value.let { n -> if (n.index == 0) container.player.positionMs.let { at -> if (at < 63_900) last = at }; n.index == 1 } }
                 assertTrue("$last, not ${mix.atMs} of $mix", last in mix.atMs - 1_200..mix.atMs + 1_000); assertNull(container.playbackError.value); assertTrue(bytes > before)
                 until("goes on") { container.player.positionMs > 3_000 }; assertTrue(container.player.now.value.playing)
             }
