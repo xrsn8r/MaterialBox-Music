@@ -22,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -36,8 +35,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.materialbox.music.data.Album
@@ -71,10 +68,9 @@ private fun Banner(title: String, line: String, shade: Color, onClick: () -> Uni
 
 @Composable
 internal fun AlbumBanner(album: Album, modifier: Modifier = Modifier, onPlay: (() -> Unit)? = null, onClick: () -> Unit) {
-    val spots = LocalCoverSpots.current
-    var cover by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val source = rememberCoverSource(album, lands = false)
     val line = listOfNotNull(album.artist, album.year?.toString()).joinToString("  ·  ").ifEmpty { songCount(album.songs.size) }
-    Banner(album.title, line, rememberShade(rememberCover(album), album.title), { spots.tap(cover); onClick() }, modifier, onPlay = onPlay) { m -> Cover(album, m.onPlaced { cover = it }, RectangleShape) }
+    Banner(album.title, line, rememberShade(rememberCover(album), album.title), { source.tap(); onClick() }, modifier, onPlay = onPlay) { m -> Cover(album, m.opensFrom(source), RectangleShape) }
 }
 
 @Composable

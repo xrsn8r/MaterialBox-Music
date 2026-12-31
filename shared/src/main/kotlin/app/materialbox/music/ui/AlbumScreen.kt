@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.Icons
@@ -51,11 +52,11 @@ fun AlbumScreen(id: String, padding: PaddingValues, actions: Actions, onBack: ()
     // What was downloaded shows right away and without a connection; the addons may know the rest.
     val whole by produceState<Album?>(null, album, installed) { value = if (partial) addons.whole(album) else null }
     val filled = remember(album, whole, added) { if (!partial) null else (whole ?: added.firstOrNull { album.isSameAs(it.title, it.artist) })?.let { album.filledFrom(it) } }
-    AlbumPage(filled ?: album, padding, actions, onBack)
+    AlbumPage(filled ?: album, padding, actions, onBack = onBack)
 }
 
 @Composable
-internal fun AlbumPage(album: Album, padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
+internal fun AlbumPage(album: Album, padding: PaddingValues, actions: Actions, /** Its songs are still on their way. */ waiting: Boolean = false, onBack: () -> Unit) {
     val cover = rememberCover(album)
     val discs = remember(album) { album.songs.groupBy { it.disc ?: 1 } }
     val library by LocalAppContainer.current.library.state.collectAsStateWithLifecycle()
@@ -65,9 +66,10 @@ internal fun AlbumPage(album: Album, padding: PaddingValues, actions: Actions, o
     CoverPage(
         listOfNotNull(cover), padding, onBack,
         art = { m -> MovingCover(album, m.onPlaced(LocalPageCover.current), RectangleShape) },
-        buttons = { ShareAlbumButton(album); EditAlbumButton(album); AddToPlaylistButton(album.songs) },
-        head = { AlbumHead(album, actions) },
+        buttons = if (waiting) null else ({ ShareAlbumButton(album); EditAlbumButton(album); AddToPlaylistButton(album.songs) }),
+        head = { AlbumHead(album, actions, waiting) },
     ) {
+        if (waiting) { item("waiting") { Busy() }; return@CoverPage }
         item("parts") { Pills(parts, part, Modifier.padding(bottom = 8.dp), 20.dp) { part = it } }
         when (part) {
             1 -> item("about") { About(album) }
@@ -98,17 +100,18 @@ internal fun withoutGuests(title: String): Pair<String, String?> {
 
 /** Its name, who made it, and the buttons. */
 @Composable
-private fun ColumnScope.AlbumHead(album: Album, actions: Actions) {
+private fun ColumnScope.AlbumHead(album: Album, actions: Actions, waiting: Boolean) {
     val container = LocalAppContainer.current
     PageTitle(album.title)
     Row(Modifier.padding(top = 2.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         album.artist?.let { a ->
             Text(a, Modifier.weight(1f, fill = false).offset(x = (-8).dp).clickableRow { actions.artist(a) }.padding(horizontal = 8.dp, vertical = 6.dp), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        val facts = listOfNotNull(album.year?.toString(), songCount(album.songs.size), album.formats).joinToString("  ·  ")
+        val facts = listOfNotNull(album.year?.toString(), songCount(album.songs.size).takeIf { !waiting }, album.formats).joinToString("  ·  ")
         Text(facts, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
     }
-    PageButtons(album.songs, actions)
+    // Their room is kept, so nothing jumps once the songs are here.
+    if (waiting) Spacer(Modifier.height(ButtonHeight)) else PageButtons(album.songs, actions)
     val film = remember(album.title) { container.filmOf(album.title) }
     val watch = film?.let { rememberFilm(it) }
     if (watch != null) FilledTonalButton(watch, Modifier.padding(top = 10.dp)) {

@@ -1078,6 +1078,35 @@ class ScreensTest {
         assertEquals(listOf("Good evening", "Good morning", "Good afternoon", "Good evening"), listOf(2, 8, 14, 21).map { app.materialbox.music.ui.greeting(it) })
     }
 
+    /** The cover itself flies back to its place, and is exactly there when it lands. */
+    @Test fun anAlbumFoldsIntoItsCover() {
+        kotlinx.coroutines.runBlocking { container.settings.setStyle(app.materialbox.music.data.AppStyle.GLASS) }
+        show { AppRoot(signedIn = true) }; signIn(); settle()
+        compose.onNodeWithContentDescription("Library").performClick(); compose.mainClock.advanceTimeBy(1_000)
+        until { compose.waitForIdle(); compose.onAllNodesWithText("Night Bus (Remastered)").fetchSemanticsNodes().isNotEmpty() }; settle()
+        fun picture() = compose.onAllNodes(isRoot()).onFirst().captureToImage().asAndroidBitmap()
+        val before = picture()
+        val card = compose.onAllNodesWithText("Night Bus (Remastered)").onFirst()
+        val at = card.fetchSemanticsNode().boundsInRoot
+        compose.mainClock.autoAdvance = false
+        card.performClick()
+        for (n in 0..5) { compose.mainClock.advanceTimeBy(if (n == 0) 48 else 80); shadowOf(Looper.getMainLooper()).idle(); shot("fold-open-$n") }
+        compose.mainClock.autoAdvance = true; compose.mainClock.advanceTimeBy(1_500); settle()
+        // The arrow is in the middle of its circle.
+        val arrow = compose.onAllNodesWithContentDescription("Back").onLast().fetchSemanticsNode().boundsInRoot; val open = picture()
+        val white = (arrow.left.toInt() + 16..arrow.right.toInt() - 16).filter { x -> (arrow.top.toInt() + 16..arrow.bottom.toInt() - 16).any { y -> android.graphics.Color.luminance(open.getPixel(x, y)) > 0.8f } }
+        assertEquals("$arrow ${white.firstOrNull()}..${white.lastOrNull()}", arrow.center.x, (white.first() + white.last() + 1) / 2f, 1.5f)
+        compose.mainClock.autoAdvance = false
+        compose.onAllNodesWithContentDescription("Back").onLast().performClick()
+        // Where the middle of the cover is, somewhat above its name.
+        val x = (at.left + 90).toInt(); val y = (at.top - 150).toInt()
+        fun apart(a: Bitmap, b: Bitmap) = (-80..80 step 8).sumOf { dx -> (-80..80 step 8).sumOf { dy -> val p = a.getPixel(x + dx, y + dy); val q = b.getPixel(x + dx, y + dy); kotlin.math.abs(android.graphics.Color.red(p) - android.graphics.Color.red(q)) + kotlin.math.abs(android.graphics.Color.green(p) - android.graphics.Color.green(q)) } } / 882
+        val rest = mutableListOf<Int>()
+        repeat(28) { n -> compose.mainClock.advanceTimeBy(16); shadowOf(Looper.getMainLooper()).idle(); if (n % 3 == 0) shot("fold-close-${n / 3}"); if (n >= 18) rest += apart(picture(), before) }
+        assertTrue("It lands without a jump: $rest", rest.zipWithNext().all { (a, b) -> b <= a + 6 && a - b <= 40 } && rest.last() <= 2)
+        compose.mainClock.autoAdvance = true
+    }
+
     @Test fun liquidGlass() {
         kotlinx.coroutines.runBlocking { container.settings.setStyle(app.materialbox.music.data.AppStyle.GLASS) }
         show(ThemeMode.LIGHT) { AppRoot(signedIn = true) }
@@ -1118,6 +1147,8 @@ class ScreensTest {
         page.performScrollToIndex(0); settle(); chip("Explore"); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-explore"); page.performTouchInput { swipeUp(bottom - 900f, bottom - 1700f, 300) }; compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-scrolled"); compose.onNodeWithContentDescription("Show tabs").performClick(); compose.mainClock.advanceTimeBy(1_000); settle(); page.performScrollToIndex(0); settle()
         chip("Playlists"); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-playlists"); shows("Late trains")
         compose.onNodeWithContentDescription("Library").performClick(); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-library")
+        compose.onNodeWithText("Liked").performClick(); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-liked"); compose.onNodeWithText("Liked").assertIsSelected()
+        compose.onNodeWithText("Albums").performClick(); compose.mainClock.advanceTimeBy(1_000); settle()
         page.performTouchInput { swipeUp(bottom - 900f, bottom - 1900f, 300) }; compose.mainClock.advanceTimeBy(1_000); settle(); compose.onAllNodesWithText("Paper Boats").onFirst().performClick(); compose.mainClock.advanceTimeBy(2_000); settle(); shot("glass-album")
         compose.onNodeWithContentDescription("Options for Rain on the Depot").performScrollTo().performClick(); compose.mainClock.advanceTimeBy(600); settle(); shot("glass-menu"); compose.onNodeWithText("Add to playlist").performClick(); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-sheet", top = true); compose.onAllNodesWithText("Late trains").onLast().performClick(); compose.mainClock.advanceTimeBy(1_000); settle()
         container.own.pretend(container.own.now.value.copy(playing = false)); settle()

@@ -1,8 +1,8 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
-import androidx.compose.foundation.layout.offset
+import androidx.compose.material.icons.rounded.ArrowBackIosNew
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -63,8 +63,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -96,7 +94,7 @@ fun ScreenTitle(text: String, modifier: Modifier = Modifier, onBack: (() -> Unit
 }
 
 @Composable
-fun BackButton(onBack: () -> Unit) = if (LocalLiquidGlass.current) Box(Modifier.size(48.dp).clearGlass().clickable(role = Role.Button, onClick = onBack), contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, "Back", Modifier.offset(x = 3.dp).size(20.dp)) }
+fun BackButton(onBack: () -> Unit) = if (LocalLiquidGlass.current) Box(Modifier.size(48.dp).clearGlass().clickable(role = Role.Button, onClick = onBack), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.ArrowBackIosNew, "Back", Modifier.size(20.dp)) }
 else FilledTonalIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -105,8 +103,9 @@ fun LoadingBox(modifier: Modifier = Modifier) = Box(modifier.fillMaxSize(), cont
 
 /** A centred message for a page with nothing on it. */
 @Composable
-fun Message(title: String, body: String, modifier: Modifier = Modifier, action: @Composable () -> Unit = {}) {
+fun Message(title: String, body: String, modifier: Modifier = Modifier, /** Only in the glass style, above the words. */ icon: ImageVector? = null, action: @Composable () -> Unit = {}) {
     Column(modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (icon != null && LocalLiquidGlass.current) Icon(icon, null, Modifier.padding(bottom = 8.dp).size(44.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f))
         Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
         Text(body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         action()
@@ -168,10 +167,9 @@ private fun standIn(title: String): Brush = remember(title) {
 
 @Composable
 fun AlbumCard(album: Album, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val spots = LocalCoverSpots.current
-    var cover by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    Column(modifier.clip(MaterialTheme.shapes.large).clickable { spots.tap(cover); onClick() }) {
-        Cover(album, Modifier.fillMaxWidth().onPlaced { cover = it })
+    val source = rememberCoverSource(album)
+    Column(modifier.clip(MaterialTheme.shapes.large).clickable { source.tap(); onClick() }) {
+        Cover(album, Modifier.fillMaxWidth().opensFrom(source))
         if (LocalLiquidGlass.current) return@Column CardText(album.title, album.artist ?: songCount(album.songs.size))
         Text(album.title, Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(

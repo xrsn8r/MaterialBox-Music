@@ -220,7 +220,14 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
     /** Where lyrics can be asked for besides the public collections. */
     fun lyrics(): List<LyricsCollection> = _installed.value.filter { it.on && it.sings }.map(sheem::lyrics)
 
-    suspend fun album(of: AddonAlbum): Album {
+    private val recents = java.util.Collections.synchronizedMap(object : LinkedHashMap<String, Album>(16, 0.75f, true) { override fun removeEldestEntry(e: Map.Entry<String, Album>) = size > 20 })
+    private fun openedKey(of: AddonAlbum) = "${of.addon}:${of.kind}:${of.id}"
+    /** An album opened a moment ago, so its page is whole again right away. */
+    fun recent(of: AddonAlbum): Album? = recents[openedKey(of)]
+
+    suspend fun album(of: AddonAlbum): Album = load(of).also { if (it.songs.isNotEmpty()) recents[openedKey(of)] = it }
+
+    private suspend fun load(of: AddonAlbum): Album {
         val addon = addon(of.addon)
         if (addon.sheem) return inBackground { sheem.album(addon, of, "$PREFIX${addon.key}:${of.kind}:${pack(of.id)}") }
         val answer = ask(address(addon, of.kind, of.id).build()) as? JsonObject ?: throw AddonException(ODD)
