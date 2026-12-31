@@ -47,7 +47,7 @@ class Crossfade(private val prefs: StateFlow<Prefs?>, private val timer: () -> S
         /** In seconds. */
         const val MOST = 12
         /** With Automix, when nothing else was chosen. */
-        const val USUAL = 6
+        const val USUAL = 8
         const val SHORTEST = 500L
     }
 }

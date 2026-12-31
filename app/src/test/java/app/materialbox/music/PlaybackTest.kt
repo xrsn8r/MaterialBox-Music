@@ -283,18 +283,21 @@ class PlaybackTest {
     /** From listening ahead to the mix itself, through the real player. */
     @Config(shadows = [RealTimeSpeaker::class])
     @Test fun songsAreMixedOnTheBeat() {
-        fun song(bpm: Double, key: Int, noise: Boolean = false): ByteArray {
-            val x = if (noise) java.util.Random(7).let { r -> FloatArray(64 * 44_100) { (r.nextGaussian() * 0.1).toFloat() } } else Beats.track(bpm, 64.0, 0.4, key, rate = 44_100); val b = ByteBuffer.allocate(44 + x.size * 4).order(ByteOrder.LITTLE_ENDIAN)
-            b.put("RIFF".toByteArray()).putInt(36 + x.size * 4).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(2).putInt(44_100).putInt(44_100 * 4).putShort(4).putShort(16).put("data".toByteArray()).putInt(x.size * 4)
-            for (v in x) { val s = (v * 32767).toInt().coerceIn(-32768, 32767).toShort(); b.putShort(s); b.putShort(s) }
+        fun song(bpm: Double, key: Int, noise: Boolean = false, deep: Boolean = false): ByteArray {
+            val x = if (noise) java.util.Random(7).let { r -> FloatArray(64 * 44_100) { (r.nextGaussian() * 0.1).toFloat() } } else Beats.track(bpm, 64.0, 0.4, key, rate = 44_100); val w = if (deep) 3 else 2; val b = ByteBuffer.allocate(44 + x.size * 2 * w).order(ByteOrder.LITTLE_ENDIAN)
+            b.put("RIFF".toByteArray()).putInt(36 + x.size * 2 * w).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(2).putInt(44_100).putInt(44_100 * 2 * w).putShort((2 * w).toShort()).putShort((8 * w).toShort()).put("data".toByteArray()).putInt(x.size * 2 * w)
+            if (deep) for (v in x) { val s = (v * 8_388_607).toInt(); repeat(2) { b.put(s.toByte()).put((s shr 8).toByte()).put((s shr 16).toByte()) } }
+            else for (v in x) { val s = (v * 32767).toInt().coerceIn(-32768, 32767).toShort(); b.putShort(s); b.putShort(s) }
             return b.array()
         }
         container.scope.launch { container.settings.setEvenVolume(false); container.settings.setCrossfade(0); container.settings.setBeatMix(true) }; until("set") { container.settings.prefs.value?.let { it.beatMix && !it.evenVolume && it.crossfade == 0 } == true }
         try {
-            toneFrom = 15; loadTones(song(124.0, 0), song(120.0, 0), song(0.0, 0, noise = true)); val (a, b, c) = listOf("torrent:15:0", "torrent:16:0", "torrent:17:0")
+            toneFrom = 15; loadTones(song(124.0, 0), song(120.0, 0), song(0.0, 0, noise = true), song(124.0, 0, deep = true)); val (a, b, c) = listOf("torrent:15:0", "torrent:16:0", "torrent:17:0")
             // What it hears is the very piece it asked for.
             var piece: FloatArray? = null; container.scope.launch { piece = container.hear(Piece(a, 24_000, 45)) }; until("heard") { piece != null }
             assertEquals(40.0, piece!!.size / Rhythm.RATE.toDouble(), 0.01); val r = Rhythm.listen(piece!!); assertEquals(60_000 / 124.0, r.beatMs!!, 0.05)
+            var fine: FloatArray? = null; container.scope.launch { fine = container.hear(Piece("torrent:18:0", 24_000, 45)) }; until("heard in 24 bits") { fine != null }
+            assertEquals(piece!!.size.toDouble(), fine!!.size.toDouble(), 2.0); val same = Rhythm.listen(fine!!); assertEquals(r.beatMs!!, same.beatMs!!, 0.01); assertEquals(r.barAtMs, same.barAtMs, 1.0); assertEquals(piece!!.max(), fine!!.max(), 0.005f)
             val bar = 240_000 / 124.0; val off = ((24_000 + r.barAtMs - 400) % bar + bar) % bar; assertTrue("$off of $bar", minOf(off, bar - off) < 15)
 
             var bytes = 0L; var width = 0; ShadowAudioTrack.addAudioDataListener { _, data, format -> bytes += data.size; width = format.channelCount * if (format.encoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2 }

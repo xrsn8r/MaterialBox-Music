@@ -56,7 +56,7 @@ private class EarSink(sink: AudioSink, private val seconds: Int, private val onD
 
     override fun supportsFormat(format: Format) = getFormatSupport(format) != SINK_FORMAT_UNSUPPORTED
     override fun getFormatSupport(format: Format) =
-        if (format.sampleMimeType == MimeTypes.AUDIO_RAW && (format.pcmEncoding == C.ENCODING_PCM_16BIT || format.pcmEncoding == C.ENCODING_PCM_FLOAT)) AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY else AudioSink.SINK_FORMAT_UNSUPPORTED
+        if (format.sampleMimeType == MimeTypes.AUDIO_RAW && format.pcmEncoding in KINDS) AudioSink.SINK_FORMAT_SUPPORTED_DIRECTLY else AudioSink.SINK_FORMAT_UNSUPPORTED
 
     override fun configure(config: AudioSink.AudioSinkConfig) = begin(config.format)
     private fun begin(to: Format) { if (format != null) return; format = to; ear = Ear(to.sampleRate, seconds) }
@@ -67,7 +67,7 @@ private class EarSink(sink: AudioSink, private val seconds: Int, private val onD
         if (atUs == C.TIME_UNSET) { atUs = presentationTimeUs; if (presentationTimeUs - offsetUs < 1_000) skip = f.encoderDelay }
         val b = buffer.order(ByteOrder.nativeOrder()); val c = f.channelCount
         while (b.hasRemaining()) {
-            var v = 0f; for (i in 0 until c) v += if (f.pcmEncoding == C.ENCODING_PCM_16BIT) b.getShort() / 32768f else b.getFloat()
+            var v = 0f; for (i in 0 until c) v += b.sample(f.pcmEncoding)
             frames++; if (skip > 0) skip-- else e.add(v / c)
         }
         if (e.full) tell()
@@ -85,4 +85,12 @@ private class EarSink(sink: AudioSink, private val seconds: Int, private val onD
     override fun play() = Unit
     override fun pause() = Unit
     override fun flush() { atUs = C.TIME_UNSET; frames = 0; ended = false }
+}
+
+private val KINDS = setOf(C.ENCODING_PCM_16BIT, C.ENCODING_PCM_24BIT, C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT)
+private fun ByteBuffer.sample(kind: Int): Float = when (kind) {
+    C.ENCODING_PCM_16BIT -> getShort() / 32768f
+    C.ENCODING_PCM_24BIT -> ((get().toInt() and 0xff) or ((get().toInt() and 0xff) shl 8) or (get().toInt() shl 16)) / 8388608f
+    C.ENCODING_PCM_32BIT -> getInt() / 2147483648f
+    else -> getFloat()
 }

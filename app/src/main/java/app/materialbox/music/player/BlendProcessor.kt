@@ -105,7 +105,10 @@ class BlendProcessor : BaseAudioProcessor() {
         if (id != null && id != song) {
             // The next song: what's left of the one before is mixed into its beginning.
             if (held.size > 0) {
-                val m = mix; val rate = outputAudioFormat.sampleRate
+                val rate = outputAudioFormat.sampleRate
+                // It may have ended earlier than its file says.
+                mix?.let { val left = (held.size + (bend?.let { b -> bent - b.at } ?: 0.0)) * 1000 / rate; if (left < it.holdMs - 250) mix = it.within(left / it.speed) }
+                val m = mix
                 mixing = if (m == null) held.size else (m.overMs * rate / 1000).toInt(); mixed = 0; goal = 0
                 if (m != null && m.onTheBeat) { bassOut = Bass(rate); bassInto = Bass(rate) }
             } else drop()
