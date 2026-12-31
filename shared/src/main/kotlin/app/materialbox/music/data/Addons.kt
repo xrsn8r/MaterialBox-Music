@@ -4,7 +4,6 @@ import app.materialbox.common.attempt
 import app.materialbox.common.writeWhole
 import app.materialbox.music.data.AddonJson.list
 import app.materialbox.music.data.AddonJson.names
-import app.materialbox.music.data.AddonJson.number
 import app.materialbox.music.data.AddonJson.picture
 import app.materialbox.music.data.AddonJson.text
 import app.materialbox.music.data.AddonJson.web
@@ -26,60 +25,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
-import okhttp3.Request
-
-/** A music source on the web that you added by its link. The link can hold a private key, so only [host] is ever shown. */
-@Serializable
-data class Addon(
-    val key: String, val name: String, val manifest: String, val description: String? = null, val browsable: Boolean = false, val on: Boolean = true,
-    /** It speaks Sheem's format, which says what it [can] do and which [lists] it has. */
-    val sheem: Boolean = false, val can: List<String> = emptyList(), val lists: List<AddonList> = emptyList(), /** Its page for changing settings. */ val setUp: String? = null,
-    /** Only in the older format: the qualities it can be asked for, or null when that isn't known yet. */ val qualities: List<AddonOption>? = null,
-    /** Where it stands in your order. Null until you change that. */ val place: Int? = null,
-) {
-    /** Some addons only have lyrics. */
-    val plays get() = !sheem || "stream" in can
-    val sings get() = sheem && "lyrics" in can
-    val host: String get() = manifest.toHttpUrlOrNull()?.host.orEmpty()
-}
-
-@Serializable data class AddonOption(val value: String, val label: String = "")
-
-/** [gone]: the addon answered, and it doesn't have the song. [broken]: it can't answer now, but another one may. [setUp]: where it's set up first. [slow]: it was given up on before it answered. */
-class AddonException(message: String, val gone: Boolean = false, val broken: Boolean = false, val setUp: String? = null, val code: Int = 0, val slow: Boolean = false) : IOException(message)
-
-/** What an addon found, or what's in one of its albums. */
-data class AddonPage(val songs: List<Song> = emptyList(), val albums: List<AddonAlbum> = emptyList(), /** Its lists by name, only when browsing. */ val rows: List<DiscoverRow> = emptyList()) {
-    val isEmpty get() = songs.isEmpty() && albums.isEmpty()
-}
-
-/** An album or playlist whose songs still have to be asked for. */
-@Serializable
-data class AddonAlbum(val addon: String, val kind: String, val id: String, val title: String, val artist: String?, val year: Int?, val coverUrl: String?)
-
-/** Where an addon's song can be played from just now. */
-class AddonStream(
-    val url: String, val headers: Map<String, String>, val until: Long, /** Tells versions of a song apart: format, quality and so on. */ val what: String = "",
-    val lossless: Boolean = false, val kbps: Int? = null, val rare: Boolean = false, /** Surely not lossless. When nobody says, neither of the two is true. */ val lossy: Boolean = false,
-)
-
-/** The file a song was begun with: which [copy] of the song, and [what] file of it. */
-data class Begun(val copy: String, val what: String) {
-    override fun toString() = "$copy $what"
-    companion object { fun parse(s: String) = Begun(s.substringBefore(' '), s.substringAfter(' ', "")) }
-}
 
 /**
  * Addons are web servers that answer three questions with JSON: /search?q=, /album/ID and /stream/ID.
@@ -91,8 +43,8 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
     private val patient = http.newBuilder().callTimeout(BETTER_S, TimeUnit.SECONDS).build()
     /** For a song that another addon may have right away. */
     private val hasty = http.newBuilder().callTimeout(hasteMs, TimeUnit.MILLISECONDS).build()
-    private val quick = http.newBuilder().callTimeout(Sheem.PATIENCE_S, TimeUnit.SECONDS).build()
-    private val sheem = Sheem(catalogue, { a, path -> address(a, *path) }, { a, url -> askNow(url, a) })
+    private val answers = AddonAnswers(http, now)
+    private val sheem = Sheem(catalogue, { a, path -> answers.address(a, *path) }, { a, url -> answers.askNow(url, a) })
     private val json = Json { ignoreUnknownKeys = true }
     /** In your order: the first one's copy of a song goes before the others'. */
     private val _installed = MutableStateFlow<List<Addon>>(emptyList())
@@ -153,7 +105,7 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         if (m.text("main") != null) throw AddonException(PLUGIN)
         if (types.any { it in VIDEO } && "track" !in types) throw AddonException("\"$name\" is an addon for films and series. Add it in MaterialBox instead.")
         if (can.isNotEmpty() && ("stream" !in can || "search" !in can && "catalog" !in can)) throw AddonException("\"$name\" doesn't offer music to play.")
-        val addon = Addon(key, name.take(60), url.toString(), m.text("description")?.take(200), "catalog" in can, qualities = options(m))
+        val addon = Addon(key, name.take(60), url.toString(), m.text("description")?.take(200), "catalog" in can, qualities = answers.options(m))
         keepAddon(addon)
         return addon
     }
@@ -212,11 +164,11 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         scope.launch(oneAtATime) { runCatching { songsFile.writeWhole(json.encodeToString(ListSerializer(Song.serializer()), _songs.value.values.toList()).toByteArray()) } }
     }
 
-    suspend fun search(addon: Addon, query: String): AddonPage = if (addon.sheem) inBackground { sheem.search(addon, query) } else page(addon, ask(address(addon, "search").addQueryParameter("q", query).build()))
+    suspend fun search(addon: Addon, query: String): AddonPage = if (addon.sheem) inBackground { sheem.search(addon, query) } else answers.page(addon, ask(answers.address(addon, "search").addQueryParameter("q", query).build()))
 
     /** What the addon shows without a search, if it has something. */
     suspend fun browse(addon: Addon): AddonPage =
-        if (!addon.browsable) AddonPage() else if (addon.sheem) inBackground { sheem.browse(addon) } else page(addon, ask(address(addon, "catalog").build()))
+        if (!addon.browsable) AddonPage() else if (addon.sheem) inBackground { sheem.browse(addon) } else answers.page(addon, ask(answers.address(addon, "catalog").build()))
 
     /** What an artist's card leads to. */
     suspend fun artist(of: AddonAlbum): AddonPage = addon(of.addon).let { a -> inBackground { sheem.artist(a, of) } }
@@ -234,13 +186,13 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
     private suspend fun load(of: AddonAlbum): Album {
         val addon = addon(of.addon)
         if (addon.sheem) return inBackground { sheem.album(addon, of, "$PREFIX${addon.key}:${of.kind}:${pack(of.id)}") }
-        val answer = ask(address(addon, of.kind, of.id).build()) as? JsonObject ?: throw AddonException(ODD)
+        val answer = ask(answers.address(addon, of.kind, of.id).build()) as? JsonObject ?: throw AddonException(ODD)
         val a = answer[of.kind] as? JsonObject ?: answer
         val id = "$PREFIX${addon.key}:${of.kind}:${pack(of.id)}"
         val title = a.text("title", "name") ?: of.title
         val cover = a.picture() ?: of.coverUrl
         val artist = a.text("artist") ?: of.artist
-        val songs = a.list("tracks").mapIndexedNotNull { i, t -> song(addon, t, id, title, cover, i + 1)?.let { it.copy(artist = it.artist ?: artist) } }.distinctBy { it.id }
+        val songs = a.list("tracks").mapIndexedNotNull { i, t -> answers.song(addon, t, id, title, cover, i + 1)?.let { it.copy(artist = it.artist ?: artist) } }.distinctBy { it.id }
         return Album(id, title, artist, a.text("year", "releaseDate")?.take(4)?.toIntOrNull() ?: of.year, songs, coverUrl = cover)
     }
 
@@ -314,7 +266,7 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         val asked = _installed.value.filter { it.on && it.key != silent }
         val found = asked.flatMap { a ->
             if (a.sheem && "search" !in a.can) emptyList()
-            else try { if (a.sheem) sheem.search(a, query).songs else page(a, askNow(address(a, "search").addQueryParameter("q", query).build(), client = if (last) hasty else http)).songs } catch (e: AddonException) { if (!e.gone) trouble = e; emptyList() }
+            else try { if (a.sheem) sheem.search(a, query).songs else answers.page(a, answers.askNow(answers.address(a, "search").addQueryParameter("q", query).build(), client = if (last) hasty else http)).songs } catch (e: AddonException) { if (!e.gone) trouble = e; emptyList() }
         }
         // Some can be asked for the very same song, without a search.
         val described = asked.filter { it.sheem && it.plays }.map { songId(it, Sheem.describe(song.title, listOf(mainArtist(artist)), song.album, song.durationMs / 1000)) }
@@ -371,7 +323,7 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         }
         streams["$songId ${only ?: quality.name}"]?.takeIf { !fresh && it.first().until > now() }?.let { return it }
         val by = if (hurry) hasty else http
-        val best = if (only != null) file(addon, id, only.removePrefix(ASKED).substringBefore('#').ifEmpty { null }, by).also {
+        val best = if (only != null) answers.file(addon, id, only.removePrefix(ASKED).substringBefore('#').ifEmpty { null }, by).also {
             // The same question can get another file by now.
             if ('#' in only && it.what != only) throw AddonException("\"${addon.name}\" doesn't have this file of the song any more.", broken = true)
         } else best(addon, id, quality, by)
@@ -381,14 +333,14 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
     /** What the addon gives first, or a lossless file it only gives when asked by another name. */
     private fun best(addon: Addon, id: String, quality: Quality, by: OkHttpClient): AddonStream {
         val asks = quality.asks(qualities(addon))
-        var best = try { file(addon, id, asks.first(), by) } catch (e: AddonException) {
+        var best = try { answers.file(addon, id, asks.first(), by) } catch (e: AddonException) {
             // Not every addon knows about qualities.
             if (!e.gone && e.code !in 400..500 || e.code == 429) throw e
-            return file(addon, id, null, by)
+            return answers.file(addon, id, null, by)
         }
         for (ask in asks.drop(1)) {
             if (!best.lossy) break
-            val other = try { file(addon, id, ask, patient) } catch (e: AddonException) { if (e.gone) continue else break }
+            val other = try { answers.file(addon, id, ask, patient) } catch (e: AddonException) { if (e.gone) continue else break }
             if (other.lossless || (other.kbps ?: 0) > (best.kbps ?: 0)) best = other
         }
         return best
@@ -414,26 +366,11 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
     /** When a song was last looked for elsewhere, so that isn't done each time it plays. */
     private val compared = ConcurrentHashMap<String, Long>()
 
-    private fun file(addon: Addon, id: String, quality: String?, by: OkHttpClient = http): AddonStream {
-        val s = askNow(address(addon, "stream", unpack(id)).apply { if (quality != null) addQueryParameter("quality", quality) }.build(), client = by) as? JsonObject ?: throw AddonException(ODD)
-        val url = web(s.text("url")) ?: throw AddonException("\"${addon.name}\" doesn't have this song right now.", gone = true)
-        if (s.text("decryptionKey", "decryption_key") != null) throw AddonException("This song is copy-protected.")
-        if (s.text("manifest").let { it != null && it != "none" }) throw AddonException("\"${addon.name}\" sent a kind of stream this app can't play.")
-        val headers = (s["headers"] as? JsonObject).orEmpty().mapNotNull { (k, v) -> (v as? JsonPrimitive)?.contentOrNull?.let { k to it } }
-            .filter { (k, v) -> k.isNotEmpty() && k.all { it in '!'..'~' && it != ':' } && v.all { it in ' '..'~' } }.toMap()
-        // Seconds or milliseconds: both are around.
-        val ends = s.number("expiresAt")?.toLong()?.let { if (it < 100_000_000_000L) it * 1000 else it }
-        val codec = (s.text("codec") ?: s.text("format"))?.lowercase().orEmpty(); val said = s.text("quality")
-        val which = listOfNotNull(codec.ifEmpty { null }, said).joinToString("/")
-        return AddonStream(url, headers, minOf(ends?.minus(60_000) ?: Long.MAX_VALUE, now() + GOOD_FOR_MS), ASKED + quality.orEmpty() + if (which.isEmpty()) "" else "#$which",
-            codec in Sheem.LOSSLESS, said?.let(KBPS::find)?.groupValues?.get(1)?.toIntOrNull(), lossy = codec in Sheem.LOSSY)
-    }
-
     /** What the addon can be asked for. One that was added before this was read is looked at once more. */
     private fun qualities(addon: Addon): List<AddonOption> {
         addon.qualities?.let { return it }
         looked[addon.key]?.let { return it }
-        val found = try { options(askNow(addon.manifest.toHttpUrl()) as? JsonObject ?: JsonObject(emptyMap())) } catch (_: AddonException) { null }
+        val found = try { answers.options(answers.askNow(addon.manifest.toHttpUrl()) as? JsonObject ?: JsonObject(emptyMap())) } catch (_: AddonException) { null }
         looked[addon.key] = found.orEmpty()
         if (found != null) {
             _installed.update { all -> all.map { if (it.key == addon.key) it.copy(qualities = found) else it } }
@@ -443,62 +380,13 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
     }
     private val looked = ConcurrentHashMap<String, List<AddonOption>>()
 
-    private fun options(manifest: JsonObject): List<AddonOption> = manifest.list("settings").firstOrNull { it.text("key") == "quality" }?.let { s ->
-        (s["options"] as? JsonArray)?.mapNotNull { o -> if (o is JsonObject) o.text("value")?.let { AddonOption(it, o.text("label").orEmpty()) } else (o as? JsonPrimitive)?.contentOrNull?.let { AddonOption(it) } }
-    }.orEmpty().take(20)
-
     private fun addon(key: String): Addon {
         val a = _installed.value.firstOrNull { it.key == key } ?: throw AddonException("The addon this came from was removed.", broken = true)
         return if (a.on) a else throw AddonException("\"${a.name}\" is turned off in Settings.", broken = true)
     }
 
-    /** The addon's address with [path] in place of "manifest.json". A key after the question mark stays. */
-    private fun address(addon: Addon, vararg path: String): HttpUrl.Builder {
-        val m = addon.manifest.toHttpUrlOrNull() ?: throw AddonException(ODD)
-        return m.newBuilder().removePathSegment(m.pathSize - 1).apply { path.forEach(::addPathSegment) }
-    }
-
-    private fun page(addon: Addon, answer: Any?): AddonPage {
-        val a = answer as? JsonObject ?: throw AddonException(ODD)
-        fun albums(field: String, kind: String) = a.list(field).mapNotNull { o ->
-            AddonAlbum(addon.key, kind, o.text("id") ?: return@mapNotNull null, o.text("title", "name") ?: return@mapNotNull null, o.text("artist", "creator"), o.text("year", "releaseDate")?.take(4)?.toIntOrNull(), o.picture())
-        }
-        return AddonPage(
-            a.list("tracks").mapNotNull { song(addon, it, "$PREFIX${addon.key}", it.text("album").orEmpty(), it.picture(), null) }.distinctBy { it.id }.take(MAX_FOUND),
-            (albums("albums", "album") + albums("playlists", "playlist")).distinctBy { it.kind to it.id }.take(MAX_FOUND),
-        )
-    }
-
-    private fun song(addon: Addon, t: JsonObject, albumId: String, album: String, cover: String?, track: Int?): Song? {
-        val id = t.text("id") ?: return null
-        return Song(
-            "$PREFIX${addon.key}:${pack(id)}", t.text("title", "name") ?: return null, t.text("artist"), albumId, t.text("album") ?: album, null, track,
-            t.text("format")?.uppercase().orEmpty(), 0, ((t.number("duration") ?: 0.0) * 1000).toLong().coerceIn(0, 86_400_000), t.picture() ?: cover, web(t.text("streamURL", "streamUrl")),
-        )
-    }
-
-    private suspend fun ask(url: HttpUrl) = inBackground { askNow(url) }
+    private suspend fun ask(url: HttpUrl) = inBackground { answers.askNow(url) }
     private suspend fun <T> inBackground(block: () -> T): T = runInterruptible(Dispatchers.IO, block)
-
-    /** Errors never include the address: it can hold the addon's key. */
-    private fun askNow(url: HttpUrl, by: Addon? = null, client: OkHttpClient = if (by == null) http else quick): Any? {
-        val text = try {
-            client.newCall(Request.Builder().url(url).header("Accept", "application/json").build()).execute().use { a ->
-                if (a.code == 404) throw AddonException("The addon at ${url.host} doesn't have this.", gone = true, code = 404)
-                if (by != null && (a.code == 401 || a.code == 403)) throw AddonException("The login in the link of \"${by.name}\" doesn't work any more. Set it up again and add the new link.", broken = true)
-                if (a.code == 429) throw AddonException("The addon at ${url.host} is getting too many requests. Try again in a minute.", broken = by != null)
-                if (!a.isSuccessful) throw AddonException("The addon at ${url.host} isn't working right now (error ${a.code}).", broken = by != null, code = a.code)
-                val source = a.body.source()
-                if (source.request((if (by == null) MAX_ANSWER else Sheem.MAX_ANSWER) + 1)) throw AddonException(ODD)
-                source.readUtf8()
-            }
-        } catch (e: AddonException) { throw e } catch (e: IOException) {
-            if (cancelled(e)) throw e
-            if (e is InterruptedIOException) throw AddonException("The addon at ${url.host} takes too long to answer.", broken = false, slow = true)
-            throw AddonException("Can't reach the addon at ${url.host}.", broken = by != null)
-        }
-        return runCatching { json.parseToJsonElement(text) }.getOrNull()
-    }
 
     companion object {
         /** Downloaded songs in their albums. Songs that weren't downloaded from an album share one per addon. */
@@ -516,15 +404,14 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         internal fun addonOf(songId: String) = songId.removePrefix(PREFIX).substringBefore(':')
         private const val PLUGIN = "That's a plugin that runs its own code. Only web addons work here for now."
         internal const val ODD = "The addon sent an answer this app doesn't understand."
-        private const val ASKED = "quality="
-        private val KBPS = Regex("""(\d{2,4})\s*k""", RegexOption.IGNORE_CASE)
+        internal const val ASKED = "quality="
+
         private const val BETTER_S = 20L
         private const val COMPARE_MS = 24 * 3_600_000L
-        private const val GOOD_FOR_MS = 30 * 60_000L
+        internal const val GOOD_FOR_MS = 30 * 60_000L
         private const val SHEEM_FOR_MS = 10 * 60_000L
-        private const val MAX_ANSWER = 4L * 1024 * 1024
         private const val MAX_SONGS = 1_000
-        private const val MAX_FOUND = 100
+
         private val VIDEO = setOf("movie", "series", "channel", "tv")
 
         /** An addon's ids can hold any character; a song's id here can't. */
@@ -532,21 +419,9 @@ class Addons(private val http: OkHttpClient, private val dir: File, private val 
         private const val DUD_FOR_MS = 10 * 60_000L
         /** Whether it only stopped because nobody waits for it any more. */
         fun cancelled(e: Throwable) = generateSequence(e) { it.cause }.any { it is InterruptedException || it is InterruptedIOException && it.message == "interrupted" }
-        private fun pack(id: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(id.toByteArray())
-        private fun unpack(id: String) = String(Base64.getUrlDecoder().decode(id))
+        internal fun pack(id: String) = Base64.getUrlEncoder().withoutPadding().encodeToString(id.toByteArray())
+        internal fun unpack(id: String) = String(Base64.getUrlDecoder().decode(id))
         internal fun songId(addon: Addon, id: String) = "$PREFIX${addon.key}:${pack(id)}"
         private fun hash(s: String) = MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
     }
-}
-
-/** Reads what addons send. */
-internal object AddonJson {
-    /** Only web addresses: an addon has no business pointing at files on the phone. */
-    fun web(url: String?) = url?.takeIf { it.toHttpUrlOrNull() != null }
-
-    fun JsonObject.text(vararg names: String) = names.firstNotNullOfOrNull { (this[it] as? JsonPrimitive)?.contentOrNull?.trim()?.ifEmpty { null } }
-    fun JsonObject.number(name: String) = (this[name] as? JsonPrimitive)?.let { it.doubleOrNull ?: it.contentOrNull?.toDoubleOrNull() }
-    fun JsonObject.list(name: String) = (this[name] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
-    fun JsonObject.names(name: String) = (this[name] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull ?: (it as? JsonObject)?.text("name") }.orEmpty()
-    fun JsonObject.picture() = web(text("artworkURL", "artworkUrl", "image", "cover", "albumCover", "coverUrl"))
 }
