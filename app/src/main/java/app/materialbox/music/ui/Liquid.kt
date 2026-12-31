@@ -1,5 +1,11 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.runtime.snapshots.Snapshot
+import java.util.WeakHashMap
+import android.view.ViewTreeObserver
+import android.view.View
+import com.kyant.backdrop.effects.colorControls
 import com.kyant.backdrop.drawPlainBackdrop
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -85,10 +91,13 @@ internal val bends: Boolean @Composable get() = Build.VERSION.SDK_INT >= 33 && !
 internal class LiquidSource(val layer: GraphicsLayer) : Backdrop {
     override val isCoordinatesDependent = true
     var place: LayoutCoordinates? by mutableStateOf(null, neverEqualPolicy())
+    /** Once it knows its window. */
+    var pulse: Pulse? by mutableStateOf(null)
     /** How many need it, for a source that isn't always kept. */
     var wanted by mutableIntStateOf(0)
 
     override fun DrawScope.drawBackdrop(density: Density, coordinates: LayoutCoordinates?, layerBlock: (GraphicsLayerScope.() -> Unit)?) {
+        pulse?.beat
         val here = coordinates?.takeIf { it.isAttached } ?: return
         val there = place?.takeIf { it.isAttached } ?: return
         // Menus and sheets are in windows of their own.
@@ -102,8 +111,49 @@ internal class LiquidSource(val layer: GraphicsLayer) : Backdrop {
     }
 }
 
+/**
+ * Draws glass again along with its window. Android keeps the picture it made of a lens, and doesn't notice when only
+ * something inside of what it shows has changed, such as a page that scrolls or a video.
+ *
+ * Drawing it asks for another frame, so every so often one is left out. If none follows that, nothing moves any more,
+ * and it's drawn one last time.
+ */
+internal class Pulse private constructor(private val window: View) : ViewTreeObserver.OnPreDrawListener {
+    var beat by mutableIntStateOf(0); private set
+    private var users = 0
+    private var left = RUN
+    private var last = false
+    private val over = Runnable { last = false }
+    private val finish = Runnable { last = true; next(); window.postDelayed(over, WAIT_MS) }
+
+    private fun next() { beat++; Snapshot.sendApplyNotifications() }
+
+    override fun onPreDraw(): Boolean {
+        if (last) { last = false; return true }
+        window.removeCallbacks(finish)
+        if (left-- > 0) next() else { left = RUN; window.postDelayed(finish, WAIT_MS) }
+        return true
+    }
+
+    fun use() { if (users++ == 0) window.viewTreeObserver.addOnPreDrawListener(this) }
+    fun drop() { if (--users == 0) { window.viewTreeObserver.removeOnPreDrawListener(this); window.removeCallbacks(finish); all.remove(window) } }
+
+    companion object {
+        private const val RUN = 8
+        private const val WAIT_MS = 80L
+        // One for a window: two would keep each other going.
+        private val all = WeakHashMap<View, Pulse>()
+        fun of(view: View): Pulse = view.rootView.let { w -> all.getOrPut(w) { Pulse(w) } }
+    }
+}
+
 @Composable
-internal fun rememberLiquidSource(): LiquidSource { val layer = rememberGraphicsLayer(); return remember(layer) { LiquidSource(layer) } }
+internal fun rememberLiquidSource(): LiquidSource {
+    val layer = rememberGraphicsLayer(); val view = LocalView.current; val bends = bends
+    val source = remember(layer) { LiquidSource(layer) }
+    DisposableEffect(source, view, bends) { val pulse = if (bends) Pulse.of(view).also { it.use() } else null; source.pulse = pulse; onDispose { pulse?.drop(); source.pulse = null } }
+    return source
+}
 
 /** Shows through glass that's over it. Never put that glass inside: it can't show itself. */
 internal fun Modifier.liquidSource(source: LiquidSource, /** Only for the glass, not on the screen itself. */ hidden: Boolean = false, always: Boolean = true, /** Behind all of it. Null where glass may show the screen itself. */ ground: Color? = Color.Black) =
@@ -124,10 +174,10 @@ internal class Both(private val back: Backdrop, private val front: Backdrop, /**
 }
 
 /** How a piece of glass is cut. [edge] is how far in it bends, and [pull] how far it reaches for what it shows there. */
-internal class Cut(val edge: Dp, val pull: Dp, val blur: Dp, /** What it adds to what's behind it, so white can be read on it. */ val tint: Color) {
+internal class Cut(val edge: Dp, val pull: Dp, val blur: Dp, /** What it adds to what's behind it, so white can be read on it. */ val tint: Color, /** No blur to hide behind: only a bend and a hairline. */ val thin: Boolean = false) {
     companion object {
-        /** Icons on it, over a picture that's dark already. As clear as it gets. */
-        val Clear = Cut(14.dp, 22.dp, 2.dp, Color.White.copy(alpha = 0.07f))
+        /** For the player's icons, over a picture or its colours. As clear and thin as it gets. */
+        val Clear = Cut(12.dp, 20.dp, 0.6.dp, Color.Transparent, thin = true)
         /** Icons on it, over anything. */
         val Button = Cut(14.dp, 22.dp, 4.dp, Color(0xFF0B0B0D).copy(alpha = 0.3f))
         /** Text on it. */
@@ -138,6 +188,7 @@ internal class Cut(val edge: Dp, val pull: Dp, val blur: Dp, /** What it adds to
 }
 
 internal val Capsule = RoundedCornerShape(percent = 50)
+private val Thin = Highlight(width = 0.4.dp, blurRadius = 0.2.dp, alpha = 0.8f, style = HighlightStyle.Default(color = Color.White.copy(alpha = 0.55f), angle = 52f, falloff = 1.6f))
 private val Light = Highlight(width = 0.8.dp, blurRadius = 0.4.dp, alpha = 0.95f, style = HighlightStyle.Default(color = Color.White.copy(alpha = 0.62f), angle = 52f, falloff = 1.4f))
 
 /** Glass over [source]. */
@@ -147,12 +198,14 @@ internal fun Modifier.liquid(source: Backdrop?, cut: Cut = Cut.Bar, shape: Shape
     return drawBackdrop(
         source, { shape },
         effects = {
-            vibrancy(); blur(cut.blur.toPx())
+            // Black becomes a little lighter and white darker, so it's seen on both, and white can be read on it.
+            if (cut.thin) colorControls(brightness = -0.07f, contrast = 0.7f, saturation = 1.3f) else vibrancy()
+            blur(cut.blur.toPx())
             lens(cut.edge.toPx().coerceAtMost(size.minDimension / 2), cut.pull.toPx(), chromaticAberration = true)
         },
-        highlight = { Light },
-        shadow = if (shadow) ({ Shadow(radius = 18.dp, color = Color.Black.copy(alpha = 0.35f)) }) else null,
-        innerShadow = { InnerShadow(radius = 10.dp, color = Color.White.copy(alpha = 0.07f)) },
+        highlight = { if (cut.thin) Thin else Light },
+        shadow = if (shadow && !cut.thin) ({ Shadow(radius = 18.dp, color = Color.Black.copy(alpha = 0.35f)) }) else null,
+        innerShadow = if (cut.thin) null else ({ InnerShadow(radius = 10.dp, color = Color.White.copy(alpha = 0.07f)) }),
         layerBlock = touch?.let { t -> { with(t) { stretch() } } },
         onDrawSurface = { drawRect(cut.tint) },
     ).then(if (touch != null) (if (feels) touch.light.then(touch.feel) else touch.light) else Modifier)
@@ -244,16 +297,23 @@ internal fun GlassSwitch(on: Boolean, modifier: Modifier = Modifier) {
 
 /** What's behind the glass on this part of a page. */
 private val LocalBehind = staticCompositionLocalOf<Pair<Backdrop, Cut>?> { null }
+/** For what's in front of that, and still behind the glass. */
+private val LocalFront = staticCompositionLocalOf<LiquidSource?> { null }
 
 /** [behind], and over it [over], in which [clearGlass] shows it. */
 @Composable
-internal fun LiquidUnder(modifier: Modifier = Modifier, behind: @Composable () -> Unit, /** It's dark enough for white by itself. */ dark: Boolean = false, over: @Composable BoxScope.() -> Unit) {
-    val source = rememberLiquidSource()
+internal fun LiquidUnder(modifier: Modifier = Modifier, behind: @Composable () -> Unit, /** Its glass is as clear as it gets, and also shows what's [seenThroughGlass]. */ clear: Boolean = false, over: @Composable BoxScope.() -> Unit) {
+    val source = rememberLiquidSource(); val front = rememberLiquidSource()
+    val all = remember(source, front, clear) { if (clear) Both(source, front) {} to Cut.Clear else source to Cut.Button }
     Box(modifier) {
         Box(Modifier.liquidSource(source)) { behind() }
-        CompositionLocalProvider(LocalBehind provides (source to if (dark) Cut.Clear else Cut.Button)) { over() }
+        CompositionLocalProvider(LocalBehind provides all, LocalFront provides front.takeIf { clear }) { over() }
     }
 }
+
+/** Something in the front of a clear [LiquidUnder] that its glass bends as well. No glass can be inside, and it's drawn before all of it. */
+@Composable
+internal fun Modifier.seenThroughGlass(): Modifier = LocalFront.current?.let { liquidSource(it, ground = null) } ?: this
 
 /** Glass for a button or a few. Where nothing is known to be behind it, it's a dark pane. */
 @Composable

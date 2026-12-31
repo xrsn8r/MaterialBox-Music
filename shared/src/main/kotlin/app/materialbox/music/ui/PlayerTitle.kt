@@ -114,9 +114,9 @@ internal fun SongMenu(now: NowPlaying, song: Song, album: Album?, sheet: PlayerS
 /** The circle is small, but what you can hit isn't. */
 @Composable
 internal fun Round(icon: ImageVector, label: String, modifier: Modifier = Modifier, tint: Color? = null, disc: Boolean = LocalPlayerStyle.current.fills, onClick: () -> Unit) {
-    val glass = LocalLiquidGlass.current
+    val glass = glassPlayer
     IconButton(onClick, modifier.size(width = if (glass) 48.dp else 44.dp, height = 48.dp)) {
-        Box(if (glass) Modifier.size(42.dp).clearGlass() else Modifier.size(34.dp).background(Color.White.copy(alpha = if (disc) 0.1f else 0f), CircleShape), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(if (disc || glass) 22.dp else 26.dp), tint = tint ?: LocalContentColor.current) }
+        Box(if (glass) Modifier.size(40.dp).clearGlass() else Modifier.size(34.dp).background(Color.White.copy(alpha = if (disc) 0.1f else 0f), CircleShape), contentAlignment = Alignment.Center) { Icon(icon, label, Modifier.size(if (disc || glass) 22.dp else 26.dp), tint = tint ?: LocalContentColor.current) }
     }
 }
 
