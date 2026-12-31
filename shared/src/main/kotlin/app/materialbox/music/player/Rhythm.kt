@@ -130,13 +130,13 @@ class Rhythm(
             return y
         }
 
-        /** Without the silence around it, and without the end of a long fade. */
+        /** Without the silence around it, and without the very end of a long fade. A quiet ending still belongs to the song. */
         private fun audible(x: FloatArray): Pair<Double, Double> {
             val step = RATE / 20; val n = x.size / step; if (n == 0) return 0.0 to 0.0
             val db = DoubleArray(n) { i -> var s = 0.0; for (k in i * step until (i + 1) * step) s += x[k] * x[k]; 10 * log10(s / step + 1e-12) }
             val usual = db.sorted()[n * 7 / 10]
             val first = db.indexOfFirst { it > maxOf(-52.0, usual - 34) }; if (first < 0) return 0.0 to 0.0
-            val last = db.indexOfLast { it > maxOf(-52.0, usual - 20) }
+            val last = db.indexOfLast { it > maxOf(-55.0, usual - 32) }
             return first * 50.0 to (maxOf(last, first) + 1) * 50.0
         }
 

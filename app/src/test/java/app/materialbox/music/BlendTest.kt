@@ -170,6 +170,19 @@ class BlendTest {
         assertArrayEquals("The next one is as it is after that", tone(60.0, 12.0).copyOfRange(10 * 44_100, 12 * 44_100), heard.subList(turn + 10 * 44_100, turn + 12 * 44_100).toFloatArray(), 0f)
     }
 
+    /** Some files say they're longer than they are, so there's less of the end to play than was thought. */
+    @Test fun aSongThatEndsEarlierStillFades() {
+        for (speed in listOf(1.0, 1.04)) for (missing in listOf(1.0, 4.0, 7.0)) {
+            line.reset(); heard.clear(); given = 0.0; val mix = Mix(12_000, 400, 9_000, speed, 500.0)
+            begin(0); blend.plan = BlendProcessor.Plan("a", "b", 12_000, 39_000, mix); play(tone(3_000.0, 39 - missing)); val turn = heard.size
+            begin(1); blend.plan = null; play(tone(600.0, 16.0))
+            // How loud the first one is every tenth of a second, whatever its speed does to the phase.
+            val n = 4_410; val levels = (turn - 10 * n until heard.size - n step n).map { at -> var s = 0.0; var c = 0.0; for (i in 0 until n) { val v = heard[at + i] * (0.5 - 0.5 * cos(2 * PI * i / n)); s += v * sin(2 * PI * 3_000 * i / 44_100); c += v * cos(2 * PI * 3_000 * i / 44_100) }; 4 * sqrt(s * s + c * c) / n / 0.4 }
+            val drop = levels.zipWithNext { x, y -> x - y }.max(); assertTrue("$speed, $missing s missing: it stops at once, by $drop: ${levels.map { (it * 100).toInt() }}", drop < 0.12)
+            assertTrue("$speed, $missing: gone in the end", levels.takeLast(20).all { it < 0.01 })
+        }
+    }
+
     /** Told too late for the bar they were to meet on, or with no song after it after all. */
     @Test fun aMixThatCannotBe() {
         val mix = Mix(12_000, 1_000, 8_000, 1.05, 500.0); val a = tone(440.0, 39.0)
