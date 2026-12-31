@@ -1,0 +1,83 @@
+name: AI Code Review
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Get Commit Diff
+        run: |
+          if [ "${{ github.event.before }}" = "0000000000000000000000000000000000000000" ]; then
+            # Initial commit fallback
+            git show HEAD > commit.diff
+          else
+            git diff ${{ github.event.before }} ${{ github.sha }} > commit.diff
+          fi
+          # Truncate if huge to avoid hitting token limits
+          head -c 30000 commit.diff > commit_trimmed.diff
+
+      - name: Review with Gemini API
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, urllib.request
+
+          with open("commit_trimmed.diff", "r", encoding="utf-8", errors="replace") as f:
+              diff = f.read().strip()
+
+          if not diff:
+              review = "No code changes detected in this push."
+          else:
+              prompt = (
+                  "You are a senior code reviewer verifying a commit. "
+                  "Briefly check this git diff for: 1) logic bugs or regressions, "
+                  "2) security issues (hardcoded keys, unsafe configs), "
+                  "3) unhandled errors or edge cases, and 4) leftover debug code. "
+                  "Be concise and actionable.\n\n"
+                  f"```diff\n{diff}\n```"
+              )
+
+              url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={os.environ['GEMINI_API_KEY']}"
+              payload = json.dumps({
+                  "contents": [{"parts": [{"text": prompt}]}]
+              }).encode("utf-8")
+
+              req = urllib.request.Request(
+                  url,
+                  data=payload,
+                  headers={"Content-Type": "application/json"},
+                  method="POST"
+              )
+              with urllib.request.urlopen(req) as resp:
+                  data = json.loads(resp.read().decode("utf-8"))
+                  review = data["candidates"][0]["content"]["parts"][0]["text"]
+
+          with open("review.md", "w", encoding="utf-8") as f:
+              f.write("## Automated Code Review\n\n" + review)
+          EOF
+
+      - name: Post Commit Comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('review.md', 'utf8');
+            await github.rest.repos.createCommitComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              commit_sha: context.sha,
+              body
+            });
