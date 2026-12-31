@@ -1,12 +1,6 @@
 package app.materialbox.music
 
-import kotlinx.coroutines.CoroutineExceptionHandler
-import app.materialbox.music.data.StartFresh
-import app.materialbox.music.data.Soundtracks
-import app.materialbox.music.data.Soundtrack
-import app.materialbox.music.data.Film
-import app.materialbox.music.data.AppleMusic
-import app.materialbox.music.data.MovingCovers
+import app.materialbox.common.attempt
 import app.materialbox.music.connect.Connect
 import app.materialbox.music.connect.Link
 import app.materialbox.music.data.Addition
@@ -15,6 +9,7 @@ import app.materialbox.music.data.Addons
 import app.materialbox.music.data.AiException
 import app.materialbox.music.data.Airlock
 import app.materialbox.music.data.Album
+import app.materialbox.music.data.AppleMusic
 import app.materialbox.music.data.Artists
 import app.materialbox.music.data.CleanUp
 import app.materialbox.music.data.Corrections
@@ -22,6 +17,7 @@ import app.materialbox.music.data.CoverSearch
 import app.materialbox.music.data.Discovery
 import app.materialbox.music.data.Endless
 import app.materialbox.music.data.FileRef
+import app.materialbox.music.data.Film
 import app.materialbox.music.data.Followed
 import app.materialbox.music.data.History
 import app.materialbox.music.data.Liked
@@ -30,11 +26,13 @@ import app.materialbox.music.data.Listening
 import app.materialbox.music.data.LrcLib
 import app.materialbox.music.data.LyricsFinder
 import app.materialbox.music.data.Matching
+import app.materialbox.music.data.MovingCovers
 import app.materialbox.music.data.MusicLibrary
 import app.materialbox.music.data.NewReleases
 import app.materialbox.music.data.OpenRouter
 import app.materialbox.music.data.PlaylistIdeas
 import app.materialbox.music.data.Playlists
+import app.materialbox.music.data.QueueIdeas
 import app.materialbox.music.data.ReadTags
 import app.materialbox.music.data.Recap
 import app.materialbox.music.data.Release
@@ -43,12 +41,15 @@ import app.materialbox.music.data.Smart
 import app.materialbox.music.data.SmartPlaylists
 import app.materialbox.music.data.SmartSong
 import app.materialbox.music.data.Song
+import app.materialbox.music.data.Soundtrack
+import app.materialbox.music.data.Soundtracks
 import app.materialbox.music.data.Spotify
+import app.materialbox.music.data.StartFresh
+import app.materialbox.music.data.Taste
 import app.materialbox.music.data.TopSong
 import app.materialbox.music.data.TorBox
 import app.materialbox.music.data.TorBoxException
 import app.materialbox.music.data.Unison
-import app.materialbox.common.attempt
 import app.materialbox.music.data.mainArtist
 import app.materialbox.music.data.nameKey
 import app.materialbox.music.data.sameTitle
@@ -71,9 +72,10 @@ import app.materialbox.music.sync.SyncedSettings
 import app.materialbox.music.ui.appVersion
 import app.materialbox.music.update.Updates
 import java.io.File
-import java.util.concurrent.TimeUnit
 import java.time.LocalDate
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -103,6 +105,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonObject
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -192,19 +195,16 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
 
     /** Has the chosen model make a playlist. Its songs are then looked for like imported ones. */
     suspend fun makePlaylist(ask: String, mineOnly: Boolean): String {
-        val prefs = settings.prefs.value
-        val key = prefs?.aiKey ?: throw AiException("Add your OpenRouter key first.")
-        val model = prefs.aiModel ?: throw AiException("Choose a model first.")
         val state = library.state.value
-        val request = PlaylistIdeas.request(ask, state.albums, prefs.recent.mapNotNull(state::album), liked.songs.value)
-        return playlists.create(PlaylistIdeas.parse(ai.ask(key, model, PlaylistIdeas.system(mineOnly), request, PlaylistIdeas.schema)), ask.trim(), mineOnly)
+        val request = PlaylistIdeas.request(ask, state.albums, settings.prefs.value?.recent.orEmpty().mapNotNull(state::album), liked.songs.value)
+        return playlists.create(PlaylistIdeas.parse(ask(PlaylistIdeas.system(mineOnly), request, PlaylistIdeas.schema)), ask.trim(), mineOnly)
     }
 
     /** Asks every addon that's on, at once. One that doesn't answer is left out. */
     internal suspend fun askAddons(query: String) = coroutineScope { addons.installed.value.filter { it.on }.map { a -> async { attempt { addons.search(a, query) }.getOrNull() } }.awaitAll().filterNotNull() }
 
     /** The same recording in one of the addons, or null when none of them surely has it. */
-    suspend fun findSong(top: TopSong): Song? = Matching.judge(top.title, listOf(top.artist), top.durationMs, askAddons(Matching.query(top.title, listOf(top.artist))).flatMap { it.songs }).sure
+    suspend fun findSong(top: TopSong): Song? = Matching.judge(top.title, listOf(top.artist), top.durationMs, askAddons(Matching.query(top.title, listOf(top.artist))).flatMap { it.songs }, easy = top.durationMs == 0L).sure
 
     suspend fun findAlbum(release: Release): AddonAlbum? {
         val key = nameKey(release.title, release.artist)
@@ -232,7 +232,49 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
         related = { if (looksUp) covers.mix(it) else emptyList() },
         search = { if (settings.prefs.value?.endlessAddons == true && addons.installed.value.any { it.on }) ::findSong else null },
         reachable = ::reachable,
-        add = { song, queue -> addons.remember(listOf(song)); own.extend(song.id, queue) }) }
+        add = { song, queue -> addons.remember(listOf(song)); own.extend(song.id, queue) },
+        ideas = { if (settings.prefs.value?.endlessAi == true && aiReady) nextSongs(it) else null }) }
+
+    /** There's a key and a model to ask. */
+    val aiReady get() = settings.prefs.value.let { it?.aiKey != null && it.aiModel != null }
+    private suspend fun ask(system: String, request: String, schema: JsonObject): String {
+        val prefs = settings.prefs.value
+        return ai.ask(prefs?.aiKey ?: throw AiException("Add your OpenRouter key first."), prefs.aiModel ?: throw AiException("Choose a model first."), system, request, schema)
+    }
+    private suspend fun nextSongs(taste: Taste): List<TopSong> {
+        // Without addons there's only your own music to choose from.
+        val mine = settings.prefs.value?.endlessAddons != true || addons.installed.value.none { it.on }
+        val request = withContext(Dispatchers.Default) { QueueIdeas.next(taste, liked.songs.value, library.state.value.albums, mine) }
+        return PlaylistIdeas.parse(ask(QueueIdeas.nextSystem(mine), request, PlaylistIdeas.schema)).songs.map { (title, artist) -> TopSong(title, artist, "", 0, null) }
+    }
+
+    /** The model is putting the queue in order. */
+    val mixing = MutableStateFlow(false)
+    /** Has the model put what's still to come in an order that flows. */
+    suspend fun mixQueue() {
+        val n = player.now.value
+        val next = n.coming.take(QueueIdeas.MOST).mapNotNull { song(n.queue[it]) }
+        if (next.size < LEAST_TO_MIX) throw AiException("There's too little left in the queue to mix.")
+        if (!mixing.compareAndSet(false, true)) return
+        try {
+            val wanted = QueueIdeas.readOrder(ask(QueueIdeas.orderSystem, QueueIdeas.order(n.songId?.let(::song), next), QueueIdeas.orderSchema), next.size).map { next[it].id }
+            // Something else may play by now.
+            val there = player.now.value.queue.toHashSet()
+            if (wanted.count { it in there } * 2 < wanted.size) throw AiException("The queue changed in the meantime.")
+            player.arrange(wanted)
+        } finally { mixing.value = false }
+    }
+    private var autoMixing: Job? = null
+    /** Something was put on. An album that plays from beginning to end is in the right order already. */
+    private fun mixAlong() {
+        autoMixing?.cancel()
+        if (settings.prefs.value?.autoMix != true || !aiReady) return
+        autoMixing = scope.launch {
+            delay(1_500)
+            val n = own.now.value; val songs = n.queue.map(::song)
+            if (n.coming.size >= LEAST_TO_MIX && (n.shuffle || songs.distinctBy { it?.albumId }.size > 1)) attempt { mixQueue() }
+        }
+    }
     /** Plays songs that go with this one. If it's playing already it goes on, and only what came after it makes way. */
     fun startRadio(song: Song) {
         addons.remember(listOf(song)); endless.radio.value = null
@@ -253,7 +295,7 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
     /** A song in TorBox can be played by its id alone. */
     protected fun known(id: String) = FileRef.parse(id) != null || song(id)?.fromAddon == true
 
-    val connect: Connect by lazy { Connect(File(files, "connect.json"), scope, kind, own, timer, volume, playbackError, ::song, ::meet, refused = { sync.request(0) }, wire = { quiet -> Link(http, ::online, quiet) }) }
+    val connect: Connect by lazy { Connect(File(files, "connect.json"), scope, kind, own, timer, volume, playbackError, ::song, ::meet, refused = { sync.request(0) }, played = ::mixAlong, wire = { quiet -> Link(http, ::online, quiet) }) }
     val player: MusicPlayer get() = connect.player
 
     private val met = HashSet<String>()
@@ -414,3 +456,6 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
         const val COVER_PX = 1000
     }
 }
+
+/** With fewer songs to come, there's nothing to put in order. */
+private const val LEAST_TO_MIX = 3

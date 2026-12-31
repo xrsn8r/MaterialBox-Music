@@ -63,7 +63,10 @@ class Connect internal constructor(
     private val song: (String) -> Song?,
     /** Songs from another device, before they're played here. */
     private val meet: (List<Song>) -> Unit,
-    private val refused: () -> Unit, wire: (quiet: () -> Boolean) -> Wire,
+    private val refused: () -> Unit,
+    /** New songs were put on here, by you or from another device. */
+    private val played: () -> Unit = {},
+    wire: (quiet: () -> Boolean) -> Wire,
     private val clock: () -> Long = System::currentTimeMillis, private val nanos: () -> Long = System::nanoTime,
     private val working: CoroutineDispatcher = Dispatchers.Default,
 ) {
@@ -375,7 +378,8 @@ class Connect internal constructor(
         val ids = ask.songs.map { it.id }
         when (ask.what) {
             Ask.What.TAKE -> { done[from] = ask.n; if (!hosting) take(ask.ms, ask.on); return }
-            Ask.What.PLAY -> own.play(ids, ask.index, ask.on)
+            Ask.What.PLAY -> { own.play(ids, ask.index, ask.on); played() }
+            Ask.What.ARRANGE -> own.arrange(ids)
             Ask.What.PLAY_NEXT -> own.playNext(ids)
             Ask.What.ADD -> own.addToQueue(ids)
             Ask.What.REMOVE -> if (there) own.remove(ask.index)
@@ -504,9 +508,10 @@ class Connect internal constructor(
         private fun known(ids: List<String>) = ids.map { song(it) ?: unknown(it) }
         private fun at(index: Int): (Ask) -> Ask = { it.copy(index = index, song = there?.queue?.ids?.getOrNull(index)) }
 
-        override fun play(songs: List<String>, start: Int, shuffle: Boolean) = if (remote == null) mine().play(songs, start, shuffle) else ask(Ask.What.PLAY) { it.copy(songs = known(songs), index = start, on = shuffle) }
+        override fun play(songs: List<String>, start: Int, shuffle: Boolean) = if (remote == null) { mine().play(songs, start, shuffle); played() } else ask(Ask.What.PLAY) { it.copy(songs = known(songs), index = start, on = shuffle) }
         override fun playNext(songs: List<String>) = if (remote == null) mine().playNext(songs) else ask(Ask.What.PLAY_NEXT) { it.copy(songs = known(songs)) }
         override fun addToQueue(songs: List<String>) = if (remote == null) mine().addToQueue(songs) else ask(Ask.What.ADD) { it.copy(songs = known(songs)) }
+        override fun arrange(songs: List<String>) = if (remote == null) mine().arrange(songs) else ask(Ask.What.ARRANGE) { it.copy(songs = known(songs)) }
         override fun remove(index: Int) = if (remote == null) mine().remove(index) else ask(Ask.What.REMOVE, fill = at(index))
         override fun toggle() {
             val on = there?.state?.busy != true

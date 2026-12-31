@@ -35,7 +35,7 @@ internal data class Ask(
     val n: Long, val what: What, val songs: List<Song> = emptyList(), val index: Int = 0, val song: String? = null,
     val ms: Long = 0, val on: Boolean = false, val to: Int = 0, val level: Float = 0f,
 ) {
-    enum class What { TAKE, PLAY, PLAY_NEXT, ADD, REMOVE, SKIP, PLAYING, NEXT, PREVIOUS, SEEK, SHUFFLE, REPEAT, VOLUME, SLEEP }
+    enum class What { TAKE, PLAY, PLAY_NEXT, ADD, REMOVE, SKIP, PLAYING, NEXT, PREVIOUS, SEEK, SHUFFLE, REPEAT, VOLUME, SLEEP, ARRANGE }
 }
 
 /** Seals all of the above, so the server only ever passes on scrambled text. */

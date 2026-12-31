@@ -50,6 +50,16 @@ data class NowPlaying(
         return (if (order != null) order.getOrNull(to) else to.takeIf { it in queue.indices })?.takeIf { it != index }
     }
 
+    /** Places in the queue in the order they play from here on. */
+    val coming: List<Int> get() = (order ?: queue.indices.toList()).let { it.drop(it.indexOf(index) + 1) }
+
+    /** All places in the queue, with what's still to come in the order of [wanted]. Songs that aren't in it, like one added meanwhile, follow after. */
+    fun arranged(wanted: List<String>): List<Int> {
+        val left = coming.groupByTo(HashMap(), queue::get)
+        val first = wanted.mapNotNull { left[it]?.removeFirstOrNull() }; val placed = first.toHashSet()
+        return (order ?: queue.indices.toList()).let { it.take(it.indexOf(index) + 1) } + first + coming.filter { it !in placed }
+    }
+
     /** Without the songs that nothing is known about any more. If the one it's at is gone, the next one takes its place. */
     fun only(known: (String) -> Boolean): NowPlaying {
         val left = queue.indices.filter { known(queue[it]) }

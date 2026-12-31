@@ -1,5 +1,7 @@
 package app.materialbox.music
 
+import app.materialbox.music.data.AiException
+import app.materialbox.music.data.AiModel
 import app.materialbox.music.data.Quality
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
@@ -69,7 +71,7 @@ import org.robolectric.shadows.ShadowNetworkCapabilities
 class PlaybackTest {
     class App : MusicApp() {
         lateinit var url: String
-        override val container by lazy { AppContainer(this, Services(url, url, url, "$url/unison", "$url/sign"), connectPlayer = false) }
+        override val container by lazy { AppContainer(this, Services(url, url, url, "$url/unison", "$url/sign", ai = "$url/ai"), connectPlayer = false) }
     }
 
     @get:Rule val compose = createComposeRule()
@@ -97,6 +99,7 @@ class PlaybackTest {
     @Volatile private var tones: List<ByteArray>? = null
     private lateinit var box: FakeTorBox
     private var stopped = false
+    private val aiAsked = java.util.concurrent.CopyOnWriteArrayList<String>()
     private val serviceController = Robolectric.buildService(PlaybackService::class.java)
     private val app get() = RuntimeEnvironment.getApplication() as App
     private val container get() = app.container
@@ -121,6 +124,7 @@ class PlaybackTest {
                 path.startsWith("/shelf/stream/l") -> { wrongCopies++; 200 to """{"url":"${box.url}/broken"}""" }
                 path == "/broken" -> { brokenAsked++; 500 to """{"success":false,"error":"DATABASE_ERROR"}""" }
                 path == "/shelf/search" -> 200 to """{"tracks":[{"id":"1","title":"Borrowed","artist":"Guest"}]}"""
+                path == "/ai/chat/completions" -> { aiAsked += ex.requestBody.readBytes().decodeToString(); 200 to """{"choices":[{"finish_reason":"stop","message":{"content":"{\"order\":[3,1,2]}"}}]}""" }
                 path == "/search/artist" -> 200 to """{"data":[{"id":7,"name":"Ivy Lane","nb_fan":3}]}"""
                 path == "/artist/7/radio" -> { while (holdMix) Thread.sleep(10); 200 to """{"data":[{"title":"Lanterns","duration":4,"artist":{"name":"Guest"},"album":{"title":"Whole Year"}}]}""" }
                 path == "/shelf/stream/1" -> 200 to """{"url":"${box.url}/cdn/${++linksGiven}/0","headers":{"X-Shelf":"yes"}}""".also { shelfAsked++ }
@@ -310,6 +314,29 @@ class PlaybackTest {
         assertEquals("Nothing is loaded before it's played", links, linksGiven); assertEquals(2_000L, container.own.positionMs); assertNull(now().order)
         container.player.toggle(); until("when asked") { now().playing && container.own.positionMs >= 2_000 }
         val jumps = now().jumps; container.player.seekTo(500); until("a jump") { now().jumps > jumps }
+    }
+
+    @Test fun theModelMixesWhatIsToCome() {
+        container.scope.launch { container.settings.setAiKey("sk"); container.settings.setAiModel(AiModel("a/b", "B")); container.settings.setAutoMix(false) }
+        until("set up") { container.aiReady && container.settings.prefs.value?.autoMix == false }
+        val (a, b) = songs; fun now() = container.own.now.value
+        container.player.play(listOf(a, b, a, b), 0); until("playing") { now().playing && now().durationMs > 0 }
+        var done: Result<Unit>? = null
+        container.scope.launch { done = runCatching { container.mixQueue() } }; until("mixed") { done != null }
+        assertNull(done!!.exceptionOrNull()); until("in its order") { now().queue == listOf(a, b, b, a) }
+        assertTrue(now().playing && now().index == 0); assertTrue("Only what's to come: ${aiAsked.last()}", "3. " in aiAsked.last() && "4. " !in aiAsked.last())
+        // Shuffled, with a song that played already.
+        container.own.load(NowPlaying(listOf(a, b, a, b, a), 2, shuffle = true, order = listOf(1, 2, 0, 4, 3)), 0, play = true); until("shuffled") { now().order == listOf(1, 2, 0, 4, 3) && now().playing }
+        done = null; container.scope.launch { done = runCatching { container.mixQueue() } }; until("mixed again") { done != null && !now().shuffle }
+        until("what played comes first") { now().index == 1 && now().queue == listOf(b, a, b, a, a) }
+        // Too little left, and every new queue by itself.
+        container.player.play(listOf(a, b)); until("short") { now().queue.size == 2 }
+        done = null; container.scope.launch { done = runCatching { container.mixQueue() } }; until("said why") { done?.exceptionOrNull() is AiException }
+        container.scope.launch { container.settings.setAutoMix(true) }; until("on") { container.settings.prefs.value?.autoMix == true }
+        val asked = aiAsked.size; container.player.play(listOf(a, b, a, b), 0, shuffle = true); until("by itself") { aiAsked.size > asked && !now().shuffle }
+        container.player.play(listOf(a, b, a, b), 0); repeat(60) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50)); Thread.sleep(5) }
+        assertEquals("An album stays as it is", asked + 1, aiAsked.size)
+        container.scope.launch { container.settings.setAutoMix(false); container.settings.setAiKey(null); container.settings.setAiModel(null) }; until("off") { container.settings.prefs.value?.let { !it.autoMix && it.aiKey == null && it.aiModel == null } == true }
     }
 
     /** Android may stop the player to save memory. What was on then waits, and "play" goes on with it. */

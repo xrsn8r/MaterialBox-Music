@@ -24,7 +24,8 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.serialization.json.Json
 
 data class Prefs(val token: String?, val theme: ThemeMode, val pureBlack: Boolean, val recent: List<String>, val wifiOnly: Boolean = true, val findCovers: Boolean = true, val airlock: Boolean = false, val aiKey: String? = null, val aiModel: AiModel? = null, /** Lyrics collections that aren't asked. */ val lyricsOff: Set<String> = emptySet(), val signatures: Boolean = true, val endless: Boolean = true, /** It may use songs from addons too. */ val endlessAddons: Boolean = true, val history: Boolean = true, val evenVolume: Boolean = true, val equalizer: Equalizer = Equalizer(), /** In seconds, 0 is off. */ val crossfade: Int = 0, val brainzToken: String? = null, /** Whose it is. */ val brainzUser: String? = null, val movingCovers: Boolean = false, val playerStyle: PlayerStyle = PlayerStyle.MB, /** The colour of what Home opens with, known before its cover has loaded. 0 for one without colour. */ val homeColour: Int? = null,
-    /** For songs from addons: on Wi-Fi or a PC, on mobile data, and for downloads. */ val quality: Quality = Quality.LOSSLESS, val mobileQuality: Quality = Quality.LOSSLESS, val downloadQuality: Quality = Quality.LOSSLESS, /** Leaves the sound alone on its way to a USB device. */ val bitPerfect: Boolean = false, val style: AppStyle = AppStyle.MATERIAL)
+    /** For songs from addons: on Wi-Fi or a PC, on mobile data, and for downloads. */ val quality: Quality = Quality.LOSSLESS, val mobileQuality: Quality = Quality.LOSSLESS, val downloadQuality: Quality = Quality.LOSSLESS, /** Leaves the sound alone on its way to a USB device. */ val bitPerfect: Boolean = false, val style: AppStyle = AppStyle.MATERIAL,
+    /** The AI model chooses what joins the endless queue. */ val endlessAi: Boolean = false, /** It also puts every new queue in order. */ val autoMix: Boolean = false)
 
 /** Everything the app remembers besides the library. It isn't backed up anywhere, so the sign-in never leaves the device. */
 class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope) {
@@ -44,6 +45,8 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
     private val recent = stringPreferencesKey("recent_albums")
     private val lyricsOff = stringSetPreferencesKey("lyrics_off")
     private val endless = booleanPreferencesKey("endless_queue")
+    private val endlessAi = booleanPreferencesKey("endless_ai")
+    private val autoMix = booleanPreferencesKey("auto_mix")
     private val endlessAddons = booleanPreferencesKey("endless_addons")
     private val signatures = booleanPreferencesKey("artist_signatures")
     private val history = booleanPreferencesKey("listening_history")
@@ -73,7 +76,7 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
             p[equalizer]?.let { runCatching { json.decodeFromString(Equalizer.serializer(), it).sane() }.getOrNull() } ?: Equalizer(),
             (p[crossfade] ?: 0).coerceIn(0, Crossfade.MOST), p[brainzToken], p[brainzUser], p[moving] ?: false,
             PlayerStyle.entries.firstOrNull { it.name == p[playerStyle] } ?: if (p.style == AppStyle.GLASS) PlayerStyle.APPLE else PlayerStyle.MB, p[homeColour],
-            p.quality(quality), p.quality(mobileQuality), p.quality(savedQuality), p[bitPerfect] ?: false, p.style,
+            p.quality(quality), p.quality(mobileQuality), p.quality(savedQuality), p[bitPerfect] ?: false, p.style, p[endlessAi] ?: false, p[autoMix] ?: false,
         )
     }.stateIn(scope, SharingStarted.Eagerly, null)
 
@@ -113,7 +116,7 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
         val keys = setOf(AI_KEY, BRAINZ_TOKEN, BRAINZ_USER)
         const val SEARCHES = 6
         private val texts = setOf("theme", "recent_albums", "openrouter_model") + keys
-        private val switches = setOf("pure_black", "find_covers", "endless_queue", "endless_addons", "artist_signatures", "listening_history", "even_volume")
+        private val switches = setOf("pure_black", "find_covers", "endless_queue", "endless_addons", "endless_ai", "auto_mix", "artist_signatures", "listening_history", "even_volume")
         private val lists = setOf("lyrics_off")
         private val numbers = setOf("crossfade")
         val shared = texts + switches + lists + numbers
@@ -144,6 +147,8 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
     suspend fun setEqualizer(value: Equalizer) { store.edit { it[equalizer] = json.encodeToString(Equalizer.serializer(), value) } }
     suspend fun setCrossfade(seconds: Int) { store.edit { it[crossfade] = seconds.coerceIn(0, Crossfade.MOST) } }
     suspend fun setEndless(value: Boolean) { store.edit { it[endless] = value } }
+    suspend fun setEndlessAi(value: Boolean) { store.edit { it[endlessAi] = value } }
+    suspend fun setAutoMix(value: Boolean) { store.edit { it[autoMix] = value } }
     suspend fun setEndlessAddons(value: Boolean) { store.edit { it[endlessAddons] = value } }
     suspend fun setFindCovers(value: Boolean) { store.edit { it[covers] = value } }
 
@@ -153,7 +158,7 @@ class Settings(private val store: DataStore<Preferences>, scope: CoroutineScope)
     suspend fun setAiKey(value: String?) { store.edit { if (value == null) it.remove(aiKey) else it[aiKey] = value } }
     /** Null signs out. */
     suspend fun setBrainz(value: Pair<String, String>?) { store.edit { p -> if (value == null) { p.remove(brainzToken); p.remove(brainzUser) } else { p[brainzToken] = value.first; p[brainzUser] = value.second } } }
-    suspend fun setAiModel(value: AiModel) { store.edit { it[aiModel] = json.encodeToString(AiModel.serializer(), value) } }
+    suspend fun setAiModel(value: AiModel?) { store.edit { if (value == null) it.remove(aiModel) else it[aiModel] = json.encodeToString(AiModel.serializer(), value) } }
 
     suspend fun search(what: String) { val q = what.trim().replace('\n', ' '); if (q.length > 1) keepSearches { old -> (listOf(q) + old.filterNot { it.equals(q, ignoreCase = true) }).take(SEARCHES) } }
     /** Null forgets all of them. */

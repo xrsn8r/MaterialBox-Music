@@ -196,6 +196,10 @@ class PlayerTest {
         main { player.remove(1) }
         until("the one after it") { now.songId == ids[1] && now.playing && now.queue == listOf(ids[0], ids[1]) }
         main { player.shuffle(true) }; assertTrue(now.shuffle); assertEquals(ids[1], now.songId)
+        // Mixed: shuffled no longer, and what plays isn't disturbed.
+        main { player.play(ids, 0) }; until("playing again") { now.playing && player.positionMs > 200 }
+        main { player.arrange(listOf(ids[2], ids[1])) }; assertEquals(listOf(ids[0], ids[2], ids[1]), now.queue); assertTrue(now.playing && !now.shuffle && player.positionMs > 200)
+        main { player.seekTo(3500) }; until("in the new order") { now.songId == ids[2] && now.playing }
         main { player.stop() }
         assertNull(now.songId)
         delay(300); assertNull(now.songId)

@@ -152,6 +152,7 @@ class ConnectTest {
         remote.addToQueue(listOf("d")); remote.playNext(listOf("n")); pass()
         assertEquals(listOf("a", "n", "b", "c", "d"), pc.own.now.value.queue); assertEquals(pc.own.now.value.queue, phone.now.queue)
         assertTrue("d" in pc.met)
+        remote.arrange(listOf("d", "n", "c", "b")); pass(); assertEquals(listOf("a", "d", "n", "c", "b"), phone.now.queue); remote.arrange(listOf("n", "b", "c", "d")); pass()
         remote.next(); pass(); assertEquals(1, phone.now.index)
         remote.skipTo(3); assertEquals("It answers right away", 3, phone.now.index); pass(); assertEquals(3, pc.own.now.value.index); assertTrue(phone.now.playing)
         remote.remove(4); pass(); assertEquals(listOf("a", "n", "b", "c"), phone.now.queue)

@@ -1,8 +1,8 @@
 package app.materialbox.music.data
 
 import app.materialbox.common.attempt
-import app.materialbox.music.player.Repeat
 import app.materialbox.music.player.NowPlaying
+import app.materialbox.music.player.Repeat
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 /**
  * Keeps the music going: when the queue is almost over, songs that go with it are added at the end.
@@ -33,6 +34,9 @@ class Endless(
     private val reachable: (List<Song>) -> List<Song>,
     private val add: (Song, queue: Int) -> Unit,
     private val pauseMs: Long = 30_000,
+    /** What a model would play next. Null when it isn't to be asked. */
+    private val ideas: suspend (Taste) -> List<TopSong>? = { null },
+    private val clock: () -> Long = System::currentTimeMillis,
 ) {
     enum class State { IDLE, LOOKING, NOTHING }
 
@@ -46,7 +50,22 @@ class Endless(
     /** Songs that were looked for already, so none is searched for twice. */
     private val tried = HashSet<String>()
 
-    suspend fun run() = combine(now, on, radio) { n, on, r ->
+    /** Songs that were left within seconds, the last one first. They say what doesn't fit right now. */
+    private val skipped = ArrayDeque<Song>()
+
+    suspend fun run(): Unit = coroutineScope { launch { watch() }; fillUp() }
+
+    private suspend fun watch() {
+        var song: String? = null; var number = 0; var since = 0L; var place = 0; var played = false
+        now.collect { n ->
+            val at = n.order?.indexOf(n.index) ?: n.index
+            if (n.songId == song && n.number == number) { if (n.playing && !played) { played = true; since = clock() }; return@collect }
+            if (played && n.number == number && at > place && clock() - since < SKIPPED_MS) song?.let(known)?.let { s -> skipped.removeAll { it.id == s.id }; skipped.addFirst(s); while (skipped.size > MOST_SKIPPED) skipped.removeLast() }
+            song = n.songId; number = n.number; place = at; played = n.playing; since = clock()
+        }
+    }
+
+    private suspend fun fillUp() = combine(now, on, radio) { n, on, r ->
         val station = r?.takeIf { it.number == n.number }
         (n.number to station).takeIf { (on || station != null) && n.wanted && n.repeat == Repeat.OFF && n.songId != null }
     }.distinctUntilChanged().collectLatest { which ->
@@ -56,18 +75,53 @@ class Endless(
         while (inVain < 5) {
             now.first { it.left < LOW }
             _state.value = State.LOOKING
-            if (fill(queue, station) > 0) { inVain = 0; _state.value = State.IDLE } else { _state.value = State.NOTHING; inVain++; delay(pauseMs * inVain) }
+            if (think(queue, station) > 0 || fill(queue, station) > 0) { inVain = 0; _state.value = State.IDLE } else { _state.value = State.NOTHING; inVain++; delay(pauseMs * inVain) }
         }
+    }
+
+    /** What the model thought of but wasn't needed yet, and the queue it's for. */
+    private val waiting = ArrayDeque<TopSong>()
+    private var waitingFor: Pair<Int, Radio?>? = null
+
+    private fun chosen(n: NowPlaying, station: Radio?) = (station?.let { known(it.song) }?.let(::listOf) ?: n.queue.filter { it !in n.added }.ifEmpty { n.queue }.mapNotNull(known))
+        .let { all -> all.filter { it.id == n.songId } + all.filter { it.id != n.songId } }
+
+    /** Adds what the model chose, in its order. Returns how many, which is none when it isn't asked or can't be reached. */
+    private suspend fun think(queue: Int, station: Radio?): Int {
+        if (waitingFor != queue to station) { waiting.clear(); waitingFor = queue to station }
+        val n = now.value; val library = library()
+        val inQueue = n.queue.mapNotNull(known)
+        val had = inQueue.mapTo(HashSet()) { key(it.title, library.artistOf(it)) }
+        val mine = library.songs.values.groupBy { artistKey(library.artistOf(it).orEmpty()) }
+        val find = search()
+        var got = 0; var askedModel = false
+        while (got < BATCH) {
+            if (waiting.isEmpty()) {
+                if (askedModel) break
+                askedModel = true
+                waiting += attempt { ideas(Taste(chosen(n, station), inQueue.takeLast(5), inQueue, skipped.toList())) }.getOrNull() ?: return got
+                if (waiting.isEmpty()) break
+            }
+            val t = waiting.removeFirst(); val key = key(t.title, t.artist)
+            if (key in had) continue
+            val song = Matching.judge(t.title, listOf(t.artist), 0, reachable(mine[artistKey(t.artist)].orEmpty()), easy = true).sure
+                ?: (if (find != null && tried.add(key)) attempt { find(t) }.getOrNull() else null) ?: continue
+            if (!had.add(key(song.title, library.artistOf(song)))) continue
+            had += key; add(song, queue); got++
+        }
+        return got
     }
 
     /** Adds each song as soon as it's found, since the last one may be ending. Returns how many. */
     private suspend fun fill(queue: Int, station: Radio?): Int {
         val n = now.value; val library = library()
-        val chosen = station?.let { known(it.song) }?.let(::listOf) ?: n.queue.filter { it !in n.added }.ifEmpty { n.queue }.mapNotNull(known)
+        val chosen = chosen(n, station)
         fun by(song: Song) = library.artistOf(song)
         // An artist with many songs in the queue is likelier to be picked.
         val seeds = (listOfNotNull(chosen.firstOrNull { it.id == n.songId }) + chosen.shuffled()).mapNotNull(::by).distinctBy(CoverSearch::plain).take(SEEDS)
-        val mixes = coroutineScope { seeds.map { async { attempt { related(it) }.getOrDefault(emptyList()).shuffled() } }.awaitAll() }
+        // Skipped twice, unless you chose them yourself.
+        val unwanted = skipped.groupingBy { artistKey(by(it).orEmpty()) }.eachCount().filterValues { it > 1 }.keys - seeds.map(::artistKey).toSet()
+        val mixes = coroutineScope { seeds.map { async { attempt { related(it) }.getOrDefault(emptyList()).filter { artistKey(it.artist) !in unwanted }.shuffled() } }.awaitAll() }
         val pool = (0 until (mixes.maxOfOrNull { it.size } ?: 0)).flatMap { i -> mixes.mapNotNull { it.getOrNull(i) } }
 
         val had = n.queue.mapNotNull(known).mapTo(HashSet()) { key(it.title, by(it)) }
@@ -111,5 +165,7 @@ class Endless(
         const val SEEDS = 3
         const val PER_ARTIST = 2
         const val MOST_SEARCHES = 12
+        const val SKIPPED_MS = 30_000L
+        const val MOST_SKIPPED = 20
     }
 }
