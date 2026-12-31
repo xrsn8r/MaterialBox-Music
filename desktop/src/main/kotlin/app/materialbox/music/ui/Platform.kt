@@ -1,5 +1,9 @@
 package app.materialbox.music.ui
 
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.foundation.layout.BoxScope
 import app.materialbox.music.data.Film
 import app.materialbox.common.Profile
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -310,3 +314,10 @@ internal fun WindowSetting() {
 
 /** Only on Android. */
 @Composable internal fun rememberSaveCsv(): ((name: String, rows: List<app.materialbox.music.data.Csv.Row>) -> Unit)? = null
+
+// Glass is only on the phone, for now.
+@Composable internal fun LiquidUnder(modifier: Modifier = Modifier, behind: @Composable () -> Unit, dark: Boolean = false, over: @Composable BoxScope.() -> Unit) = Box(modifier) { behind(); over() }
+@Composable internal fun Modifier.clearGlass(shape: Shape = CircleShape): Modifier = pane(shape)
+@Composable internal fun Modifier.windowGlass(shape: Shape, inside: Boolean = false): Modifier = pane(shape)
+@Composable internal fun LiquidEdge(amount: () -> Float) = Unit
+@Composable internal fun GlassSwitch(on: Boolean, modifier: Modifier = Modifier) = Switch(on, null, modifier)

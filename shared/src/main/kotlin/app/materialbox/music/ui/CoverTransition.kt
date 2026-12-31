@@ -67,7 +67,8 @@ private val Fold = CubicBezierEasing(0.45f, 0f, 0.4f, 1f)
 
 /** A page that grows out of the cover it was opened from, and folds back into it. The back swipe moves it along. */
 @Composable
-fun AnimatedVisibilityScope.FromCover(spot: CoverSpot?, content: @Composable () -> Unit) {
+fun AnimatedVisibilityScope.FromCover(spot: CoverSpot?, inside: @Composable () -> Unit) {
+    val content = @Composable { GlassPage(inside) }
     if (spot == null) return content()
     val folded by transition.animateFloat({ tween(COVER_MS, easing = Fold) }, label = "folded") { if (it == EnterExitState.Visible) 0f else 1f }
     var page by remember { mutableStateOf<LayoutCoordinates?>(null) }

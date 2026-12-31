@@ -245,7 +245,11 @@ class ScreensTest {
         }.toByteArray()
         plainCover = ByteArrayOutputStream().also { Bitmap.createBitmap(300, 300, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFF336699.toInt()) }.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
     }
-    @After fun stop() { gate.countDown(); container.scope.cancel(); torbox.close() }
+    @After fun stop() {
+        // Kept from one test to the next otherwise.
+        kotlinx.coroutines.runBlocking { container.settings.setStyle(app.materialbox.music.data.AppStyle.MATERIAL) }
+        gate.countDown(); container.scope.cancel(); torbox.close()
+    }
 
     private fun shot(name: String, top: Boolean = false) {
         val dir = System.getenv("MB_SHOTS") ?: return
@@ -1088,7 +1092,17 @@ class ScreensTest {
         page.performTouchInput { swipeUp(bottom - 900f, bottom - 1500f, 300) }; compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-folded")
         compose.onNodeWithContentDescription("Show tabs").performClick(); compose.mainClock.advanceTimeBy(1_000); settle()
         fun chip(t: String) = compose.onNode(hasText(t) and SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab) and hasAnyAncestor(hasScrollToNodeAction())).performClick()
-        page.performScrollToIndex(0); settle(); chip("Explore"); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-explore")
+        // A drop of glass follows the finger along the tabs, and lets go of the one it's over.
+        val library = compose.onNodeWithContentDescription("Library"); val home = compose.onNodeWithContentDescription("Home")
+        val from = home.fetchSemanticsNode().boundsInRoot.center; val to = library.fetchSemanticsNode().boundsInRoot.center
+        val whole = compose.onAllNodes(isRoot()).onFirst()
+        compose.mainClock.autoAdvance = false
+        whole.performTouchInput { down(from); }; compose.mainClock.advanceTimeBy(250); whole.performTouchInput { moveTo(androidx.compose.ui.geometry.Offset(from.x + (to.x - from.x) * 0.3f, from.y)) }; compose.mainClock.advanceTimeBy(60)
+        whole.performTouchInput { moveTo(androidx.compose.ui.geometry.Offset(from.x + (to.x - from.x) * 0.62f, from.y)) }; compose.mainClock.advanceTimeBy(90); shot("glass-drop"); compose.mainClock.advanceTimeBy(48); shot("glass-drop2")
+        whole.performTouchInput { moveTo(androidx.compose.ui.geometry.Offset(from.x + (to.x - from.x) * 0.2f, from.y)) }; compose.mainClock.advanceTimeBy(500); shot("glass-held")
+        whole.performTouchInput { up() }; compose.mainClock.advanceTimeBy(1_000); compose.mainClock.autoAdvance = true; settle()
+        home.assertIsSelected()
+        page.performScrollToIndex(0); settle(); chip("Explore"); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-explore"); page.performTouchInput { swipeUp(bottom - 900f, bottom - 1700f, 300) }; compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-scrolled"); compose.onNodeWithContentDescription("Show tabs").performClick(); compose.mainClock.advanceTimeBy(1_000); settle(); page.performScrollToIndex(0); settle()
         chip("Playlists"); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-playlists"); shows("Late trains")
         compose.onNodeWithContentDescription("Library").performClick(); compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-library")
         page.performTouchInput { swipeUp(bottom - 900f, bottom - 1900f, 300) }; compose.mainClock.advanceTimeBy(1_000); settle(); compose.onAllNodesWithText("Paper Boats").onFirst().performClick(); compose.mainClock.advanceTimeBy(2_000); settle(); shot("glass-album")
@@ -1350,6 +1364,19 @@ class ScreensTest {
 
     /** The other player styles have the same controls, lyrics and queue in other places. */
     @Test fun playerStyles() = styles("style")
+
+    @Test fun playerStylesInGlass() { kotlinx.coroutines.runBlocking { container.settings.setStyle(app.materialbox.music.data.AppStyle.GLASS) }; styles("clear") }
+
+    /** In Battery Saver nothing bends, and everything still works. */
+    @Test fun plainGlass() {
+        kotlinx.coroutines.runBlocking { container.settings.setStyle(app.materialbox.music.data.AppStyle.GLASS) }
+        show { CompositionLocalProvider(app.materialbox.common.LocalPowerSave provides true) { AppRoot(signedIn = true) } }
+        signIn()
+        compose.onNodeWithContentDescription("Library").performClick(); compose.mainClock.advanceTimeBy(1_000); settle(); shot("plain-library")
+        compose.onNodeWithContentDescription("Library").assertIsSelected()
+        compose.onAllNodesWithText("Low Tide").onFirst().performClick(); compose.mainClock.advanceTimeBy(2_000); settle(); shot("plain-album")
+        compose.onNodeWithContentDescription("Back").performClick(); compose.mainClock.advanceTimeBy(1_000); settle(); shows("Glass Hours")
+    }
     @Config(qualifiers = "w891dp-h411dp-land-xxhdpi")
     @Test fun playerStylesSideways() = styles("wide")
 

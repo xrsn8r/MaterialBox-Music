@@ -113,11 +113,11 @@ internal fun PlayerHeader(song: Song, view: PlayerView, sheet: PlayerSheet, onVi
     }
     val elsewhere = rememberElsewhere()
     Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = style.side), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        Box(Modifier.size(40.dp).clip(CircleShape).background(Disc).clickable(role = Role.Button) { sheet.close() }.semantics { contentDescription = "Close player" }, contentAlignment = Alignment.Center) { Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(26.dp)) }
+        Box(Modifier.size(40.dp).disc().clickable(role = Role.Button) { sheet.close() }.semantics { contentDescription = "Close player" }, contentAlignment = Alignment.Center) { Icon(Icons.Rounded.KeyboardArrowDown, null, Modifier.size(26.dp)) }
         Spacer(Modifier.weight(1f))
         val open = view == PlayerView.LYRICS
         Box(
-            Modifier.height(40.dp).clip(CircleShape).background(if (open) Color.White.copy(alpha = 0.9f) else Disc).toggleable(open, role = Role.Button) { onView(PlayerView.LYRICS) }.padding(horizontal = 16.dp),
+            Modifier.height(40.dp).then(if (open) Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.9f)) else Modifier.disc()).toggleable(open, role = Role.Button) { onView(PlayerView.LYRICS) }.padding(horizontal = 16.dp),
             contentAlignment = Alignment.Center,
         ) { Text("Lyrics", style = MaterialTheme.typography.labelLarge, color = if (open) Night else Color.White) }
         ViewIcon(PlayerView.CONNECT, view == PlayerView.CONNECT, elsewhere != null, elsewhere?.name, disc = true) { onView(PlayerView.CONNECT) }
@@ -126,6 +126,9 @@ internal fun PlayerHeader(song: Song, view: PlayerView, sheet: PlayerSheet, onVi
 
 /** Behind the round buttons of the Tidal style. */
 internal val Disc = Color.White.copy(alpha = 0.16f)
+
+@Composable
+internal fun Modifier.disc() = if (LocalLiquidGlass.current) clearGlass() else clip(CircleShape).background(Disc)
 
 /** What's on in the Spotify style. */
 internal val Green = Color(0xFF1ED760)
@@ -186,7 +189,7 @@ internal fun ViewRow(view: PlayerView, now: NowPlaying, menu: (@Composable () ->
             // One floating pill in the middle.
             PlayerStyle.MB -> {
                 Spacer(Modifier.weight(1f))
-                Row(Modifier.height(60.dp).background(Night.copy(alpha = 0.55f), CircleShape).border(1.dp, Color.White.copy(alpha = 0.13f), CircleShape).padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Row(Modifier.height(60.dp).then(if (LocalLiquidGlass.current) Modifier.clearGlass() else Modifier.background(Night.copy(alpha = 0.55f), CircleShape).border(1.dp, Color.White.copy(alpha = 0.13f), CircleShape)).padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     part(PlayerView.QUEUE); part(PlayerView.LYRICS); part(PlayerView.CONNECT); menu?.invoke()
                 }
                 Spacer(Modifier.weight(1f))
@@ -224,7 +227,10 @@ private fun ViewIcon(view: PlayerView, on: Boolean, lit: Boolean, device: String
     Modifier.size(48.dp).clip(CircleShape).toggleable(on, role = Role.Button) { onClick() }.semantics { contentDescription = view.label; if (lit && device != null) stateDescription = "Playing on $device" },
     contentAlignment = Alignment.Center,
 ) {
-    Box(Modifier.size(if (disc) 40.dp else 36.dp).background(if (on) Color.White.copy(alpha = 0.9f) else if (disc) Disc else Color.Transparent, if (disc || LocalPlayerStyle.current == PlayerStyle.MB) CircleShape else RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+    val clear = LocalLiquidGlass.current && LocalPlayerStyle.current.let { it == PlayerStyle.APPLE || it == PlayerStyle.TIDAL }
+    if (clear) Box(Modifier.size(44.dp).then(if (on) Modifier.background(Color.White.copy(alpha = 0.9f), CircleShape) else Modifier.clearGlass()), contentAlignment = Alignment.Center) {
+        Icon(view.icon!!, null, Modifier.size(22.dp), tint = if (on) Night else if (lit) lit() else Color.White)
+    } else Box(Modifier.size(if (disc) 40.dp else 36.dp).background(if (on) Color.White.copy(alpha = 0.9f) else if (disc) Disc else Color.Transparent, if (disc || LocalPlayerStyle.current == PlayerStyle.MB) CircleShape else RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
         Icon(view.icon!!, null, Modifier.size(if (disc) 21.dp else 24.dp), tint = if (on) Night else if (lit) lit() else Color.White.copy(alpha = 0.85f))
     }
 }
