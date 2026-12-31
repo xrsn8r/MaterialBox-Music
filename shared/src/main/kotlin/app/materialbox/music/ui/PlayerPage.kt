@@ -136,12 +136,13 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
         if (finding) FindLyricsSheet(song, now.durationMs.takeIf { it > 0 } ?: song.durationMs) { finding = false }
         BoxWithConstraints(
             // It covers the app, so taps must not reach what's underneath.
-            Modifier.fillMaxSize().graphicsLayer { translationY = (1f - sheet.open.value) * size.height }.sheetBackdrop(1f, always = true).pointerInput(Unit) {}.dragsSheet(sheet, height),
+            Modifier.fillMaxSize().graphicsLayer { translationY = (1f - sheet.open.value) * size.height }.then(if (LocalLiquidGlass.current) Modifier else Modifier.sheetBackdrop(1f, always = true)).pointerInput(Unit) {}.dragsSheet(sheet, height),
         ) {
             val wide = maxWidth > maxHeight
             var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
             val glow = remember { ClipGlow() }
-            Box(Modifier.fillMaxSize()) { when (style) { PlayerStyle.SPOTIFY -> SolidBackdrop(seed); PlayerStyle.TIDAL -> BlobBackdrop(cover, seed, now.playing && sheet.shown); else -> Backdrop(cover, glow) } }
+            val back = @Composable { Box(Modifier.fillMaxSize()) { when (style) { PlayerStyle.SPOTIFY -> SolidBackdrop(seed); PlayerStyle.TIDAL -> BlobBackdrop(cover, seed, now.playing && sheet.shown); else -> Backdrop(cover, glow) } } }
+            LiquidUnder(Modifier.fillMaxSize(), back, dark = true) {
             val frame = Modifier.fillMaxSize().belowStatusBar().navigationBarsPadding()
             val title: @Composable (Modifier, Boolean, Song) -> Unit = { m, large, of -> SongTitle(now, of, state.album(of.albumId), sheet, actions, large, wide, { finding = true }, { sleep = true }, { equalizer = true }, m) }
             val swipe = rememberSongSwipe(song)
@@ -174,7 +175,7 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
             val scroll = rememberScrollState()
             LaunchedEffect(view, song.id) { if (view != PlayerView.COVER) scroll.scrollTo(0) else scroll.animateScrollTo(0) }
             val inset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-            val room = maxHeight
+            val room = this@BoxWithConstraints.maxHeight
             Column(if (scrolls) Modifier.fillMaxSize().pullsSheet(sheet, height) { view == PlayerView.COVER }.verticalScroll(scroll, enabled = view == PlayerView.COVER) else Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxWidth().height(room - (inset + 44.dp) * peek).onPlaced { page = it }.belowStatusBar().padding(bottom = lerp(inset + 24.dp, 12.dp, peek))) {
                 // Above the cover, which can reach up behind them.
@@ -184,13 +185,14 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
                 SleepLine(Modifier.align(Alignment.CenterHorizontally).zIndex(1f).then(if (style.fills && view == PlayerView.COVER) Modifier.background(Night.copy(alpha = 0.7f), CircleShape) else Modifier)) { sleep = true }
                 Stage(now, song, swipe, state, { page }, glow, view, { view = PlayerView.COVER }, title, body, if (style != PlayerStyle.MB) null else ({ m -> LyricsOnOneLine(now, song, sheet.shown, m) { view = PlayerView.LYRICS } }), Modifier.weight(1f).fillMaxWidth())
                 Controls(now, song, view, Modifier.padding(horizontal = style.side), menu = {
-                    if (style != PlayerStyle.TIDAL) menu() else Row(Modifier.height(40.dp).background(Disc, CircleShape).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (style != PlayerStyle.TIDAL) menu() else Row(Modifier.height(40.dp).then(if (LocalLiquidGlass.current) Modifier else Modifier.background(Disc, CircleShape)).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Round(Icons.Rounded.GraphicEq, "Equalizer") { equalizer = true }
                         menu()
                     }
                 }) { view = it }
             }
             if (peek > 0f) LyricsCard(now, words, seed, Modifier.padding(start = 16.dp, end = 16.dp, bottom = inset + 24.dp).graphicsLayer { alpha = peek }) { view = PlayerView.LYRICS }
+            }
             }
             }
         }

@@ -83,6 +83,7 @@ import com.materialkolor.hct.Hct
 /** The title at the top of every screen, with a back button on pages you went into. */
 @Composable
 fun ScreenTitle(text: String, modifier: Modifier = Modifier, onBack: (() -> Unit)? = null, action: (@Composable () -> Unit)? = null) {
+    LocalGlassTop.current?.let { return GlassTitle(it, text, modifier, onBack, action) }
     Row(
         modifier.fillMaxWidth().heightIn(min = 72.dp).padding(top = 16.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -95,7 +96,7 @@ fun ScreenTitle(text: String, modifier: Modifier = Modifier, onBack: (() -> Unit
 }
 
 @Composable
-fun BackButton(onBack: () -> Unit) = if (LocalLiquidGlass.current) Box(Modifier.size(48.dp).pane().clickable(role = Role.Button, onClick = onBack), contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, "Back", Modifier.offset(x = 3.dp).size(20.dp)) }
+fun BackButton(onBack: () -> Unit) = if (LocalLiquidGlass.current) Box(Modifier.size(48.dp).clearGlass().clickable(role = Role.Button, onClick = onBack), contentAlignment = Alignment.Center) { Icon(Icons.AutoMirrored.Rounded.ArrowBackIos, "Back", Modifier.offset(x = 3.dp).size(20.dp)) }
 else FilledTonalIconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
@@ -261,7 +262,7 @@ fun DownloadButton(songs: List<Song>, modifier: Modifier = Modifier) {
     val done = songs.isNotEmpty() && mine.size == songs.size && mine.all { it.done }
     val ids = songs.map { it.id }
     val label = if (running) "Downloading album" else if (done) "Downloaded" else "Download album"
-    Box(modifier.size(ButtonHeight).clip(CircleShape).background(roundFill()).then(if (LocalLiquidGlass.current) Modifier.rim() else Modifier).clickable(role = Role.Button) { if (running || done) ask = true else container.download(songs) }.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
+    Box(modifier.size(ButtonHeight).then(if (LocalLiquidGlass.current) Modifier.clearGlass() else Modifier.clip(CircleShape).background(roundFill())).clickable(role = Role.Button) { if (running || done) ask = true else container.download(songs) }.semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         when {
             running -> CircularProgressIndicator({ mine.sumOf { (if (it.done) 1f else it.progress).toDouble() }.toFloat() / songs.size }, Modifier.size(28.dp), strokeWidth = 3.dp)
             done -> Icon(Icons.Rounded.DownloadDone, null)

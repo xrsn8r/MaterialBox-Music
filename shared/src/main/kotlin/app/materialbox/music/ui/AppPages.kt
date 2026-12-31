@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.navigation.NavGraphBuilder
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
@@ -206,25 +207,27 @@ fun AppPages(app: AppNav, padding: PaddingValues, modifier: Modifier = Modifier)
         // The same for a back swipe, which moves them along with the finger.
         predictivePopEnterTransition = { comeBack() }, predictivePopExitTransition = { leave() },
     ) {
-        composable<HomeRoute> { Home(app, padding.farSide) { front, opening -> Beside(padding) { HomeScreen(it, actions, app.scrolls.home, open, front, opening) { app.go(SettingsRoute) } } } }
-        composable<LibraryRoute> { Main(app, Tab.LIBRARY) { Beside(padding) { LibraryScreen(it, actions, app.scrolls.library) } } }
-        composable<SettingsRoute> { Main(app, Tab.SETTINGS) { Beside(padding) { SettingsScreen(it, app.scrolls.settings, { nav.navigate(StartFreshRoute) { launchSingleTop = true } }) { nav.navigate(CleanUpRoute) { launchSingleTop = true } } } } }
-        composable<SearchRoute> { Main(app, Tab.SEARCH) { Beside(padding) { SearchScreen(it, actions, app, open) } } }
-        composable<DecadeRoute> { DecadeScreen(it.toRoute<DecadeRoute>().from, padding, actions) { nav.popBackStack() } }
+        page<HomeRoute> { Home(app, padding.farSide) { front, opening -> Beside(padding) { HomeScreen(it, actions, app.scrolls.home, open, front, opening) { app.go(SettingsRoute) } } } }
+        page<LibraryRoute> { Main(app, Tab.LIBRARY) { Beside(padding) { LibraryScreen(it, actions, app.scrolls.library) } } }
+        page<SettingsRoute> { Main(app, Tab.SETTINGS) { Beside(padding) { SettingsScreen(it, app.scrolls.settings, { nav.navigate(StartFreshRoute) { launchSingleTop = true } }) { nav.navigate(CleanUpRoute) { launchSingleTop = true } } } } }
+        page<SearchRoute> { Main(app, Tab.SEARCH) { Beside(padding) { SearchScreen(it, actions, app, open) } } }
+        page<DecadeRoute> { DecadeScreen(it.toRoute<DecadeRoute>().from, padding, actions) { nav.popBackStack() } }
         composable<AlbumRoute> { e -> FromCover(spots[e.id]) { AlbumScreen(e.toRoute<AlbumRoute>().id, padding, actions) { nav.popBackStack() } } }
-        composable<SoundtrackRoute> { e -> val r = e.toRoute<SoundtrackRoute>(); Beside(padding) { SoundtrackScreen(Film(r.title, r.show), it, actions, open, { q -> app.query = q; app.go(SearchRoute) }) { nav.popBackStack() } } }
-        composable<LikedRoute> { LikedScreen(padding, actions) { nav.popBackStack() } }
-        composable<HistoryRoute> { Beside(padding) { ListeningScreen(it, actions, open) { nav.popBackStack() } } }
-        composable<ReleasesRoute> { Beside(padding) { NewReleasesScreen(it, actions, open) { nav.popBackStack() } } }
-        composable<StartFreshRoute> { Beside(padding) { StartFreshScreen(it) { nav.popBackStack() } } }
-        composable<CleanUpRoute> { Beside(padding) { CleanUpScreen(it, actions) { nav.popBackStack() } } }
-        composable<SmartRoute> { entry -> SmartScreen(Smart.entries.first { it.name == entry.toRoute<SmartRoute>().kind }, padding, actions) { nav.popBackStack() } }
-        composable<RecapRoute> { RecapScreen(it.toRoute<RecapRoute>().year, padding, actions) { nav.popBackStack() } }
-        composable<PlaylistRoute> { PlaylistScreen(it.toRoute<PlaylistRoute>().id, padding, actions) { nav.popBackStack() } }
+        page<SoundtrackRoute> { e -> val r = e.toRoute<SoundtrackRoute>(); Beside(padding) { SoundtrackScreen(Film(r.title, r.show), it, actions, open, { q -> app.query = q; app.go(SearchRoute) }) { nav.popBackStack() } } }
+        page<LikedRoute> { LikedScreen(padding, actions) { nav.popBackStack() } }
+        page<HistoryRoute> { Beside(padding) { ListeningScreen(it, actions, open) { nav.popBackStack() } } }
+        page<ReleasesRoute> { Beside(padding) { NewReleasesScreen(it, actions, open) { nav.popBackStack() } } }
+        page<StartFreshRoute> { Beside(padding) { StartFreshScreen(it) { nav.popBackStack() } } }
+        page<CleanUpRoute> { Beside(padding) { CleanUpScreen(it, actions) { nav.popBackStack() } } }
+        page<SmartRoute> { entry -> SmartScreen(Smart.entries.first { it.name == entry.toRoute<SmartRoute>().kind }, padding, actions) { nav.popBackStack() } }
+        page<RecapRoute> { RecapScreen(it.toRoute<RecapRoute>().year, padding, actions) { nav.popBackStack() } }
+        page<PlaylistRoute> { PlaylistScreen(it.toRoute<PlaylistRoute>().id, padding, actions) { nav.popBackStack() } }
         composable<AddonAlbumRoute> { e -> val r = e.toRoute<AddonAlbumRoute>(); FromCover(spots[e.id]) { AddonAlbumScreen(AddonAlbum(r.addon, r.kind, r.id, r.title, r.artist, r.year.takeIf { y -> y > 0 }, r.cover), padding, actions, open) { nav.popBackStack() } } }
-        composable<ArtistRoute> { ArtistScreen(it.toRoute<ArtistRoute>().name, padding, actions, open) { nav.popBackStack() } }
+        page<ArtistRoute> { ArtistScreen(it.toRoute<ArtistRoute>().name, padding, actions, open) { nav.popBackStack() } }
     } }
 }
+
+private inline fun <reified T : Any> NavGraphBuilder.page(noinline content: @Composable (NavBackStackEntry) -> Unit) = composable<T> { e -> GlassPage { content(e) } }
 
 /** Sheets that can be opened from anywhere. */
 @Composable

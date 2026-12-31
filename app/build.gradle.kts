@@ -125,7 +125,7 @@ dependencies {
     implementation(libs.coil.svg)
     implementation(libs.haze)
     implementation(libs.haze.blur)
-    implementation(libs.haze.glass)
+    implementation(libs.backdrop)
     implementation(libs.haze.blur.materials)
     implementation(libs.material.color.utilities)
 

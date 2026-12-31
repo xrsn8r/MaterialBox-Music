@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -61,16 +62,24 @@ internal fun CoverPage(
     LookPage(look, clear) {
         LazyColumn(Modifier.fillMaxSize(), list, contentPadding = PaddingValues(start = padding.side, end = padding.farSide, bottom = padding.calculateBottomPadding())) {
             item("head") {
-                Box(Modifier.behindMenu(padding.side, padding.farSide).fillMaxWidth()) {
+                val top = LocalGlassTop.current
+                if (top != null) top.Holds(onBack, buttons?.let { b -> { Row(content = b) } })
+                val room = Modifier.behindMenu(padding.side, padding.farSide).fillMaxWidth()
+                val picture: @Composable BoxScope.() -> Unit = {
                     if (upright) Box(Modifier.fillMaxWidth().height(side).clipToBounds(), contentAlignment = Alignment.Center) { if (covers.isNotEmpty()) art(Modifier.requiredSize(side).melt(0.46f, 0.98f).veiled(0.74f)) }
                     else if (covers.isNotEmpty()) art(Modifier.align(Alignment.TopEnd).padding(end = (padding.farSide - Under).coerceAtLeast(0.dp)).size(side).meltSideways(both = padding.farSide > 0.dp))
-                    Row(Modifier.besides(padding).belowStatusBar().padding(start = 16.dp, top = 12.dp, end = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        OverCover { BackButton(onBack); if (buttons != null) HeadButtons { Row(horizontalArrangement = Arrangement.spacedBy(if (LocalLiquidGlass.current) 0.dp else 4.dp), content = buttons) } }
+                }
+                val front: @Composable BoxScope.() -> Unit = {
+                    // In the glass style these stay at the top of the page.
+                    if (top == null) Row(Modifier.besides(padding).belowStatusBar().padding(start = 16.dp, top = 12.dp, end = 16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        OverCover { BackButton(onBack); if (buttons != null) HeadButtons { Row(horizontalArrangement = Arrangement.spacedBy(4.dp), content = buttons) } }
                     }
                     val text = Modifier.besides(padding).fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
                     if (upright) Column(text.padding(top = side * (if (tall > COVER_TALL) 0.7f else 0.72f))) { head() }
                     else Column(text.belowStatusBar().padding(top = 76.dp).widthIn(max = 640.dp).heightIn(min = if (some && !isPhone) 250.dp else 0.dp), verticalArrangement = Arrangement.Bottom) { head() }
                 }
+                // Buttons down here are glass over the picture.
+                if (top != null) LiquidUnder(room, { Box(Modifier.fillMaxWidth(), content = picture) }, over = front) else Box(room) { picture(); front() }
             }
             songs()
         }
@@ -88,7 +97,7 @@ internal fun OverCover(content: @Composable () -> Unit) {
 @Composable
 internal fun PageTitle(text: String) {
     val size = if (text.length <= 13) 46 else if (text.length <= 26) 38 else 30
-    Text(text, style = MaterialTheme.typography.displaySmall.copy(fontSize = size.sp, lineHeight = (size * 1.08f).sp, fontWeight = FontWeight.Bold), maxLines = 3, overflow = TextOverflow.Ellipsis)
+    Text(text, Modifier.largeTitle(text), style = MaterialTheme.typography.displaySmall.copy(fontSize = size.sp, lineHeight = (size * 1.08f).sp, fontWeight = FontWeight.Bold), maxLines = 3, overflow = TextOverflow.Ellipsis)
 }
 
 /** Play, shuffle and download. */

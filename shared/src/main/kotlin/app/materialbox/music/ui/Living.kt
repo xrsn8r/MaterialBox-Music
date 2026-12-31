@@ -126,7 +126,7 @@ internal fun BrightButton(text: String, icon: ImageVector, modifier: Modifier = 
 /** The quieter ones beside it. */
 @Composable
 internal fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) = Box(
-    modifier.size(ButtonHeight).clip(CircleShape).background(roundFill()).then(if (LocalLiquidGlass.current) Modifier.rim() else Modifier).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center,
+    modifier.size(ButtonHeight).then(if (LocalLiquidGlass.current) Modifier.clearGlass() else Modifier.clip(CircleShape).background(roundFill())).clickable(role = Role.Button, onClick = onClick).semantics { contentDescription = label }, contentAlignment = Alignment.Center,
 ) { Icon(icon, null, Modifier.size(24.dp)) }
 
 /** Shows on a dark cover as well as on a light one. */

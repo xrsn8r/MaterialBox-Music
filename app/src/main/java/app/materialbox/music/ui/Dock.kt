@@ -1,6 +1,5 @@
 package app.materialbox.music.ui
 
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material.icons.rounded.FastForward
 import android.app.Activity
 import android.content.Intent
@@ -213,7 +212,7 @@ internal fun DockCover(song: Song, sheet: PlayerSheet) {
  * the one where it's let go.
  */
 @Composable
-internal fun DockTabs(items: List<DockItem>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier, liquid: Boolean = false) {
+internal fun DockTabs(items: List<DockItem>, selectedIndex: Int, onSelect: (Int) -> Unit, modifier: Modifier) {
     val haptics = LocalHapticFeedback.current; val scope = rememberCoroutineScope()
     val ink = dockInk; val paper = dockGlass
     val count = items.size
@@ -255,19 +254,16 @@ internal fun DockTabs(items: List<DockItem>, selectedIndex: Int, onSelect: (Int)
         val tabWidth = maxWidth / count
         val density = LocalDensity.current
         SideEffect { tabWidthPx = with(density) { tabWidth.toPx() } }
-        Box(Modifier.offset { IntOffset(indicatorX.value.roundToInt(), 0) }.width(tabWidth).fillMaxHeight().padding(horizontal = if (liquid) 0.dp else 4.dp).graphicsLayer { alpha = seen }.then(if (liquid) Modifier.background(ink.copy(alpha = 0.17f), CircleShape).rim() else Modifier.background(ink, CircleShape)))
+        Box(Modifier.offset { IntOffset(indicatorX.value.roundToInt(), 0) }.width(tabWidth).fillMaxHeight().padding(horizontal = 4.dp).graphicsLayer { alpha = seen }.then(Modifier.background(ink, CircleShape)))
         Row(Modifier.fillMaxSize()) {
             items.forEachIndexed { index, item ->
                 val active = index == shown
-                val tint by animateColorAsState(if (liquid) ink else if (active) paper else ink.copy(alpha = 0.66f), MaterialTheme.motionScheme.fastEffectsSpec(), label = "tint")
+                val tint by animateColorAsState(if (active) paper else ink.copy(alpha = 0.66f), MaterialTheme.motionScheme.fastEffectsSpec(), label = "tint")
                 Box(
                     Modifier.weight(1f).fillMaxHeight().clip(CircleShape).clickable(role = Role.Tab) { onSelect(index) }.semantics { contentDescription = item.label; this.selected = index == selectedIndex },
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (liquid) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(item.selectedIcon, null, Modifier.size(26.dp), tint = tint)
-                        Text(item.label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = tint)
-                    } else Icon(if (active) item.selectedIcon else item.icon, null, Modifier.size(24.dp), tint = tint)
+                    Icon(if (active) item.selectedIcon else item.icon, null, Modifier.size(24.dp), tint = tint)
                 }
             }
         }

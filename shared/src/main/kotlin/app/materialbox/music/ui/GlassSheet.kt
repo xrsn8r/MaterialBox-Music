@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.foundation.shape.RoundedCornerShape
 import app.materialbox.common.GlassSheetFrame
 import app.materialbox.common.LocalPowerSave
@@ -32,18 +33,23 @@ fun GlassSheet(
     sheetState: SheetState = rememberModalBottomSheetState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalLiquidGlass.current) return GlassSheetFrame(onDismissRequest, modifier, sheetState, Color.Transparent, blurs = false, Modifier.windowGlass(BottomSheetDefaults.ExpandedShape, inside = true), content)
     GlassSheetFrame(onDismissRequest, modifier, sheetState, glassTint(), canBlur && !LocalPowerSave.current, content = content)
 }
 
 /** A menu of the same glass, solid in the same places. */
 @Composable
 internal fun GlassMenu(open: Boolean, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    if (LocalLiquidGlass.current) {
+        val shape = RoundedCornerShape(26.dp)
+        return DropdownMenu(open, onDismiss, if (open) Modifier.windowGlass(shape, inside = true) else Modifier, shape = shape, containerColor = Color.Transparent, tonalElevation = 0.dp, shadowElevation = 0.dp, content = content)
+    }
     val backdrop = LocalSheetBackdrop.current?.takeIf { canBlur && !LocalPowerSave.current }
     if (backdrop != null && open) DisposableEffect(backdrop) {
         backdrop.sheets++
         onDispose { backdrop.sheets-- }
     }
-    val tint = glassTint(); val glass = LocalLiquidGlass.current; val shape = if (glass) RoundedCornerShape(22.dp) else MaterialTheme.shapes.large
+    val tint = glassTint(); val shape = MaterialTheme.shapes.large
     DropdownMenu(
         open, onDismiss,
         if (backdrop != null) Modifier.hazeBlur(backdrop.all, HazeMaterials.thin(tint)) else Modifier,

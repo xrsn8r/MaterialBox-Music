@@ -1,17 +1,10 @@
 package app.materialbox.music.ui
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -19,7 +12,6 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Switch
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -62,7 +54,7 @@ internal fun Modifier.rim(shape: Shape = CircleShape) = border(0.8.dp, Rim, shap
 
 internal val PaneFill = Color(0xFF1C1C1F).copy(alpha = 0.72f)
 
-/** Glass inside a page. It can't bend the page it's part of, so it's a dark pane with the same edge. */
+/** Glass that has nothing to bend: inside a page, on older phones and in Battery Saver. A dark pane with the same edge. */
 internal fun Modifier.pane(shape: Shape = CircleShape, fill: Color = PaneFill) = clip(shape).background(fill).rim(shape)
 
 /** The buttons at the top of a page. In the glass style they share one capsule. */
@@ -70,7 +62,7 @@ internal fun Modifier.pane(shape: Shape = CircleShape, fill: Color = PaneFill) =
 internal fun HeadButtons(content: @Composable () -> Unit) {
     if (!LocalLiquidGlass.current) return content()
     val scheme = MaterialTheme.colorScheme
-    Row(Modifier.pane().padding(horizontal = 4.dp), Arrangement.spacedBy(0.dp), Alignment.CenterVertically) {
+    Row(Modifier.clearGlass().padding(horizontal = 4.dp), Arrangement.spacedBy(0.dp), Alignment.CenterVertically) {
         MaterialTheme(remember(scheme) { scheme.copy(secondaryContainer = Color.Transparent, onSecondaryContainer = scheme.onSurface) }) { content() }
     }
 }
@@ -79,11 +71,7 @@ internal fun HeadButtons(content: @Composable () -> Unit) {
 @Composable
 internal fun AppSwitch(on: Boolean, onChange: ((Boolean) -> Unit)?, modifier: Modifier = Modifier) {
     if (!LocalLiquidGlass.current || onChange != null) return Switch(on, onChange, modifier)
-    val track by animateColorAsState(if (on) MaterialTheme.colorScheme.primary else Color(0xFF39393D), label = "track")
-    val at by animateDpAsState(if (on) 22.dp else 2.dp, spring(0.75f, Spring.StiffnessMediumLow), label = "thumb")
-    Box(modifier.size(58.dp, 30.dp).background(track, CircleShape), contentAlignment = Alignment.CenterStart) {
-        Box(Modifier.offset { androidx.compose.ui.unit.IntOffset(at.roundToPx(), 0) }.size(34.dp, 26.dp).background(Color.White, CircleShape))
-    }
+    GlassSwitch(on, modifier)
 }
 
 /** "Good evening". */
