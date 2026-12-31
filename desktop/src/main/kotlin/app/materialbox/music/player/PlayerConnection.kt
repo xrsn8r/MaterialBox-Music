@@ -161,6 +161,13 @@ class PlayerConnection(
         changed()
     }
 
+    override fun arrange(songs: List<String>) {
+        if (queue.isEmpty()) return
+        val places = NowPlaying(queue.map { it.id }, index, order = order?.order).arranged(songs)
+        queue = places.map(queue::get); index = places.indexOf(index); order = null
+        changed()
+    }
+
     override fun remove(index: Int) {
         if (index !in queue.indices) return
         val current = index == this.index

@@ -15,22 +15,30 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AllInclusive
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Radio
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -44,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.materialbox.common.attempt
 import app.materialbox.music.AppContainer
 import app.materialbox.music.data.Endless
 import app.materialbox.music.data.Song
@@ -52,7 +61,7 @@ import app.materialbox.music.player.Repeat
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun Body(view: PlayerView, now: NowPlaying, song: Song, onFindLyrics: () -> Unit, modifier: Modifier) = Crossfade(view, modifier.fadedEdges(), label = "body") {
+internal fun Body(view: PlayerView, now: NowPlaying, song: Song, onFindLyrics: () -> Unit, modifier: Modifier) = Crossfade(view, if (view == PlayerView.QUEUE) modifier else modifier.fadedEdges(), label = "body") {
     when (it) {
         PlayerView.COVER -> Unit
         PlayerView.LYRICS -> LyricsView(now, song, onFindLyrics)
@@ -74,9 +83,11 @@ internal fun Queue(now: NowPlaying) {
     val container = LocalAppContainer.current
     val state by container.library.state.collectAsStateWithLifecycle()
     val known = rememberSongs()
-    // The first song that joined by itself gets a title above it.
-    val joined = remember(now.queue, now.added) { now.queue.indexOfFirst { it in now.added } }
-    LazyColumn(Modifier.fillMaxSize(), rememberLazyListState(now.index.coerceAtLeast(0) + if (joined in 0 until now.index) 1 else 0), contentPadding = PaddingValues(vertical = 20.dp)) {
+    // Songs that joined by themselves get a title, unless they were mixed with the others.
+    val joined = remember(now.queue, now.added) { now.queue.indexOfFirst { it in now.added }.takeIf { it >= 0 && now.queue.drop(it).all(now.added::contains) } ?: -1 }
+    Column(Modifier.fillMaxSize()) {
+    MixRow(now)
+    LazyColumn(Modifier.weight(1f).fadedEdges(), rememberLazyListState(now.index.coerceAtLeast(0) + if (joined in 0 until now.index) 1 else 0), contentPadding = PaddingValues(vertical = 12.dp)) {
         now.queue.forEachIndexed { i, id ->
             if (i == joined) item { Text("Related songs", Modifier.padding(start = 28.dp, end = 28.dp, top = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.titleMedium) }
             item {
@@ -96,6 +107,58 @@ internal fun Queue(now: NowPlaying) {
             }
         }
         item { EndlessRow(now) }
+        item { AiRow(now) }
+    }
+    }
+}
+
+/** What's to come, and having the AI model put it in an order that flows. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MixRow(now: NowPlaying) {
+    val container = LocalAppContainer.current; val say = rememberToast()
+    val mixing by container.mixing.collectAsStateWithLifecycle()
+    val prefs by container.settings.prefs.collectAsStateWithLifecycle()
+    var settingUp by remember { mutableStateOf(false) }
+    val coming = remember(now.queue, now.order, now.index) { now.coming.size }
+    Row(Modifier.fillMaxWidth().padding(start = 28.dp, end = 20.dp, top = 8.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (coming == 0) "Last song" else "${songCount(coming)} to come", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        if (coming >= 3) Row(
+            Modifier.clip(CircleShape).background(Color.White.copy(alpha = 0.12f)).clickable(enabled = !mixing, role = Role.Button) {
+                if (prefs?.aiKey == null || prefs?.aiModel == null) settingUp = true
+                // It goes on when the player closes.
+                else container.scope.launch { attempt { container.mixQueue() }.onSuccess { say("The queue is mixed") }.onFailure { say(it.message ?: "The queue couldn't be mixed. Try again.") } }
+            }.padding(horizontal = 16.dp, vertical = 9.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp))
+            Text(if (mixing) "Mixing…" else "Mix", style = MaterialTheme.typography.labelLarge)
+        }
+    }
+    if (settingUp) GlassSheet({ settingUp = false }) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Text("Mix the queue with AI", style = MaterialTheme.typography.headlineSmall)
+            AiSetup()
+        }
+    }
+}
+
+/** Whether the model also chooses what joins the endless queue. Only once there is one. */
+@Composable
+private fun AiRow(now: NowPlaying) {
+    val container = LocalAppContainer.current
+    val prefs by container.settings.prefs.collectAsStateWithLifecycle()
+    if (prefs?.aiKey == null || prefs?.aiModel == null || prefs?.endless != true && now.added.isEmpty()) return
+    val on = prefs?.endlessAi == true
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch) { container.scope.launch { container.settings.setEndlessAi(it) } }.padding(start = 28.dp, end = 28.dp, top = 12.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) { Icon(Icons.Rounded.AutoAwesome, null, tint = Soft) }
+        Column(Modifier.weight(1f)) {
+            Text("Chosen by AI", style = MaterialTheme.typography.bodyLarge)
+            Text(if (on) "Fits your queue, and learns from what you skip" else "Related artists decide what joins", style = MaterialTheme.typography.bodyMedium, color = Soft)
+        }
+        AppSwitch(on, null)
     }
 }
 

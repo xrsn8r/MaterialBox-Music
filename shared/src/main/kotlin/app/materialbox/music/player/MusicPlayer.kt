@@ -11,6 +11,8 @@ interface MusicPlayer {
     fun playNext(songs: List<String>)
     fun addToQueue(songs: List<String>)
     fun remove(index: Int)
+    /** What's still to come plays in this order, and no longer shuffled. The song that's on isn't disturbed. */
+    fun arrange(songs: List<String>)
     fun toggle()
     fun next()
     fun previous()

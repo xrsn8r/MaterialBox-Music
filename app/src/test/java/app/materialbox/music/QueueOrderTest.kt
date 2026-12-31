@@ -27,6 +27,15 @@ class QueueOrderTest {
         assertEquals(null to null, beside(NowPlaying(listOf("a"), 0, repeat = Repeat.ALL))); assertEquals(null to null, beside(NowPlaying()))
     }
 
+    @Test fun whatIsToComeInAnotherOrder() {
+        val q = listOf("a", "b", "c", "d", "b")
+        fun order(n: NowPlaying, vararg wanted: String) = n.arranged(wanted.toList()).map(n.queue::get).joinToString("")
+        assertEquals("What played stays", "abbdc", order(NowPlaying(q, 1), "b", "d", "c"))
+        assertEquals("Added meanwhile, it comes after", "abdcb", order(NowPlaying(q, 1), "d", "gone"))
+        assertEquals("Shuffled: b (the last) and d played, a plays", listOf(4, 3, 0, 2, 1), NowPlaying(q, 0, order = listOf(4, 3, 0, 1, 2)).arranged(listOf("c", "b")))
+        assertEquals("abcdb", order(NowPlaying(q, 4), "a")); assertEquals(emptyList<Int>(), NowPlaying().arranged(listOf("a")))
+    }
+
     @Test fun aSongPutNextPlaysNext() {
         assertEquals("After song 0, which is second", listOf(3, 0, 1, 4, 2), order.cloneAndInsert(1, 1).all())
         assertEquals(listOf(4, 0, 1, 2, 5, 3), order.cloneAndInsert(1, 2).all())

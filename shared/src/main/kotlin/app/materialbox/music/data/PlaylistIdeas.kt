@@ -26,12 +26,17 @@ object PlaylistIdeas {
         append("Request: ").append(ask.trim().take(500)).append("\n\n")
         if (recent.isNotEmpty()) append("Played lately: ").append(recent.take(10).joinToString("; ") { listOfNotNull(it.artist, it.title).joinToString(" - ") }).append("\n\n")
         if (liked.isNotEmpty()) append("Liked songs: ").append(liked.take(50).joinToString("; ") { listOfNotNull(it.artist, it.title).joinToString(" - ") }).append("\n\n")
+        library(albums, MOST_LETTERS)
+    }
+
+    /** Stops at [letters] in all. */
+    internal fun StringBuilder.library(albums: List<Album>, letters: Int) {
         append("Library:\n")
         // Song titles help, but a big library would make every request expensive. The albums say enough then.
         val titles = albums.sumOf { it.songs.size } <= MOST_SONGS
         for ((artist, theirs) in albums.groupBy { it.artist ?: "Various artists" }) {
             val line = "$artist: " + theirs.joinToString("; ") { a -> a.title + (a.year?.let { " ($it)" } ?: "") + if (titles || a.id == MusicParser.LOOSE) a.songs.joinToString(", ", " [", "]") { it.title } else "" }
-            if (length + line.length > MOST_LETTERS) break
+            if (length + line.length > letters) break
             append(line).append('\n')
         }
     }

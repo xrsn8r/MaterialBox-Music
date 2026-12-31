@@ -106,7 +106,7 @@ internal fun AiSetup() {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     var choosing by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Describe what you want to hear, and an AI model you choose makes a playlist from it, through your own OpenRouter account.", style = MaterialTheme.typography.bodyMedium, color = quiet)
+        Text("An AI model you choose makes playlists from what you describe, mixes your queue and keeps it going, through your own OpenRouter account.", style = MaterialTheme.typography.bodyMedium, color = quiet)
         if (prefs?.aiKey == null) {
             KeyForm("OpenRouter key", "Save", "You can give the key a spending limit there.", "Get a key", OpenRouter.KEYS_URL) { container.ai.checkKey(it); container.settings.setAiKey(it) }
             SharedKey()
@@ -118,12 +118,12 @@ internal fun AiSetup() {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Column(Modifier.weight(1f)) {
                     Text(prefs?.aiModel?.name ?: "No model yet", style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(prefs?.aiModel?.priceLabel ?: "It chooses the songs", style = MaterialTheme.typography.bodySmall, color = quiet)
+                    Text(prefs?.aiModel?.priceLabel ?: "It chooses and mixes the songs", style = MaterialTheme.typography.bodySmall, color = quiet)
                 }
                 FilledTonalButton({ choosing = true }) { Text(if (prefs?.aiModel == null) "Choose a model" else "Change") }
             }
         }
-        Text("Your request goes to OpenRouter and the model's maker, along with the artists, albums and songs in your library, what you played lately and your liked songs. Your TorBox account and addon links never do.", style = MaterialTheme.typography.bodySmall, color = quiet)
+        Text("What you ask goes to OpenRouter and the model's maker, along with the artists, albums and songs in your library, what you played lately and your liked songs. For the queue, that's also the songs in it and those you skipped. Your TorBox account and addon links never do.", style = MaterialTheme.typography.bodySmall, color = quiet)
     }
     if (choosing) ModelSheet(prefs?.aiModel?.id, { choosing = false; container.scope.launch { container.settings.setAiModel(it) } }) { choosing = false }
 }

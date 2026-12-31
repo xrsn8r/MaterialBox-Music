@@ -296,7 +296,7 @@ class ScreensTest {
         show { AppRoot(signedIn = true) }
         signIn()
         compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); shot("settings")
-        listOf("TorBox", "Addons", "Sync", "Downloads and storage", "Playback", "Covers and lyrics", "ListenBrainz", "AI playlists", "Appearance", "Updates").forEach { compose.onNode(hasText(it) and hasClickAction()).assertExists() }
+        listOf("TorBox", "Addons", "Sync", "Downloads and storage", "Playback", "Covers and lyrics", "ListenBrainz", "AI", "Appearance", "Updates").forEach { compose.onNode(hasText(it) and hasClickAction()).assertExists() }
         listOf("Refresh library", "Endless queue", "LRCLIB", "Pure black", "Only on Wi-Fi", "Check for updates").forEach { assertTrue(it, compose.onAllNodesWithText(it).fetchSemanticsNodes().isEmpty()) }
         open("Playback"); compose.onNodeWithText("Endless queue").assertExists(); compose.onNodeWithText("Listening history").performScrollTo().assertIsDisplayed(); shot("settings-playback")
         open("Playback"); assertTrue(compose.onAllNodesWithText("Endless queue").fetchSemanticsNodes().isEmpty())
@@ -1666,6 +1666,13 @@ class ScreensTest {
         compose.onNode(hasContentDescription("Queue") or hasText("Queue")).performClick()
         container.own.pretend(container.own.now.value.copy(queue = album.songs.take(3).map { it.id } + state.albums[2].songs.take(2).map { it.id }, added = state.albums[2].songs.take(2).map { it.id }.toSet()), positionMs = 29_000); look("$name-queue")
         if (!name.endsWith("wide")) { compose.onNodeWithText("Related songs").assertIsDisplayed(); compose.onNodeWithText("Endless queue").assertExists() }
+
+        if (name == "playing-dark") {
+            compose.onNodeWithText("3 songs to come").assertIsDisplayed(); compose.onNodeWithText("Mix").assertIsDisplayed()
+            container.scope.launch { container.settings.setAiKey("sk"); container.settings.setAiModel(app.materialbox.music.data.AiModel("a/b", "Example")); container.settings.setEndlessAi(true) }
+            until { compose.mainClock.advanceTimeBy(100); container.settings.prefs.value?.endlessAi == true }; look("$name-queue-ai")
+            kotlinx.coroutines.runBlocking { container.settings.setAiKey(null); container.settings.setAiModel(null); container.settings.setEndlessAi(false) }
+        }
 
         // Far enough along to see the whole wave.
         compose.onNode(hasContentDescription("Queue") or hasText("Queue")).performClick()

@@ -15,6 +15,7 @@ internal class FakePlayer(private val time: () -> Long) : OwnPlayer {
     override fun playNext(songs: List<String>) = now.value.let { n -> set(n.copy(queue = n.queue.take(n.index + 1) + songs + n.queue.drop(n.index + 1))) }
     override fun addToQueue(songs: List<String>) = now.value.let { n -> set(n.copy(queue = n.queue + songs)) }
     override fun remove(index: Int) = now.value.let { n -> set(n.copy(queue = n.queue.filterIndexed { i, _ -> i != index }, index = if (index < n.index) n.index - 1 else n.index)) }
+    override fun arrange(songs: List<String>) = now.value.let { n -> val p = n.arranged(songs); set(n.copy(queue = p.map(n.queue::get), index = p.indexOf(n.index), shuffle = false, order = null)) }
     override fun toggle() = set(now.value.copy(playing = !now.value.playing))
     override fun next() = skip(now.value.index + 1)
     override fun previous() = skip(now.value.index - 1)

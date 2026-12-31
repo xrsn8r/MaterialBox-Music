@@ -5,6 +5,7 @@ import app.materialbox.music.data.Album
 import app.materialbox.music.data.Endless
 import app.materialbox.music.data.LibraryState
 import app.materialbox.music.data.Song
+import app.materialbox.music.data.Taste
 import app.materialbox.music.data.TopSong
 import app.materialbox.music.player.NowPlaying
 import java.io.IOException
@@ -37,8 +38,9 @@ class EndlessTest {
     private fun queue(vararg ids: String, index: Int = 0) = count(NowPlaying(ids.toList(), index, playing = true, wanted = true, number = now.value.number + 1))
     private val endless = Endless(now, on, { library }, { library.songs[it] ?: extra[it] }, { asked += it; mixes(it) },
         { addon?.let { a -> { t: TopSong -> searched += t.title; a(t) } } }, { it },
-        { s, number -> if (number == now.value.number) { extra[s.id] = s; now.value = count(now.value.copy(queue = now.value.queue + s.id, added = now.value.added + s.id)) } }, pauseMs = 20)
+        ideas = { tastes += it; ideas?.invoke(it) }, clock = { time }, add = { s, number -> if (number == now.value.number) { extra[s.id] = s; now.value = count(now.value.copy(queue = now.value.queue + s.id, added = now.value.added + s.id)) } }, pauseMs = 20)
 
+    private val tastes = ArrayList<Taste>(); private var ideas: ((Taste) -> List<TopSong>?)? = null; @Volatile private var time = 0L
     private fun whileRunning(test: suspend () -> Unit) = runBlocking {
         val scope = CoroutineScope(Dispatchers.Unconfined); scope.launch { endless.run() }
         try { withTimeout(5_000) { test() } } finally { scope.cancel() }
@@ -55,6 +57,29 @@ class EndlessTest {
         assertTrue("Only what goes with it", added.none { it.artist == "Loud Band" })
         assertTrue("Nothing twice", added.none { it.title == "Harbour" } && now.value.queue.distinct().size == now.value.queue.size)
         assertTrue("Not one artist all the time", added.groupBy { it.artist }.values.all { it.size <= 2 })
+    }
+
+    @Test fun theModelsSongsComeInItsOrder() = whileRunning {
+        ideas = { listOf("Tide" to "Saltwind", "Harbour" to "Ivy Lane", "fern" to "The Moss", "Nobody Has This" to "Nobody", "Wick" to "Kestrel", "Dune" to "Saltwind", "Kites" to "Ivy Lane", "Gull" to "Wren").map { (t, a) -> TopSong(t, a, "", 0, null) } }
+        addon = { t -> if (t.artist == "Nobody") null else song(t.title, t.artist, "addon:x:${t.title}") }
+        now.value = queue("torrent:Ivy Lane:Harbour", "torrent:Moss:Peat", index = 1)
+        now.first { it.added.size == 5 }
+        assertEquals("Your own copy where you have it, and nothing twice", listOf("addon:x:Tide", "torrent:Moss:Fern", "addon:x:Wick", "addon:x:Dune", "torrent:Ivy Lane:Kites"), now.value.queue.drop(2))
+        assertEquals("What plays comes first", listOf("Peat", "Harbour"), tastes.single().chosen.map { it.title }); assertTrue("Deezer isn't asked", asked.isEmpty())
+        // What was left over is used up before it's asked again. When it can't be reached, artists decide.
+        ideas = { throw IOException("offline") }; mixes = { mix("Loner" to "Aster") }
+        now.value = count(now.value.copy(index = 5)); now.first { "addon:x:Gull" in it.queue }; assertEquals(1, now.value.queue.count { it == "addon:x:Gull" })
+        now.value = count(now.value.copy(index = 7)); now.first { "addon:x:Loner" in it.queue }
+    }
+
+    @Test fun itLearnsFromWhatYouSkip() = whileRunning {
+        ideas = { listOf(TopSong("Dune", "Saltwind", "", 0, null)) }
+        now.value = queue("torrent:Loud Band:Noise", "torrent:Ivy Lane:Harbour", "torrent:Ivy Lane:Rain", "torrent:Ivy Lane:Kites", "torrent:Moss:Fern")
+        time = 5_000; now.value = count(now.value.copy(index = 1)) // Noise, after five seconds.
+        time = 205_000; now.value = count(now.value.copy(index = 2)) // Harbour was heard.
+        time = 210_000; now.value = count(now.value.copy(index = 1)) // Going back isn't skipping.
+        now.first { it.added.isNotEmpty() }
+        assertEquals(listOf("Noise"), tastes.last().skipped.map { it.title })
     }
 
     @Test fun waitsUntilTheQueueIsAlmostOver() = whileRunning {

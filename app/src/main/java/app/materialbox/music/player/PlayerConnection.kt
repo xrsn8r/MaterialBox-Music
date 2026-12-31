@@ -133,6 +133,16 @@ class PlayerConnection(private val context: Context, private val scope: Coroutin
         c.addMediaItem(item(song))
         if (over) c.seekToDefaultPosition(end)
     }
+    override fun arrange(songs: List<String>) = with { c ->
+        val here = c.currentMediaItemIndex
+        val before = NowPlaying(List(c.mediaItemCount) { c.getMediaItemAt(it).mediaId }, here, order = order(c))
+        if (before.queue.isEmpty()) return@with
+        val places = before.arranged(songs); val at = places.indexOf(here)
+        val items = places.map(c::getMediaItemAt)
+        c.shuffleModeEnabled = false
+        c.replaceMediaItems(here + 1, c.mediaItemCount, items.drop(at + 1))
+        if (places.take(at) != (0 until here).toList()) c.replaceMediaItems(0, here, items.take(at))
+    }
     override fun remove(index: Int) = with { it.removeMediaItem(index) }
 
     override fun pause() = with { it.pause() }
