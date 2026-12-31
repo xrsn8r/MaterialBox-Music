@@ -1,29 +1,34 @@
 package app.materialbox.music
 
-import app.materialbox.music.ui.shrunk
-import app.materialbox.music.player.findMpv
-import app.materialbox.music.data.MovingCovers
-import app.materialbox.music.connect.Connect
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import app.materialbox.music.data.Addition
-import app.materialbox.music.data.AddonException
-import app.materialbox.music.data.ReadTags
-import app.materialbox.music.data.Settings
-import app.materialbox.music.data.Quality
-import app.materialbox.music.data.Song
-import app.materialbox.music.data.TorBoxException
 import app.materialbox.common.attempt
 import app.materialbox.common.writeWhole
+import app.materialbox.music.connect.Connect
+import app.materialbox.music.data.Addition
+import app.materialbox.music.data.AddonException
+import app.materialbox.music.data.MovingCovers
+import app.materialbox.music.data.Quality
+import app.materialbox.music.data.ReadTags
+import app.materialbox.music.data.Settings
+import app.materialbox.music.data.Song
+import app.materialbox.music.data.TorBoxException
 import app.materialbox.music.player.Offline
+import app.materialbox.music.player.Piece
 import app.materialbox.music.player.PlayerConnection
 import app.materialbox.music.player.Refused
-import app.materialbox.music.player.gone
 import app.materialbox.music.player.SongCache
 import app.materialbox.music.player.SongServer
 import app.materialbox.music.player.SongSource
 import app.materialbox.music.player.TagReader
+import app.materialbox.music.player.findMpv
+import app.materialbox.music.player.gone
+import app.materialbox.music.player.hear
 import app.materialbox.music.player.isWindows
+import app.materialbox.music.ui.shrunk
 import app.materialbox.music.update.Updates
+import java.io.File
+import java.net.Inet6Address
+import java.net.NetworkInterface
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,9 +41,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
-import java.io.File
-import java.net.Inet6Address
-import java.net.NetworkInterface
 
 /** What's only about this PC. */
 @Serializable
@@ -93,6 +95,7 @@ class AppContainer(private val dir: File = home(), services: Services = Services
     }
 
     private fun learn(id: String) { scope.launch { attempt { song(id)?.let { s -> tagsOf(s) } }.getOrNull()?.let { library.learn(id, it) } } }
+    override suspend fun hear(piece: Piece): FloatArray? = runInterruptible(Dispatchers.IO) { hear(server.url(piece.song), piece) }
     override suspend fun tagsOf(song: Song): ReadTags? = runInterruptible(Dispatchers.IO) { tags.read(song.id) }
 
     // Clips are played by mpv too.

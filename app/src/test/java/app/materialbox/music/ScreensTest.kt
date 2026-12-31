@@ -465,6 +465,8 @@ class ScreensTest {
         container.scope.launch { container.signIn("tok") }
         show { AppRoot(signedIn = true) }; settle()
         compose.onNode(hasContentDescription("Settings") or hasText("Settings")).performClick(); settle(); open("Playback"); shot("settings-sound")
+        compose.onNodeWithText("Automix").performScrollTo().performClick(); until { compose.waitForIdle(); container.settings.prefs.value?.beatMix == true }; settle(); compose.onNodeWithText("Automatic").assertExists(); shot("settings-automix")
+        compose.onNodeWithText("Automix").performClick(); until { compose.waitForIdle(); container.settings.prefs.value?.beatMix == false }
         compose.onNodeWithText("Even volume").performClick(); until { compose.waitForIdle(); container.settings.prefs.value?.evenVolume == false }
         compose.onNodeWithText("Listening history").performScrollTo(); compose.onNodeWithContentDescription("Crossfade").assert(hasStateDescription("Off")).performTouchInput { down(Offset(width * 0.05f, height / 2f)); repeat(10) { moveBy(Offset(width / 20f, 0f)) }; up() }
         settle(); val pulled = container.settings.prefs.value?.crossfade; assertTrue("$pulled", pulled in 4..7)

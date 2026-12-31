@@ -1,8 +1,5 @@
 package app.materialbox.music
 
-import app.materialbox.music.data.AiException
-import app.materialbox.music.data.AiModel
-import app.materialbox.music.data.Quality
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
@@ -27,14 +24,19 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.media3.session.MediaSessionService
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
+import app.materialbox.music.data.AiException
+import app.materialbox.music.data.AiModel
+import app.materialbox.music.data.Quality
 import app.materialbox.music.data.ThemeMode
 import app.materialbox.music.player.NowPlaying
+import app.materialbox.music.player.Piece
 import app.materialbox.music.player.PlaybackService
 import app.materialbox.music.player.Repeat
+import app.materialbox.music.player.Rhythm
 import app.materialbox.music.player.SavedQueue
 import app.materialbox.music.player.SleepTimer
-import app.materialbox.music.ui.LocalAppContainer
 import app.materialbox.music.ui.DockPlayer
+import app.materialbox.music.ui.LocalAppContainer
 import app.materialbox.music.ui.MusicTheme
 import app.materialbox.music.ui.rememberPlayerSheet
 import app.materialbox.music.widget.PlayerWidget
@@ -97,6 +99,8 @@ class PlaybackTest {
     private val trouble = java.util.Random()
     /** Uncompressed songs, which the player can really play here, one to an album. */
     @Volatile private var tones: List<ByteArray>? = null
+    /** The number of the first of them. What's known about a song outlives a test. */
+    @Volatile private var toneFrom = 5
     private lateinit var box: FakeTorBox
     private var stopped = false
     private val aiAsked = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -107,8 +111,8 @@ class PlaybackTest {
     @Before fun start() {
         box = FakeTorBox { path, q, ex ->
             when {
-                path.endsWith("/mylist") && tones != null -> ok(tones!!.indices.joinToString(",", "[", "]") { """{"id":${it + 5},"name":"Ivy Lane - Tone $it","download_type":"torrent","created_at":"2026","cached":true,"files":[{"id":0,"name":"Ivy Lane - Tone $it/01 - Tone.wav","size":${tones!![it].size}}]}""" })
-                path.endsWith("/requestdl") && tones != null -> ok("\"${box.url}/tone/${q["torrent_id"]!!.toInt() - 5}\"")
+                path.endsWith("/mylist") && tones != null -> ok(tones!!.indices.joinToString(",", "[", "]") { """{"id":${it + toneFrom},"name":"Ivy Lane - Tone $it","download_type":"torrent","created_at":"2026","cached":true,"files":[{"id":0,"name":"Ivy Lane - Tone $it/01 - Tone.wav","size":${tones!![it].size}}]}""" })
+                path.endsWith("/requestdl") && tones != null -> ok("\"${box.url}/tone/${q["torrent_id"]!!.toInt() - toneFrom}\"")
                 path.startsWith("/tone/") && trouble.nextInt(100) < badly -> { if (trouble.nextBoolean()) { Thread.sleep(trouble.nextLong(0, 400)); 200 to tones!![path.last().digitToInt()] } else 500 to "no" }
                 path.startsWith("/tone/") -> 200 to tones!![path.last().digitToInt()]
                 path.endsWith("/mylist") -> ok("""[{"id":1,"name":"Ivy Lane - Night Bus","download_type":"torrent","created_at":"2026","cached":true,"files":[
@@ -261,7 +265,7 @@ class PlaybackTest {
     private fun loadTones(vararg all: ByteArray) {
         until("the first look") { !container.library.state.value.refreshing }
         tones = all.toList(); container.scope.launch { container.library.refresh() }
-        until("tones") { container.library.state.value.songs.keys == all.indices.map { "torrent:${it + 5}:0" }.toSet() }
+        until("tones") { container.library.state.value.songs.keys == all.indices.map { "torrent:${it + toneFrom}:0" }.toSet() }
     }
 
     /** Through the real player, where one song follows another without a gap. */
@@ -274,6 +278,36 @@ class PlaybackTest {
         until("the end") { container.sound.level(ids[1]).sure }
         assertEquals(6f, container.sound.level(ids[0]).gain, 0.1f); assertEquals(-6f, container.sound.level(ids[1]).gain, 0.1f)
         assertFalse(container.sound.level(ids[1]).measure)
+    }
+
+    /** From listening ahead to the mix itself, through the real player. */
+    @Config(shadows = [RealTimeSpeaker::class])
+    @Test fun songsAreMixedOnTheBeat() {
+        fun song(bpm: Double, key: Int, noise: Boolean = false): ByteArray {
+            val x = if (noise) java.util.Random(7).let { r -> FloatArray(64 * 44_100) { (r.nextGaussian() * 0.1).toFloat() } } else Beats.track(bpm, 64.0, 0.4, key, rate = 44_100); val b = ByteBuffer.allocate(44 + x.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+            b.put("RIFF".toByteArray()).putInt(36 + x.size * 4).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(2).putInt(44_100).putInt(44_100 * 4).putShort(4).putShort(16).put("data".toByteArray()).putInt(x.size * 4)
+            for (v in x) { val s = (v * 32767).toInt().coerceIn(-32768, 32767).toShort(); b.putShort(s); b.putShort(s) }
+            return b.array()
+        }
+        container.scope.launch { container.settings.setEvenVolume(false); container.settings.setCrossfade(0); container.settings.setBeatMix(true) }; until("set") { container.settings.prefs.value?.let { it.beatMix && !it.evenVolume && it.crossfade == 0 } == true }
+        try {
+            toneFrom = 15; loadTones(song(124.0, 0), song(120.0, 0), song(0.0, 0, noise = true)); val (a, b, c) = listOf("torrent:15:0", "torrent:16:0", "torrent:17:0")
+            // What it hears is the very piece it asked for.
+            var piece: FloatArray? = null; container.scope.launch { piece = container.hear(Piece(a, 24_000, 45)) }; until("heard") { piece != null }
+            assertEquals(40.0, piece!!.size / Rhythm.RATE.toDouble(), 0.01); val r = Rhythm.listen(piece!!); assertEquals(60_000 / 124.0, r.beatMs!!, 0.05)
+            val bar = 240_000 / 124.0; val off = ((24_000 + r.barAtMs - 400) % bar + bar) % bar; assertTrue("$off of $bar", minOf(off, bar - off) < 15)
+
+            var bytes = 0L; var width = 0; ShadowAudioTrack.addAudioDataListener { _, data, format -> bytes += data.size; width = format.channelCount * if (format.encoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2 }
+            for (next in listOf(b, c)) {
+                container.player.play(listOf(a, next)); until("plays") { container.player.now.value.let { it.playing && it.durationMs > 0 && it.index == 0 } }
+                until("it knows how") { container.crossfade.mix(a, 64_000, next) != null || container.automix.news.value > 1 && next == c }
+                val mix = container.crossfade.mix(a, 64_000, next)!!; assertEquals("$mix", next == b, mix.onTheBeat); assertEquals("$mix", if (next == b) 120 / 124.0 else 1.0, mix.speed, 0.001)
+                val from = 40_000L; container.player.seekTo(from); until("there") { container.player.positionMs in from..from + 8_000 }; var last = 0L; val before = bytes
+                until("the next one") { container.player.now.value.let { n -> if (n.index == 0) last = container.player.positionMs; n.index == 1 } }
+                assertTrue("$last, not ${mix.atMs} of $mix", last in mix.atMs - 1_200..mix.atMs + 1_000); assertNull(container.playbackError.value); assertTrue(bytes > before)
+                until("goes on") { container.player.positionMs > 3_000 }; assertTrue(container.player.now.value.playing)
+            }
+        } finally { container.own.stop(); container.scope.launch { container.settings.setBeatMix(false); container.settings.setEvenVolume(true) }; until("off") { container.settings.prefs.value?.let { !it.beatMix && it.evenVolume } == true } }
     }
 
     /** Through the real player: how much reaches the speaker, and what the app shows meanwhile. */
@@ -625,7 +659,7 @@ class PlaybackTest {
     /** Pressing anything in any order, with slow and broken links in between. */
     @Test fun staysInStepWhateverIsPressed() {
         loadTones(*Array(6) { tone(-14.0) })
-        val ids = List(6) { "torrent:${it + 5}:0" }
+        val ids = List(6) { "torrent:${it + toneFrom}:0" }
         val r = kotlin.random.Random(17); val did = ArrayList<String>()
         fun n() = container.own.now.value
         repeat(25) { round ->
