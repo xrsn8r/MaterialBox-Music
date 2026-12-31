@@ -308,7 +308,7 @@ class PlaybackTest {
                 assertTrue("$last, not ${mix.atMs} of $mix", last in mix.atMs - 1_200..mix.atMs + 1_000); assertNull(container.playbackError.value); assertTrue(bytes > before)
                 until("goes on") { container.player.positionMs > 3_000 }; assertTrue(container.player.now.value.playing)
             }
-        } finally { container.own.stop(); container.scope.launch { container.settings.setBeatMix(false) }; until("off") { container.settings.prefs.value?.beatMix == false } }
+        } finally { container.own.stop(); container.scope.launch { container.settings.setBeatMix(false); container.settings.setEvenVolume(true) }; until("off") { container.settings.prefs.value?.let { !it.beatMix && it.evenVolume } == true } }
     }
 
     @Test fun songsBlendIntoEachOther() {
