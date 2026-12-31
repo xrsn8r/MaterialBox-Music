@@ -320,5 +320,6 @@ internal fun WindowSetting() {
 @Composable internal fun Modifier.seenThroughGlass(): Modifier = this
 @Composable internal fun Modifier.clearGlass(shape: Shape = CircleShape): Modifier = pane(shape)
 @Composable internal fun Modifier.windowGlass(shape: Shape, inside: Boolean = false): Modifier = pane(shape)
+@Composable internal fun <T> GlassSegments(all: List<Pair<T, String>>, chosen: T, modifier: Modifier = Modifier, onChoose: (T) -> Unit) = Pills(all, chosen, modifier, 0.dp, onChoose)
 @Composable internal fun LiquidEdge(amount: () -> Float) = Unit
 @Composable internal fun GlassSwitch(on: Boolean, modifier: Modifier = Modifier) = Switch(on, null, modifier)
