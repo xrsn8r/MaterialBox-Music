@@ -70,6 +70,10 @@ class PlayerTest {
                         else -> { if (from > 0) ex.responseHeaders.add("Content-Range", "bytes $from-${flac.size - 1}/${flac.size}"); (if (from > 0) 206 else 200) to flac.copyOfRange(from, flac.size) }
                     }
                 }
+                path == "/junky/manifest.json" -> 200 to """{"name":"Junky","resources":["search","stream"]}"""
+                path == "/junky/search" -> 200 to """{"tracks":[{"id":"1","title":"Borrowed","artist":"Guest","duration":4}]}"""
+                path.startsWith("/junky/stream") -> if (junkyIsDown) 503 to "busy" else 200 to """{"url":"${box.url}/junk"}"""
+                path == "/junk" -> 200 to ByteArray(5000) { 7 }
                 path == "/crate/manifest.json" -> 200 to """{"sheem":1,"id":"com.example.crate","name":"Crate","resources":["stream","search"]}"""
                 path == "/crate/search" -> 200 to """{"tracks":[{"id":"a/1","title":"Borrowed","artists":[{"name":"Guest"}],"duration":4}]}"""
                 path == "/crate/stream" && sizes -> 200 to """{"streams":[{"url":"${box.url}/sized/flac","format":"flac"},{"url":"${box.url}/sized/320","format":"mp3","bitrate":320},{"url":"${box.url}/sized/128","format":"mp3","bitrate":128}]}"""
@@ -378,6 +382,20 @@ class PlayerTest {
         until("the reason") { app.playbackError.value?.contains("404") == true && !now.playing && !now.loading }
         assertEquals(ids.take(2), skipped.toList())
         listening.cancel()
+    }
+
+    @Volatile private var junkyIsDown = false
+
+    @Test fun anotherAddonStepsIn() = runBlocking {
+        val junky = main { app.addons.install("${box.url}/junky/manifest.json").also { app.addons.install("${box.url}/crate/manifest.json") } }
+        val song = main { app.addons.search(junky, "x").songs.single().also { app.addons.remember(listOf(it)) } }
+        for (down in listOf(false, true)) {
+            junkyIsDown = down
+            main { app.addons.setStandIn(song.id, null); player.play(listOf(song.id)) }
+            until("the other addon's") { now.playing && now.songId == song.id && player.positionMs > 100 }
+            assertFalse(app.addons.standIn(song.id)!!.startsWith("addon:${junky.key}:")); assertNull(app.playbackError.value)
+            main { player.stop(); app.clearCache() }
+        }
     }
 
     @Test fun problemsAreExplained() = runBlocking {

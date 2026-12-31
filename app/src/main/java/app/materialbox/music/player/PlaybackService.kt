@@ -220,6 +220,9 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            val id = player.currentMediaItem?.mediaId
+            // Not music after all, or it broke off halfway: another addon may have it whole. It goes on from the same place.
+            if (id != null && (error.errorCode in 3000..4999 || player.currentPosition > 0) && player.playWhenReady && container.addons.giveUpOn(id)) return player.prepare()
             if (gone(error) && player.playWhenReady && player.hasNextMediaItem() && skips++ < player.mediaItemCount) {
                 player.currentMediaItem?.let { container.skipped.tryEmit(it.mediaId) }
                 player.seekToNextMediaItem(); player.prepare()

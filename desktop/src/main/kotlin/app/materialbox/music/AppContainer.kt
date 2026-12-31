@@ -68,7 +68,9 @@ class AppContainer(private val dir: File = home(), services: Services = Services
         // Its tags are read once it's all here, so nothing is loaded twice.
         onLoaded = { if (server.local(it) != null) learn(it) }, onTags = sound::learnTags,
         onProblem = { id, reason -> playbackError.value = if (reason == null) null else problem(id, reason) }, options = playerOptions,
-        gone = { id -> server.problem(id)?.let(::gone) == true }, onSkipped = { skipped.tryEmit(it) })
+        gone = { id -> server.problem(id)?.let(::gone) == true }, onSkipped = { skipped.tryEmit(it) },
+        // Not music after all, or it broke off halfway: another addon may have it whole.
+        another = { id, halfway -> ((halfway || server.problem(id) == null) && addons.giveUpOn(id)).also { if (it) server.forget(id) } })
     override val volume = own.loudness
     override val kind get() = Connect.DESKTOP
     override val updates = Updates(http, scope)

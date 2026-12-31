@@ -23,6 +23,7 @@ class SongCache(private val dir: File, private val limit: Long) {
         return writing.compute(id) { _, old -> old?.takeIf { it.size == size } ?: runCatching { Part(id, size) }.getOrNull() }
     }
 
+    fun forget(id: String) { writing.remove(id); File(dir, name(id)).delete() }
     fun clear() { writing.clear(); dir.listFiles()?.forEach { it.delete() } }
 
     inner class Part(private val id: String, val size: Long) {

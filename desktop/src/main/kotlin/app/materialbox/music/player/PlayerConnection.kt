@@ -59,6 +59,8 @@ class PlayerConnection(
     /** Whether the song isn't there any more. */
     private val gone: (String) -> Boolean = { false },
     private val onSkipped: (String) -> Unit = {},
+    /** What came of the song so far doesn't play. Whether it's worth asking for it once more. */
+    private val another: (String, halfway: Boolean) -> Boolean = { _, _ -> false },
 ) : OwnPlayer {
     private class Item(val id: String) { /** What mpv was told to do to its sound. */ var tune: Tune? = null }
     private enum class Phase { IDLE, LOADING, READY, ENDED }
@@ -495,6 +497,7 @@ class PlayerConnection(
 
     private fun broke(reason: String) {
         val id = queue.getOrNull(index)?.id; val next = neighbour(1, repeat == Repeat.ALL)
+        if (id != null && wanted && another(id, positionMs > 0)) return open(play = true, from = positionMs)
         if (id != null && next != null && wanted && gone(id) && skips++ < queue.size) { onSkipped(id); index = next; return open(play = true) }
         alone()
         at(positionMs); phase = Phase.IDLE; wanted = false; stalled = false

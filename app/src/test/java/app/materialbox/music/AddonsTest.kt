@@ -3,6 +3,7 @@ package app.materialbox.music
 import app.materialbox.music.data.AddonAlbum
 import app.materialbox.music.data.AddonException
 import app.materialbox.music.data.Addons
+import app.materialbox.music.data.Quality
 import com.sun.net.httpserver.HttpExchange
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -128,6 +129,31 @@ class AddonsTest {
         phone.merge(a.installed.value, emptySet()); assertEquals(listOf("three", "two", "one"), phone.names())
         phone.merge(listOf(three.copy(on = false, place = null)), emptySet()); assertEquals(listOf("three", "two", "one"), phone.names()); assertFalse(phone.installed.value[0].on)
         phone.install("$url/four/manifest.json"); assertEquals("A new one goes last", "four", phone.names().last()); assertEquals(3, phone.installed.value.last().place)
+    }
+
+    /** One that takes for ever isn't waited for when another has the song, but it gets its time when nobody has. */
+    @Test fun aSlowAddonDoesNotHoldUpTheSong() = runBlocking {
+        var lamp = true; var waits = 0
+        val url = serve { path, _, _ -> when {
+            path.endsWith("manifest.json") -> 200 to manifest.replace("Open Shelf", path.split('/')[1])
+            path.startsWith("/slow/stream") -> { waits++; Thread.sleep(1_500); 200 to """{"url":"https://cdn.example/slow"}""" }
+            path.startsWith("/lamp/stream") -> 200 to """{"url":"https://cdn.example/lamp"}"""
+            path.startsWith("/lamp") && !lamp -> 200 to """{"tracks":[]}"""
+            else -> 200 to """{"tracks":[{"id":"1","title":"Rain","artist":"Moss"},{"id":"2","title":"Rain (Live)","artist":"Moss"}]}"""
+        } }
+        val a = Addons(OkHttpClient(), java.io.File(dir, "slow"), scope, hasteMs = 400)
+        val slow = a.install("$url/slow/manifest.json"); a.install("$url/lamp/manifest.json")
+        val rain = a.search(slow, "rain").songs.first(); a.remember(listOf(rain))
+        fun play(fails: Set<String> = emptySet()) = a.play(rain.id, Quality.LOSSLESS, false, null, { null }) { _, all -> all.first().url.also { if (it in fails) throw java.io.IOException("no") } }
+        assertEquals("https://cdn.example/lamp", play()); assertEquals(1, waits)
+        a.setStandIn(rain.id, null); lamp = false
+        assertEquals("https://cdn.example/slow", play())
+        // One that was given up on isn't played again as long as there's another.
+        lamp = true; assertTrue(a.giveUpOn(rain.id)); assertFalse(a.giveUpOn(rain.id))
+        assertEquals("https://cdn.example/lamp", play()); assertTrue(a.giveUpOn(rain.id))
+        // The song isn't asked for any more.
+        a.setStandIn(rain.id, null); var tried = 0
+        assertTrue(runCatching { a.play(rain.id, Quality.LOSSLESS, false, null, { null }) { _, _ -> tried++; throw java.io.InterruptedIOException("interrupted") } }.exceptionOrNull() is java.io.InterruptedIOException); assertTrue("$tried", tried <= 1)
     }
 
     @Test fun rememberedSongsSurviveARestart() = runBlocking {
