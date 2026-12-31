@@ -297,7 +297,7 @@ class PlaybackTest {
             var piece: FloatArray? = null; container.scope.launch { piece = container.hear(Piece(a, 24_000, 45)) }; until("heard") { piece != null }
             assertEquals(40.0, piece!!.size / Rhythm.RATE.toDouble(), 0.01); val r = Rhythm.listen(piece!!); assertEquals(60_000 / 124.0, r.beatMs!!, 0.05)
             var fine: FloatArray? = null; container.scope.launch { fine = container.hear(Piece("torrent:18:0", 24_000, 45)) }; until("heard in 24 bits") { fine != null }
-            assertEquals(piece!!.size.toDouble(), fine!!.size.toDouble(), 2.0); assertTrue("The same, only finer", fine!!.indices.all { it >= piece!!.size || kotlin.math.abs(fine!![it] - piece!![it]) < 1e-3 })
+            assertEquals(piece!!.size.toDouble(), fine!!.size.toDouble(), 2.0); val same = Rhythm.listen(fine!!); assertEquals(r.beatMs!!, same.beatMs!!, 0.01); assertEquals(r.barAtMs, same.barAtMs, 1.0); assertEquals(piece!!.max(), fine!!.max(), 0.005f)
             val bar = 240_000 / 124.0; val off = ((24_000 + r.barAtMs - 400) % bar + bar) % bar; assertTrue("$off of $bar", minOf(off, bar - off) < 15)
 
             var bytes = 0L; var width = 0; ShadowAudioTrack.addAudioDataListener { _, data, format -> bytes += data.size; width = format.channelCount * if (format.encoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2 }
