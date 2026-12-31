@@ -365,7 +365,8 @@ class PlaybackTest {
         var done: Result<Unit>? = null
         container.scope.launch { done = runCatching { container.mixQueue() } }; until("mixed") { done != null }
         assertNull(done!!.exceptionOrNull()); until("in its order") { now().queue == listOf(a, b, b, a) }
-        assertTrue(now().playing && now().index == 0); assertTrue("Only what's to come: ${aiAsked.last()}", "3. " in aiAsked.last() && "4. " !in aiAsked.last())
+        // Close to the end of a song the next one is being read already. Taking that back makes the player load for a moment.
+        until("plays on") { now().playing }; assertEquals(0, now().index); assertTrue("Only what's to come: ${aiAsked.last()}", "3. " in aiAsked.last() && "4. " !in aiAsked.last())
         // Shuffled, with a song that played already.
         container.own.load(NowPlaying(listOf(a, b, a, b, a), 2, shuffle = true, order = listOf(1, 2, 0, 4, 3)), 0, play = true); until("shuffled") { now().order == listOf(1, 2, 0, 4, 3) && now().playing }
         done = null; container.scope.launch { done = runCatching { container.mixQueue() } }; until("mixed again") { done != null && !now().shuffle }
