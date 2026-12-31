@@ -280,9 +280,8 @@ class PlaybackTest {
         assertFalse(container.sound.level(ids[1]).measure)
     }
 
-    /** Through the real player: how much reaches the speaker, and what the app shows meanwhile. */
-    @Config(shadows = [RealTimeSpeaker::class])
     /** From listening ahead to the mix itself, through the real player. */
+    @Config(shadows = [RealTimeSpeaker::class])
     @Test fun songsAreMixedOnTheBeat() {
         fun song(bpm: Double, key: Int, noise: Boolean = false): ByteArray {
             val x = if (noise) java.util.Random(7).let { r -> FloatArray(64 * 44_100) { (r.nextGaussian() * 0.1).toFloat() } } else Beats.track(bpm, 64.0, 0.4, key, rate = 44_100); val b = ByteBuffer.allocate(44 + x.size * 4).order(ByteOrder.LITTLE_ENDIAN)
@@ -311,6 +310,8 @@ class PlaybackTest {
         } finally { container.own.stop(); container.scope.launch { container.settings.setBeatMix(false); container.settings.setEvenVolume(true) }; until("off") { container.settings.prefs.value?.let { !it.beatMix && it.evenVolume } == true } }
     }
 
+    /** Through the real player: how much reaches the speaker, and what the app shows meanwhile. */
+    @Config(shadows = [RealTimeSpeaker::class])
     @Test fun songsBlendIntoEachOther() {
         container.scope.launch { container.settings.setEvenVolume(false); container.settings.setCrossfade(1) }; until("set") { container.settings.prefs.value?.let { it.crossfade == 1 && !it.evenVolume } == true }
         loadTones(tone(-14.0), tone(-14.0), tone(-14.0))
