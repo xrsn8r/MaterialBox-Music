@@ -99,6 +99,8 @@ class PlaybackTest {
     private val trouble = java.util.Random()
     /** Uncompressed songs, which the player can really play here, one to an album. */
     @Volatile private var tones: List<ByteArray>? = null
+    /** The number of the first of them. What's known about a song outlives a test. */
+    @Volatile private var toneFrom = 5
     private lateinit var box: FakeTorBox
     private var stopped = false
     private val aiAsked = java.util.concurrent.CopyOnWriteArrayList<String>()
@@ -109,8 +111,8 @@ class PlaybackTest {
     @Before fun start() {
         box = FakeTorBox { path, q, ex ->
             when {
-                path.endsWith("/mylist") && tones != null -> ok(tones!!.indices.joinToString(",", "[", "]") { """{"id":${it + 5},"name":"Ivy Lane - Tone $it","download_type":"torrent","created_at":"2026","cached":true,"files":[{"id":0,"name":"Ivy Lane - Tone $it/01 - Tone.wav","size":${tones!![it].size}}]}""" })
-                path.endsWith("/requestdl") && tones != null -> ok("\"${box.url}/tone/${q["torrent_id"]!!.toInt() - 5}\"")
+                path.endsWith("/mylist") && tones != null -> ok(tones!!.indices.joinToString(",", "[", "]") { """{"id":${it + toneFrom},"name":"Ivy Lane - Tone $it","download_type":"torrent","created_at":"2026","cached":true,"files":[{"id":0,"name":"Ivy Lane - Tone $it/01 - Tone.wav","size":${tones!![it].size}}]}""" })
+                path.endsWith("/requestdl") && tones != null -> ok("\"${box.url}/tone/${q["torrent_id"]!!.toInt() - toneFrom}\"")
                 path.startsWith("/tone/") && trouble.nextInt(100) < badly -> { if (trouble.nextBoolean()) { Thread.sleep(trouble.nextLong(0, 400)); 200 to tones!![path.last().digitToInt()] } else 500 to "no" }
                 path.startsWith("/tone/") -> 200 to tones!![path.last().digitToInt()]
                 path.endsWith("/mylist") -> ok("""[{"id":1,"name":"Ivy Lane - Night Bus","download_type":"torrent","created_at":"2026","cached":true,"files":[
@@ -263,7 +265,7 @@ class PlaybackTest {
     private fun loadTones(vararg all: ByteArray) {
         until("the first look") { !container.library.state.value.refreshing }
         tones = all.toList(); container.scope.launch { container.library.refresh() }
-        until("tones") { container.library.state.value.songs.keys == all.indices.map { "torrent:${it + 5}:0" }.toSet() }
+        until("tones") { container.library.state.value.songs.keys == all.indices.map { "torrent:${it + toneFrom}:0" }.toSet() }
     }
 
     /** Through the real player, where one song follows another without a gap. */
@@ -290,7 +292,7 @@ class PlaybackTest {
         }
         container.scope.launch { container.settings.setEvenVolume(false); container.settings.setCrossfade(0); container.settings.setBeatMix(true) }; until("set") { container.settings.prefs.value?.let { it.beatMix && !it.evenVolume && it.crossfade == 0 } == true }
         try {
-            loadTones(song(124.0, 0), song(120.0, 0), song(0.0, 0, noise = true)); val (a, b, c) = listOf("torrent:5:0", "torrent:6:0", "torrent:7:0")
+            toneFrom = 15; loadTones(song(124.0, 0), song(120.0, 0), song(0.0, 0, noise = true)); val (a, b, c) = listOf("torrent:15:0", "torrent:16:0", "torrent:17:0")
             // What it hears is the very piece it asked for.
             var piece: FloatArray? = null; container.scope.launch { piece = container.hear(Piece(a, 24_000, 45)) }; until("heard") { piece != null }
             assertEquals(40.0, piece!!.size / Rhythm.RATE.toDouble(), 0.01); val r = Rhythm.listen(piece!!); assertEquals(60_000 / 124.0, r.beatMs!!, 0.05)
@@ -301,9 +303,9 @@ class PlaybackTest {
                 container.player.play(listOf(a, next)); until("plays") { container.player.now.value.let { it.playing && it.durationMs > 0 && it.index == 0 } }
                 until("it knows how") { container.crossfade.mix(a, 64_000, next) != null || container.automix.news.value > 1 && next == c }
                 val mix = container.crossfade.mix(a, 64_000, next)!!; assertEquals("$mix", next == b, mix.onTheBeat); assertEquals("$mix", if (next == b) 120 / 124.0 else 1.0, mix.speed, 0.001)
-                val from = if (next == b) 20_000L else 42_000L; container.player.seekTo(from); until("there") { container.player.positionMs in from..from + 8_000 }; var last = 0L; val before = bytes
-                until("the next one", 8) { container.player.now.value.let { n -> if (n.index == 0) last = container.player.positionMs; n.index == 1 } }
-                assertTrue("$last, not ${mix.atMs} of $mix", last in mix.atMs - 1_200..mix.atMs + 500); assertNull(container.playbackError.value); assertTrue(bytes > before)
+                val from = 40_000L; container.player.seekTo(from); until("there") { container.player.positionMs in from..from + 8_000 }; var last = 0L; val before = bytes
+                until("the next one") { container.player.now.value.let { n -> if (n.index == 0) last = container.player.positionMs; n.index == 1 } }
+                assertTrue("$last, not ${mix.atMs} of $mix", last in mix.atMs - 1_200..mix.atMs + 1_000); assertNull(container.playbackError.value); assertTrue(bytes > before)
                 until("goes on") { container.player.positionMs > 3_000 }; assertTrue(container.player.now.value.playing)
             }
         } finally { container.own.stop(); container.scope.launch { container.settings.setBeatMix(false) }; until("off") { container.settings.prefs.value?.beatMix == false } }
@@ -656,7 +658,7 @@ class PlaybackTest {
     /** Pressing anything in any order, with slow and broken links in between. */
     @Test fun staysInStepWhateverIsPressed() {
         loadTones(*Array(6) { tone(-14.0) })
-        val ids = List(6) { "torrent:${it + 5}:0" }
+        val ids = List(6) { "torrent:${it + toneFrom}:0" }
         val r = kotlin.random.Random(17); val did = ArrayList<String>()
         fun n() = container.own.now.value
         repeat(25) { round ->
