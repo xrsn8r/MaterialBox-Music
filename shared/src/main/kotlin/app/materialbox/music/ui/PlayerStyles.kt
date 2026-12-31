@@ -85,6 +85,9 @@ internal val PlayerStyle.header get() = this == PlayerStyle.SPOTIFY || this == P
 /** Whether a moving cover carries on behind the controls. The others have a background of their own. */
 internal val PlayerStyle.mirrors get() = this == PlayerStyle.MB || this == PlayerStyle.APPLE
 
+/** Whether a still cover has a shadow, as if it lies a little above the page. */
+internal val PlayerStyle.lifted get() = this == PlayerStyle.APPLE
+
 /** The cover's colour, dark enough for white text. */
 internal fun solid(seed: Int): Color {
     val color = Color(seed)

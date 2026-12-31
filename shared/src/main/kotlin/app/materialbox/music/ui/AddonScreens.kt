@@ -110,16 +110,16 @@ internal fun AddonAlbumScreen(of: AddonAlbum, padding: PaddingValues, actions: A
     if (of.kind == "artist") return AddonArtistScreen(of, padding, actions, onOpen, onBack)
     val addons = LocalAppContainer.current.addons
     var tries by remember { mutableIntStateOf(0) }
-    val answer by produceState<Answer<Album>>(null, of, tries) { value = null; value = attempt { addons.album(of) } }
+    val answer by produceState<Answer<Album>>(addons.recent(of)?.let { Result.success(it) }, of, tries) { val had = value?.getOrNull(); if (had == null) value = null; val got = attempt { addons.album(of) }; if (got.isSuccess || had == null) value = got }
     val album = answer?.getOrNull()
-    if (album != null && album.songs.isNotEmpty()) return AlbumPage(album, padding, actions, onBack)
+    // Its cover and name are known already, so the page starts with those.
+    if (answer == null || album != null && album.songs.isNotEmpty()) return AlbumPage(album ?: of.shown(), padding, actions, waiting = album == null, onBack = onBack)
     Column(Modifier.belowStatusBar().besides(padding).padding(horizontal = 16.dp)) {
         ScreenTitle(of.title, onBack = onBack)
         val now = answer
         when {
-            now == null -> Busy()
             album != null -> Message("No songs in this", "The addon has the album, but none of its songs.")
-            else -> Message("That didn't work", now.exceptionOrNull()?.message ?: "Try again in a moment.") { Button({ tries++ }) { Text("Try again") } }
+            else -> Message("That didn't work", now?.exceptionOrNull()?.message ?: "Try again in a moment.") { Button({ tries++ }) { Text("Try again") } }
         }
     }
 }

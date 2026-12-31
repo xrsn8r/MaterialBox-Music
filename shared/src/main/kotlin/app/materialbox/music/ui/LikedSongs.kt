@@ -31,6 +31,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.materialbox.music.data.Album
 import app.materialbox.music.data.Liked.Companion.isIn
 import app.materialbox.music.data.Liked.Companion.now
+import app.materialbox.music.data.LibraryState
 import app.materialbox.music.data.Song
 
 @Composable
@@ -48,16 +49,23 @@ private fun LikedCover(modifier: Modifier, shape: Shape, star: Dp) = Box(
     contentAlignment = Alignment.Center,
 ) { Icon(Icons.Rounded.Star, null, Modifier.size(star), tint = MaterialTheme.colorScheme.onPrimaryContainer) }
 
+/** What was liked, and whether each song can be played now. */
+@Composable
+internal fun rememberKept(liked: List<Song>, state: LibraryState): List<Pair<Song, Boolean>> {
+    val container = LocalAppContainer.current
+    val addons by container.addons.installed.collectAsStateWithLifecycle()
+    val saved by container.offline.songs.collectAsStateWithLifecycle()
+    return remember(liked, state.songs, addons, saved) { liked.now(state.songs, addons, saved.filterValues { it.done }.keys) }
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LikedScreen(padding: PaddingValues, actions: Actions, onBack: () -> Unit) {
     val actions = remember(actions) { actions.from(Pick.LIKED) }
     val container = LocalAppContainer.current
     val state by container.library.state.collectAsStateWithLifecycle()
-    val addons by container.addons.installed.collectAsStateWithLifecycle()
     val liked by container.liked.songs.collectAsStateWithLifecycle()
-    val saved by container.offline.songs.collectAsStateWithLifecycle()
-    val songs = remember(liked, state.songs, addons, saved) { liked.now(state.songs, addons, saved.filterValues { it.done }.keys) }
+    val songs = rememberKept(liked, state)
     val playable = songs.filter { it.second }.map { it.first }
     val covers = rememberCoversOf(remember(songs) { songs.map { it.first } }, state)
     CoverPage(

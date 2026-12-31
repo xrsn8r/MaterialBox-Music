@@ -58,8 +58,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -133,9 +131,8 @@ internal fun Shortcuts(liked: Boolean, playlists: List<Playlist>, albums: List<A
     if (liked) add { m -> Tile("Liked Songs", m, actions.liked) { LikedCover(56.dp, RectangleShape) } }
     playlists.forEach { p -> add { m -> PlaylistTile(p, actions, 56.dp, m) } }
     albums.forEach { a -> add { m ->
-        val spots = LocalCoverSpots.current
-        var cover by remember { mutableStateOf<LayoutCoordinates?>(null) }
-        Tile(a.title, m, { spots.tap(cover); actions.album(a) }) { Cover(a, Modifier.size(56.dp).onPlaced { cover = it }, RectangleShape) }
+        val source = rememberCoverSource(a, MaterialTheme.shapes.medium)
+        Tile(a.title, m, { source.tap(); actions.album(a) }) { Cover(a, Modifier.size(56.dp).opensFrom(source), RectangleShape) }
     } }
 }, 4, modifier)
 

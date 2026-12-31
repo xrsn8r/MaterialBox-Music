@@ -1,5 +1,7 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.dropShadow
 import app.materialbox.common.sheetBackdrop
 import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.AnimatedVisibility
@@ -141,7 +143,7 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
             val wide = maxWidth > maxHeight
             var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
             val glow = remember { ClipGlow() }
-            val back = @Composable { Box(Modifier.fillMaxSize()) { when (style) { PlayerStyle.SPOTIFY -> SolidBackdrop(seed); PlayerStyle.TIDAL -> BlobBackdrop(cover, seed, now.playing && sheet.shown); else -> Backdrop(cover, glow, even = style == PlayerStyle.APPLE) } } }
+            val back = @Composable { Box(Modifier.fillMaxSize()) { when (style) { PlayerStyle.SPOTIFY -> SolidBackdrop(seed); PlayerStyle.TIDAL -> BlobBackdrop(cover, seed, now.playing && sheet.shown); else -> Backdrop(cover, glow, now.playing && sheet.shown, even = style == PlayerStyle.APPLE) } } }
             LiquidUnder(Modifier.fillMaxSize(), back, clear = true) {
             val frame = Modifier.fillMaxSize().belowStatusBar().navigationBarsPadding()
             val title: @Composable (Modifier, Boolean, Song) -> Unit = { m, large, of -> SongTitle(now, of, state.album(of.albumId), sheet, actions, large, wide, { finding = true }, { sleep = true }, { equalizer = true }, m) }
@@ -201,11 +203,12 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
 
 /** The blurred cover, darker towards the bottom. */
 @Composable
-private fun Backdrop(cover: String?, glow: ClipGlow, /** Hardly any darker at the bottom. */ even: Boolean) = Box(Modifier.fillMaxSize().background(Night)) {
+private fun Backdrop(cover: String?, glow: ClipGlow, playing: Boolean, /** Hardly any darker at the bottom, and its colours drift. */ even: Boolean) = Box(Modifier.fillMaxSize().background(Night)) {
     Dissolve(rememberSoftArt(cover), FADE_MS, Modifier.fillMaxSize()) { art, alpha ->
         val shade = remember(art) { shade(art) }
         Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha() }.background(Night)) {
-            Image(art, null, Modifier.fillMaxSize().graphicsLayer { this.alpha = 1f - shade }, contentScale = ContentScale.Crop, colorFilter = Vivid)
+            if (even) DriftingArt(art, playing, Modifier.graphicsLayer { this.alpha = 1f - shade }, Vivid)
+            else Image(art, null, Modifier.fillMaxSize().graphicsLayer { this.alpha = 1f - shade }, contentScale = ContentScale.Crop, colorFilter = Vivid)
         }
     }
     val amount = glow.amount()
@@ -305,6 +308,15 @@ private fun Stage(
         if (here) LaunchedEffect(follows) { glow.follow(follows) }
         val full by animateFloatAsState(if ((always || clip != null && !broken) && view == PlayerView.COVER) 1f else 0f, spring(stiffness = Spring.StiffnessLow), label = "full")
         val moving by animateFloatAsState(if (started) 1f else 0f, tween(CLIP_FADE_MS), label = "clip")
+        // It lies on the page, a little above it.
+        if (style.lifted) Box(Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).size(big).graphicsLayer {
+            transformOrigin = TransformOrigin(0f, 0f)
+            val whole = lerp(1f, SmallCover / big, aside); val less = rest * (1f - aside).coerceIn(0f, 1f); val scale = whole * (1f - less); val inwards = big.toPx() * whole * less / 2
+            scaleX = scale; scaleY = scale
+            translationX = lerp(left.toPx(), side.toPx(), aside) + swipe.offset(place) + inwards; translationY = lerp(top.toPx(), 0f, aside) + inwards
+            // One that moves has no edges to lift. In the corner there's no room for it.
+            alpha = ((1f - full) * (1f - aside * 0.6f)).coerceIn(0f, 1f)
+        }.dropShadow(RoundedCornerShape(style.corner.value.coerceAtLeast(0f).dp)) { radius = 30.dp.toPx(); offset = Offset(0f, 12.dp.toPx()); color = Color.Black; alpha = 0.42f })
         Dissolve(
             shown, FADE_MS,
             Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).size(big).graphicsLayer {

@@ -1,5 +1,9 @@
 package app.materialbox.music.ui
 
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.StarBorder
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,7 +48,7 @@ import app.materialbox.music.data.Smart
 import app.materialbox.music.data.isSameAs
 import app.materialbox.music.data.looksPartial
 
-private enum class Shelf(val label: String) { ALBUMS("Albums"), PLAYLISTS("Playlists"), ARTISTS("Artists"), SONGS("Songs"), DOWNLOADED("Offline") }
+private enum class Shelf(val label: String) { LIKED("Liked"), ALBUMS("Albums"), PLAYLISTS("Playlists"), ARTISTS("Artists"), SONGS("Songs"), DOWNLOADED("Offline") }
 
 enum class Order(val label: String) { TITLE("Title"), ARTIST("Artist"), NEWEST("Newest first"), ADDED("Recently added") }
 
@@ -71,7 +75,10 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions, grid: LazyGridState 
     val liked by LocalAppContainer.current.liked.songs.collectAsStateWithLifecycle()
     val playlists by LocalAppContainer.current.playlists.all.collectAsStateWithLifecycle()
     val made by LocalAppContainer.current.made.collectAsStateWithLifecycle()
-    var shelf by rememberSaveable { mutableStateOf(Shelf.ALBUMS) }
+    val glass = LocalLiquidGlass.current
+    var picked by rememberSaveable { mutableStateOf(Shelf.ALBUMS) }
+    // The other style has a tile for what you liked.
+    val shelf = if (glass || picked != Shelf.LIKED) picked else Shelf.ALBUMS
     var order by rememberSaveable { mutableStateOf(Order.TITLE) }
     val saved by LocalAppContainer.current.offline.songs.collectAsStateWithLifecycle()
     val albums = remember(state.albums, order) { state.albums.inOrder(order) }
@@ -83,7 +90,8 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions, grid: LazyGridState 
         val (rest, others) = added.partition { a -> albums.any { it.looksPartial && it.isSameAs(a.title, a.artist) } }
         (albums.filter { a -> a.songs.any { it.id in here } || a.looksPartial && rest.any { a.isSameAs(it.title, it.artist) } } + others).inOrder(order)
     }
-    val glass = LocalLiquidGlass.current; val columns = (pageWidth() / 190.dp).toInt().coerceAtLeast(2)
+    val kept = if (glass) rememberKept(liked, state) else emptyList()
+    val columns = (pageWidth() / 190.dp).toInt().coerceAtLeast(2)
     Refreshable(state) {
         LazyVerticalGrid(
             if (glass) GridCells.Fixed(columns) else GridCells.Adaptive(328.dp), Modifier.fillMaxSize().belowStatusBar(), grid,
@@ -92,26 +100,34 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions, grid: LazyGridState 
             fun line(key: Any, content: @Composable () -> Unit) = item(key, { GridItemSpan(maxLineSpan) }) { content() }
             line("title") { ScreenTitle("Library", Modifier.padding(horizontal = GridEdge)) {
                 if (state.albums.isNotEmpty()) FilledTonalIconButton({ actions.play(state.albums.flatMap { it.songs }, 0, true) }) { Icon(Icons.Rounded.Shuffle, "Shuffle everything") }
+                if (glass) FilledTonalIconButton(actions.history) { Icon(Icons.Rounded.History, "Listening history") }
                 RefreshButton(); AddButton(actions)
             } }
             if (state.arriving.isNotEmpty()) line("arriving") { Arrivals(state.arriving, Modifier.padding(horizontal = GridEdge)) }
             val pinned = playlists.filter { it.pinned == true }
-            if (liked.isNotEmpty() || pinned.isNotEmpty()) line("pinned") { Pinned(liked.isNotEmpty(), pinned, actions, Modifier.padding(horizontal = GridEdge).padding(bottom = 8.dp)) }
+            if (!glass && (liked.isNotEmpty() || pinned.isNotEmpty())) line("pinned") { Pinned(liked.isNotEmpty(), pinned, actions, Modifier.padding(horizontal = GridEdge).padding(bottom = 8.dp)) }
             if (state.albums.isEmpty() && added.isEmpty() && playlists.isEmpty()) { line("none") { NoLibrary(state, actions) }; return@LazyVerticalGrid }
             line("shelves") {
-                Pills(Shelf.entries.map { it to it.label }, shelf, Modifier.padding(vertical = 4.dp), GridEdge) { shelf = it }
+                if (glass) GlassSegments(GlassShelves.map { it to it.label }, shelf, Modifier.padding(horizontal = GridEdge).padding(top = 2.dp, bottom = 6.dp)) { picked = it }
+                else Pills(Shelf.entries.filter { it != Shelf.LIKED }.map { it to it.label }, shelf, Modifier.padding(vertical = 4.dp), GridEdge) { picked = it }
             }
-            line("order") {
+            if (shelf != Shelf.LIKED || kept.isNotEmpty()) line("order") {
                 Row(Modifier.padding(horizontal = GridEdge), verticalAlignment = Alignment.CenterVertically) {
-                    val n = when (shelf) { Shelf.ALBUMS -> albums.size; Shelf.ARTISTS -> state.artists.size; Shelf.SONGS -> songs.size; Shelf.PLAYLISTS -> playlists.size; Shelf.DOWNLOADED -> downloaded.sumOf { a -> a.songs.count { saved[it.id]?.done == true } } }
+                    val n = when (shelf) { Shelf.ALBUMS -> albums.size; Shelf.ARTISTS -> state.artists.size; Shelf.SONGS -> songs.size; Shelf.LIKED -> kept.size; Shelf.PLAYLISTS -> playlists.size; Shelf.DOWNLOADED -> downloaded.sumOf { a -> a.songs.count { saved[it.id]?.done == true } } }
                     val what = when (shelf) { Shelf.ALBUMS -> "album"; Shelf.ARTISTS -> "artist"; Shelf.PLAYLISTS -> "playlist"; else -> "song" }
                     Text("$n $what${if (n == 1) "" else "s"}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (shelf != Shelf.ARTISTS && shelf != Shelf.PLAYLISTS) OrderButton(order) { order = it } else Spacer(Modifier.height(48.dp))
+                    if (shelf == Shelf.LIKED) TextButton({ kept.filter { it.second }.map { it.first }.takeIf { it.isNotEmpty() }?.let { actions.from(Pick.LIKED).play(it, 0, true) } }) { Icon(Icons.Rounded.Shuffle, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("Shuffle") }
+                    else if (shelf != Shelf.ARTISTS && shelf != Shelf.PLAYLISTS) OrderButton(order) { order = it } else Spacer(Modifier.height(48.dp))
                 }
             }
             when (shelf) {
+                Shelf.LIKED -> {
+                    if (kept.isEmpty()) line("nothing liked") { Message("No liked songs yet", "Tap the star on any song to save it here.", icon = Icons.Rounded.StarBorder) }
+                    val playable = kept.filter { it.second }.map { it.first }; val from = actions.from(Pick.LIKED)
+                    each(kept, key = { "liked:${it.first.id}" }, span = { GridItemSpan(maxLineSpan) }) { (s, there) -> KeptSongRow(s, there, state.album(s.albumId), playable, from) }
+                }
                 Shelf.PLAYLISTS -> {
-                    if (glass) playlists.forEach { p -> line("playlist:${p.id}") { PlaylistLine(p) { actions.playlist(p.id) } } }
+                    if (glass) playlists.sortedBy { it.pinned != true }.forEach { p -> line("playlist:${p.id}") { PlaylistLine(p) { actions.playlist(p.id) } } }
                     else each(playlists, key = { "playlist:${it.id}" }) { p -> PlaylistBanner(p, BannerRoom) { actions.playlist(p.id) } }
                     line("new") {
                         val tools = LocalPlaylistTools.current
@@ -119,14 +135,14 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions, grid: LazyGridState 
                             if (tools != null) FilledTonalButton({ tools.make(actions.playlist) }) { Icon(Icons.Rounded.Add, null, Modifier.size(18.dp)); Spacer(Modifier.width(8.dp)); Text("New playlist") }
                             TextButton(actions.add) { Text("Import from Spotify") }
                         } }
-                        if (playlists.isEmpty()) Message("No playlists yet", "Make one from any songs you like, or paste the link of a public Spotify playlist.") { buttons() }
+                        if (playlists.isEmpty()) Message("No playlists yet", "Make one from any songs you like, or paste the link of a public Spotify playlist.", icon = Icons.AutoMirrored.Rounded.QueueMusic) { buttons() }
                         else Box(Modifier.padding(horizontal = GridEdge, vertical = 8.dp)) { buttons() }
                     }
                     line("smart") { Text("These fill themselves", Modifier.padding(horizontal = GridEdge).padding(top = 16.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium) }
                     Smart.entries.forEach { s -> line("smart:$s") { SmartRow(s, made?.lists?.get(s).orEmpty(), state, GridEdge) { actions.smart(s) } } }
                 }
                 Shelf.DOWNLOADED -> {
-                    if (downloaded.isEmpty()) line("nothing") { Message("Nothing downloaded yet", "Open an album and tap the arrow next to Shuffle to keep it on your $thisDevice.") }
+                    if (downloaded.isEmpty()) line("nothing") { Message("Nothing downloaded yet", "Open an album and tap the arrow next to Shuffle to keep it on your $thisDevice.", icon = Icons.Rounded.Download) }
                     if (glass) each(downloaded, key = { it.id }) { AlbumCard(it, { actions.album(it) }, CardRoom) }
                     else each(downloaded, key = { it.id }) { AlbumBanner(it, BannerRoom) { actions.album(it) } }
                 }
@@ -140,6 +156,9 @@ fun LibraryScreen(padding: PaddingValues, actions: Actions, grid: LazyGridState 
         }
     }
 }
+
+/** In the order of the glass bar. */
+private val GlassShelves = listOf(Shelf.LIKED, Shelf.ALBUMS, Shelf.ARTISTS, Shelf.PLAYLISTS, Shelf.SONGS, Shelf.DOWNLOADED)
 
 private val CardRoom = Modifier.padding(horizontal = GridEdge, vertical = 6.dp)
 private val BannerRoom = Modifier.padding(horizontal = GridEdge, vertical = 5.dp)

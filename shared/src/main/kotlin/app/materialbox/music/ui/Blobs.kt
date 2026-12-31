@@ -1,5 +1,17 @@
 package app.materialbox.music.ui
 
+import kotlin.math.roundToInt
+import kotlin.math.hypot
+import kotlin.math.PI
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import app.materialbox.common.LocalPowerSave
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
@@ -150,3 +162,36 @@ internal fun BlobBackdrop(cover: String?, seed: Int, playing: Boolean) {
         drawRect(Brush.verticalGradient(0.55f to Night.copy(alpha = 0f), 1f to Night.copy(alpha = 0.5f)))
     })
 }
+
+/**
+ * The blurred cover as a few soft patches of colour that turn and drift over each other, so slowly that you notice it only
+ * when you look again. It fills the page wherever they are.
+ */
+@Composable
+internal fun DriftingArt(art: ImageBitmap, playing: Boolean, modifier: Modifier, filter: ColorFilter) {
+    val at = rememberDrift(playing, 144_000f)
+    Box(modifier.fillMaxSize().clipToBounds().drawBehind {
+        // Every pace fits the wrap a whole number of times, so nothing jumps.
+        val t = at.value * TAU / 144_000f; val long = hypot(size.width, size.height)
+        fun picture(turn: Float, side: Float, center: Offset, brush: Brush?) = withTransform({ rotate(turn, center) }) {
+            val from = center - Offset(side / 2, side / 2); val box = Size(side, side)
+            if (brush == null) drawImage(art, dstOffset = IntOffset(from.x.roundToInt(), from.y.roundToInt()), dstSize = IntSize(side.roundToInt(), side.roundToInt()), colorFilter = filter)
+            else drawContext.canvas.run {
+                saveLayer(Rect(from, box), Paint())
+                drawImage(art, dstOffset = IntOffset(from.x.roundToInt(), from.y.roundToInt()), dstSize = IntSize(side.roundToInt(), side.roundToInt()), colorFilter = filter)
+                drawRect(brush, from, box, blendMode = BlendMode.DstIn); restore()
+            }
+        }
+        // Behind it all one that covers the page at any angle.
+        val middle = Offset(size.width * (0.5f + 0.05f * sin(t * 1_900)), size.height * (0.5f + 0.04f * cos(t * 1_500)))
+        picture((t * 480 * DEGREES) % 360f, long * 1.16f, middle, null)
+        for (i in 0..1) {
+            val a = t * (1_150 + 420 * i) + i * 2.4f; val side = long * (0.86f - 0.16f * i)
+            val center = Offset(size.width * (0.5f + 0.34f * sin(a + i * PI.toFloat())), size.height * (0.32f + 0.4f * i + 0.12f * cos(a * 2)))
+            picture((-t * (700 + 260 * i) * DEGREES + 130f * (i + 1)) % 360f, side, center, Brush.radialGradient(0f to Color.Black.copy(alpha = 0.85f), 0.45f to Color.Black.copy(alpha = 0.6f), 1f to Color.Transparent, center = center, radius = side / 2))
+        }
+    })
+}
+
+private const val TAU = (2 * PI).toFloat()
+private const val DEGREES = (180 / PI).toFloat()

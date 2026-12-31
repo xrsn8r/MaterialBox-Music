@@ -12,14 +12,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -36,18 +32,17 @@ private val Side = 128.dp
 /** A few covers in order, each next to its number. */
 @Composable
 internal fun NumberedRow(title: String, albums: List<Album>, onOpen: (Album) -> Unit) = Column(Modifier.padding(bottom = 16.dp)) {
-    val spots = LocalCoverSpots.current
     RowTitle(title); val k = roomFactor(); val side = Side * k
     SideRow {
         eachIndexed(albums.take(NUMBERED), key = { a -> a.id }) { i, a ->
-            var cover by remember { mutableStateOf<LayoutCoordinates?>(null) }
-            Column(Modifier.clip(MaterialTheme.shapes.large).clickable { spots.tap(cover); onOpen(a) }) {
+            val source = rememberCoverSource(a, RoundedCornerShape(22.dp))
+            Column(Modifier.clip(MaterialTheme.shapes.large).clickable { source.tap(); onOpen(a) }) {
                 Box(Modifier.height(side)) {
                     Text(
                         "${i + 1}", Modifier.align(Alignment.BottomStart).clearAndSetSemantics {}, softWrap = false,
                         style = MaterialTheme.typography.displayLarge.copy(fontSize = 132.sp * k, lineHeight = 128.sp * k, fontWeight = FontWeight.ExtraBold), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
                     )
-                    Cover(a, Modifier.padding(start = if (i == 0) 46.dp * k else 62.dp * k).width(side).onPlaced { cover = it }, RoundedCornerShape(22.dp))
+                    Cover(a, Modifier.padding(start = if (i == 0) 46.dp * k else 62.dp * k).width(side).opensFrom(source), RoundedCornerShape(22.dp))
                 }
                 Column(Modifier.padding(start = if (i == 0) 46.dp * k else 62.dp * k).width(side).padding(start = 4.dp, top = 8.dp, bottom = 4.dp)) {
                     Text(a.title, Modifier.fillMaxWidth(), style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
