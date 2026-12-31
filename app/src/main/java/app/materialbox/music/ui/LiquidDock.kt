@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.zIndex
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -65,14 +66,17 @@ internal fun LiquidDock(
         // The glass and what's on it are apart, so the drop can rise out of the bar.
         Box(Modifier.offset(y = row).size(lerp(open, Bar, small), Bar).zIndex(1f).then(touch.feel)) {
             Box(Modifier.fillMaxSize().liquid(source, touch = touch, feels = false))
-            if (small < 0.6f) Box(Modifier.requiredWidth(open).height(Bar).graphicsLayer { alpha = (1f - small * 2f).coerceIn(0f, 1f) }) {
-                LiquidTabs(items, selected.coerceAtLeast(0), onSelect, source, Modifier.fillMaxSize())
+            // While it folds, the open tab moves to the middle of what's left of the bar, and nothing sticks out of that.
+            if (small < 0.6f) Box(Modifier.fillMaxSize().graphicsLayer { clip = small > 0f; shape = Capsule; alpha = (1f - small * 2f).coerceIn(0f, 1f) }) {
+                Box(Modifier.wrapContentWidth(Alignment.Start, unbounded = true).offset(x = (Bar / 2 - tabMiddle(selected.coerceAtLeast(0), items.size, open)) * small).size(open, Bar)) {
+                    LiquidTabs(items, selected.coerceAtLeast(0), onSelect, source, Modifier.fillMaxSize())
+                }
             }
             if (small > 0.4f) {
                 // On Search it leads back. Elsewhere it's the tab you're in, and opens the others.
                 val item = items[if (searching) 0 else selected.coerceAtLeast(0)]
                 val label = if (searching) item.label else "Show tabs"
-                Box(Modifier.fillMaxSize().clickable(role = Role.Button) { if (searching) onSelect(0) else onUnfold() }.graphicsLayer { alpha = ((small - 0.5f) * 2f).coerceIn(0f, 1f) }.semantics { contentDescription = label }, Alignment.Center) {
+                Box(Modifier.fillMaxSize().clip(Capsule).clickable(role = Role.Button) { if (searching) onSelect(0) else onUnfold() }.graphicsLayer { alpha = ((small - 0.5f) * 2f).coerceIn(0f, 1f) }.semantics { contentDescription = label }, Alignment.Center) {
                     Icon(item.selectedIcon, null, Modifier.size(26.dp))
                 }
             }

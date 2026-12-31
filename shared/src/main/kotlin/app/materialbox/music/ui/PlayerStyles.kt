@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -128,7 +129,7 @@ internal fun PlayerHeader(song: Song, view: PlayerView, sheet: PlayerSheet, onVi
 internal val Disc = Color.White.copy(alpha = 0.16f)
 
 @Composable
-internal fun Modifier.disc() = if (LocalLiquidGlass.current) clearGlass() else clip(CircleShape).background(Disc)
+internal fun Modifier.disc() = if (glassPlayer) clearGlass() else clip(CircleShape).background(Disc)
 
 /** What's on in the Spotify style. */
 internal val Green = Color(0xFF1ED760)
@@ -189,7 +190,7 @@ internal fun ViewRow(view: PlayerView, now: NowPlaying, menu: (@Composable () ->
             // One floating pill in the middle.
             PlayerStyle.MB -> {
                 Spacer(Modifier.weight(1f))
-                Row(Modifier.height(60.dp).then(if (LocalLiquidGlass.current) Modifier.clearGlass() else Modifier.background(Night.copy(alpha = 0.55f), CircleShape).border(1.dp, Color.White.copy(alpha = 0.13f), CircleShape)).padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Row(Modifier.height(60.dp).then(if (glassPlayer) Modifier.clearGlass() else Modifier.background(Night.copy(alpha = 0.55f), CircleShape).border(1.dp, Color.White.copy(alpha = 0.13f), CircleShape)).padding(horizontal = 14.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                     part(PlayerView.QUEUE); part(PlayerView.LYRICS); part(PlayerView.CONNECT); menu?.invoke()
                 }
                 Spacer(Modifier.weight(1f))
@@ -227,10 +228,13 @@ private fun ViewIcon(view: PlayerView, on: Boolean, lit: Boolean, device: String
     Modifier.size(48.dp).clip(CircleShape).toggleable(on, role = Role.Button) { onClick() }.semantics { contentDescription = view.label; if (lit && device != null) stateDescription = "Playing on $device" },
     contentAlignment = Alignment.Center,
 ) {
-    val clear = LocalLiquidGlass.current && LocalPlayerStyle.current.let { it == PlayerStyle.APPLE || it == PlayerStyle.TIDAL }
-    if (clear) Box(Modifier.size(44.dp).then(if (on) Modifier.background(Color.White.copy(alpha = 0.9f), CircleShape) else Modifier.clearGlass()), contentAlignment = Alignment.Center) {
-        Icon(view.icon!!, null, Modifier.size(22.dp), tint = if (on) Night else if (lit) lit() else Color.White)
-    } else Box(Modifier.size(if (disc) 40.dp else 36.dp).background(if (on) Color.White.copy(alpha = 0.9f) else if (disc) Disc else Color.Transparent, if (disc || LocalPlayerStyle.current == PlayerStyle.MB) CircleShape else RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+    val style = LocalPlayerStyle.current
+    if (style == PlayerStyle.APPLE) Box(Modifier.size(42.dp).background(if (on) Color.White.copy(alpha = 0.9f) else Color.Transparent, CircleShape), contentAlignment = Alignment.Center) {
+        val icon = when (view) { PlayerView.LYRICS -> if (on) QuoteBubbleFull else QuoteBubble; PlayerView.CONNECT -> PlayElsewhere; else -> Icons.AutoMirrored.Rounded.FormatListBulleted }
+        Icon(icon, null, Modifier.size(26.dp), tint = if (on) Night else if (lit) lit() else Color.White.copy(alpha = 0.8f))
+    } else if (glassPlayer && style == PlayerStyle.TIDAL) Box(Modifier.size(40.dp).then(if (on) Modifier.background(Color.White.copy(alpha = 0.9f), CircleShape) else Modifier.clearGlass()), contentAlignment = Alignment.Center) {
+        Icon(view.icon!!, null, Modifier.size(21.dp), tint = if (on) Night else if (lit) lit() else Color.White)
+    } else Box(Modifier.size(if (disc) 40.dp else 36.dp).background(if (on) Color.White.copy(alpha = 0.9f) else if (disc) Disc else Color.Transparent, if (disc || style == PlayerStyle.MB) CircleShape else RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
         Icon(view.icon!!, null, Modifier.size(if (disc) 21.dp else 24.dp), tint = if (on) Night else if (lit) lit() else Color.White.copy(alpha = 0.85f))
     }
 }
@@ -263,13 +267,14 @@ private fun DrawScope.sketch(style: PlayerStyle, seed: Color) {
     when (style) {
         PlayerStyle.SPOTIFY -> drawRect(Brush.verticalGradient(listOf(tone, lerp(tone, Night, 0.8f))))
         PlayerStyle.TIDAL -> drawRect(lerp(tone, Night, 0.6f))
+        PlayerStyle.APPLE -> drawRect(Brush.verticalGradient(listOf(lerp(seed, Night, 0.35f), lerp(tone, Night, 0.3f))))
         else -> drawRect(Brush.verticalGradient(listOf(seed, tone, Night)))
     }
     val edge = when (style) { PlayerStyle.TIDAL -> 0.06f; PlayerStyle.APPLE -> 0.11f; else -> 0.08f }
     val wide = 1 - edge * 2
     val art = listOf(lerp(seed, white, 0.35f), seed)
     if (style.fills) drawRect(Brush.verticalGradient(0f to art[0], 0.75f to seed, 1f to Color.Transparent, endY = 0.6f * h), size = Size(w, 0.6f * h))
-    else drawRoundRect(Brush.linearGradient(art), Offset(edge * w, (if (style.header) 0.13f else 0.09f) * h), Size(wide * w, wide * w), CornerRadius(w * if (style == PlayerStyle.SPOTIFY) 0.05f else 0f))
+    else drawRoundRect(Brush.linearGradient(art), Offset(edge * w, (if (style.header) 0.13f else 0.09f) * h), Size(wide * w, wide * w), CornerRadius(w * if (style == PlayerStyle.TIDAL) 0f else 0.05f))
     when (style) {
         PlayerStyle.SPOTIFY -> { dot(0.13f, 0.06f, 0.025f, soft); box(0.33f, 0.052f, 0.34f, 0.016f, soft); dot(0.87f, 0.06f, 0.025f, soft) }
         PlayerStyle.TIDAL -> { dot(0.12f, 0.065f, 0.055f, tile); box(0.56f, 0.043f, 0.2f, 0.044f, tile); dot(0.87f, 0.065f, 0.055f, tile) }

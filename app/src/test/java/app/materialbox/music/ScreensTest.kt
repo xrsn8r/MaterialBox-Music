@@ -1090,7 +1090,20 @@ class ScreensTest {
         container.own.pretend(NowPlaying(album.songs.map { it.id }, 1, playing = true, durationMs = 224_000)); settle(); shot("glass-home")
         val page = compose.onAllNodes(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange)).onFirst()
         page.performTouchInput { swipeUp(bottom - 900f, bottom - 1500f, 300) }; compose.mainClock.advanceTimeBy(1_000); settle(); shot("glass-folded")
-        compose.onNodeWithContentDescription("Show tabs").performClick(); compose.mainClock.advanceTimeBy(1_000); settle()
+        // Nothing sticks out of the bar while it opens.
+        val row = compose.onNodeWithContentDescription("Show tabs").fetchSemanticsNode().boundsInRoot
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithContentDescription("Show tabs").performClick()
+        repeat(5) { n ->
+            compose.mainClock.advanceTimeBy(48); shadowOf(Looper.getMainLooper()).idle(); shot("glass-fold-$n")
+            System.getenv("MB_SHOTS")?.let { shots ->
+                val picture = android.graphics.BitmapFactory.decodeFile(File(shots, "glass-fold-$n.png").path)
+                // The bar's own soft shadow is all that's there.
+                for (x in 2 until row.left.toInt() - 14 step 3) for (y in row.top.toInt()..row.bottom.toInt() step 8) assertTrue("Something at $x, $y in step $n", android.graphics.Color.luminance(picture.getPixel(x, y)) < 0.004f)
+                assertTrue("Its corner is round in step $n", android.graphics.Color.luminance(picture.getPixel(row.left.toInt() + 5, row.bottom.toInt() - 5)) < 0.004f)
+            }
+        }
+        compose.mainClock.autoAdvance = true; compose.mainClock.advanceTimeBy(1_000); settle()
         fun chip(t: String) = compose.onNode(hasText(t) and SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab) and hasAnyAncestor(hasScrollToNodeAction())).performClick()
         // A drop of glass follows the finger along the tabs, and lets go of the one it's over.
         val library = compose.onNodeWithContentDescription("Library"); val home = compose.onNodeWithContentDescription("Home")
@@ -1287,6 +1300,41 @@ class ScreensTest {
         Box(modifier.testTag("clip").background(Brush.verticalGradient(listOf(Color(0xFFE8B04A), Color(0xFFB4456A), Color(0xFF3C5AA6)))))
     }
 
+    /** The player's glass shows the cover below it, not only the colours behind that. */
+    @Test fun thePlayersGlassShowsTheCover() {
+        kotlinx.coroutines.runBlocking { container.settings.setStyle(app.materialbox.music.data.AppStyle.GLASS) }
+        container.scope.launch { container.signIn("tok") }; until { container.library.state.value.albums.size == names.size }
+        val album = container.library.state.value.albums.first { it.id != "loose" && it.artist != null && it.title != "Night Bus" }; clipFor(album, tall = true); movingCovers(true)
+        val now = NowPlaying(album.songs.map { it.id }, 0, durationMs = 224_000, playing = true)
+        val bars: ClipPlayer = { _, _, modifier, _, onShown ->
+            LaunchedEffect(Unit) { onShown(true) }; DisposableEffect(Unit) { clipPlays = true; onDispose { clipPlays = null } }
+            androidx.compose.foundation.Canvas(modifier) {
+                drawRect(Color(0xFFE8B04A)); val w = size.width / 40
+                for (i in -40..80 step 2) drawLine(if (i % 6 == 0) Color(0xFF3C5AA6) else Color(0xFF7A1020), androidx.compose.ui.geometry.Offset(i * w, 0f), androidx.compose.ui.geometry.Offset(i * w + size.height / 2, size.height), w * 0.8f)
+            }
+        }
+        show { val sheet = rememberPlayerSheet(); LaunchedEffect(Unit) { sheet.open.snapTo(1f) }
+            CompositionLocalProvider(LocalClipPlayer provides bars) { Box { NowPlayingPage(now, album.songs.first(), sheet, 2673f, Actions({}, {}, { _, _, _ -> })) } } }
+        fun look(ms: Long) = repeat((ms / 100).toInt()) { compose.mainClock.advanceTimeBy(100); Thread.sleep(15); shadowOf(Looper.getMainLooper()).idle() }
+        for (style in listOf(PlayerStyle.MB, PlayerStyle.APPLE, PlayerStyle.TIDAL, PlayerStyle.MB)) {
+            container.scope.launch { container.settings.setPlayerStyle(style) }; until { look(100); container.settings.prefs.value?.playerStyle == style && clipPlays == true }
+            look(3_000); if (style == PlayerStyle.MB) { shot("bars-mb-soon"); shot("bars-mb-soon"); look(4_000) }; shot("bars-${style.name.lowercase()}")
+            // The glass keeps up with what moves below it.
+            if (style == PlayerStyle.MB) System.getenv("MB_SHOTS")?.let { shots ->
+                val at = compose.onNodeWithContentDescription("Star").fetchSemanticsNode().boundsInRoot.center
+                val (soon, later) = listOf("bars-mb-soon", "bars-mb").map { android.graphics.BitmapFactory.decodeFile(File(shots, "$it.png").path).getPixel(at.x.toInt(), at.y.toInt() + 42) }
+                listOf<(Int) -> Int>(android.graphics.Color::red, android.graphics.Color::green, android.graphics.Color::blue).forEach { c -> assertEquals("An old picture in the glass", c(later).toFloat(), c(soon).toFloat(), 12f) }
+            }
+            if (style == PlayerStyle.TIDAL) System.getenv("MB_SHOTS")?.let { shots ->
+                val at = compose.onNodeWithContentDescription("Close player").fetchSemanticsNode().boundsInRoot
+                val picture = android.graphics.BitmapFactory.decodeFile(File(shots, "bars-tidal.png").path)
+                val row = (at.left.toInt() + 14..at.right.toInt() - 14).map { x -> android.graphics.Color.red(picture.getPixel(x, at.top.toInt() + 22)) }
+                assertTrue("The stripes can be seen through it: ${row.min()}..${row.max()}", row.max() - row.min() > 40)
+            }
+        }
+        container.scope.launch { container.settings.setPlayerStyle(PlayerStyle.MB) }; until { look(100); container.settings.prefs.value?.playerStyle == PlayerStyle.MB }; movingCovers(false)
+    }
+
     /** With a moving cover the picture fills the top of the page, and without one it's a rounded square. */
     @Test fun movingCoverInThePlayer() {
         container.scope.launch { container.signIn("tok") }
@@ -1410,6 +1458,7 @@ class ScreensTest {
         until { compose.mainClock.advanceTimeBy(100); container.library.coverFile(album.id).exists() }
         for (s in PlayerStyle.entries) {
             style(s); look(); shot("$prefix-${s.name.lowercase()}")
+            if (s == PlayerStyle.APPLE) { val before = container.player.now.value; container.own.pretend(before.copy(playing = false), positionMs = 29_000); look(); shot("$prefix-apple-paused"); container.own.pretend(before, positionMs = 29_000); look() }
             val kinds = listOf(FileSound("FLAC", true, hiRes = true), FileSound("MP3", false, kbps = 320), FileSound("MP3", false, kbps = 128))
             if (s == PlayerStyle.MB && prefix == "style") {
                 val before = container.player.now.value

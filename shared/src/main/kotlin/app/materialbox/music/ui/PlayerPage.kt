@@ -141,8 +141,8 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
             val wide = maxWidth > maxHeight
             var page by remember { mutableStateOf<LayoutCoordinates?>(null) }
             val glow = remember { ClipGlow() }
-            val back = @Composable { Box(Modifier.fillMaxSize()) { when (style) { PlayerStyle.SPOTIFY -> SolidBackdrop(seed); PlayerStyle.TIDAL -> BlobBackdrop(cover, seed, now.playing && sheet.shown); else -> Backdrop(cover, glow) } } }
-            LiquidUnder(Modifier.fillMaxSize(), back, dark = true) {
+            val back = @Composable { Box(Modifier.fillMaxSize()) { when (style) { PlayerStyle.SPOTIFY -> SolidBackdrop(seed); PlayerStyle.TIDAL -> BlobBackdrop(cover, seed, now.playing && sheet.shown); else -> Backdrop(cover, glow, even = style == PlayerStyle.APPLE) } } }
+            LiquidUnder(Modifier.fillMaxSize(), back, clear = true) {
             val frame = Modifier.fillMaxSize().belowStatusBar().navigationBarsPadding()
             val title: @Composable (Modifier, Boolean, Song) -> Unit = { m, large, of -> SongTitle(now, of, state.album(of.albumId), sheet, actions, large, wide, { finding = true }, { sleep = true }, { equalizer = true }, m) }
             val swipe = rememberSongSwipe(song)
@@ -201,7 +201,7 @@ fun NowPlayingPage(now: NowPlaying, song: Song, sheet: PlayerSheet, height: Floa
 
 /** The blurred cover, darker towards the bottom. */
 @Composable
-private fun Backdrop(cover: String?, glow: ClipGlow) = Box(Modifier.fillMaxSize().background(Night)) {
+private fun Backdrop(cover: String?, glow: ClipGlow, /** Hardly any darker at the bottom. */ even: Boolean) = Box(Modifier.fillMaxSize().background(Night)) {
     Dissolve(rememberSoftArt(cover), FADE_MS, Modifier.fillMaxSize()) { art, alpha ->
         val shade = remember(art) { shade(art) }
         Box(Modifier.fillMaxSize().graphicsLayer { this.alpha = alpha() }.background(Night)) {
@@ -212,7 +212,7 @@ private fun Backdrop(cover: String?, glow: ClipGlow) = Box(Modifier.fillMaxSize(
     glow.Light(amount)
     Box(Modifier.fillMaxSize().drawBehind {
         // The cover melts into its own colours, and those into black.
-        drawRect(Brush.verticalGradient(0f to Night.copy(alpha = 0.1f), 0.5f to Night.copy(alpha = 0.22f), 1f to Color.Black.copy(alpha = 0.9f)), alpha = 1f - 0.4f * amount.value)
+        drawRect(Brush.verticalGradient(0f to Night.copy(alpha = 0.1f), 0.5f to Night.copy(alpha = 0.22f), 1f to if (even) Night.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.9f)), alpha = 1f - 0.4f * amount.value)
     })
 }
 
@@ -283,12 +283,14 @@ private fun Stage(
     val left = (maxWidth - big) / 2
     // A little above the middle, closer to the edge than to the title.
     val top = (maxHeight - TitleHeight - big) * 0.42f
+    // While the music is paused, the cover rests a little further away.
+    val rest by animateFloatAsState(if (style == PlayerStyle.APPLE && !now.playing && !now.loading) 0.24f else 0f, spring(0.8f, Spring.StiffnessLow), label = "rest")
     if (apart) body(Modifier.padding(top = SmallCover + 12.dp).fillMaxSize().graphicsLayer { alpha = (aside * 2 - 1).coerceIn(0f, 1f) })
     if (apart) title(Modifier.padding(start = side + SmallCover + 14.dp, end = side).height(SmallCover).graphicsLayer { alpha = (aside * 2 - 1).coerceIn(0f, 1f) }, false, song)
     else title(Modifier.align(Alignment.BottomCenter).zIndex(1f).padding(horizontal = side).height(TitleHeight).graphicsLayer { alpha = (1 - aside * 2).coerceIn(0f, 1f) }, true, song)
     if (words != null && !apart) words(Modifier.align(Alignment.BottomCenter).zIndex(1f).padding(start = side, end = side, bottom = TitleHeight).graphicsLayer { alpha = (1 - aside * 2).coerceIn(0f, 1f) })
     DisposableEffect(glow) { onDispose { glow.follow(null) } }
-    swipe.places.forEach { place -> key(place.key) {
+    Box(Modifier.fillMaxSize().seenThroughGlass()) { swipe.places.forEach { place -> key(place.key) {
         val album = library.album(place.song.albumId); val picture = rememberCover(album, place.song)
         // The next cover fades in over the last one, inside the same frame. One that was swiped in is there already.
         val shown = remember(picture, album?.id) { album to place.song }
@@ -308,11 +310,12 @@ private fun Stage(
             Modifier.wrapContentSize(Alignment.TopStart, unbounded = true).size(big).graphicsLayer {
                 transformOrigin = TransformOrigin(0f, 0f)
                 val f = full.coerceIn(0f, 1f)
-                val scale = lerp(lerp(1f, SmallCover / big, aside), tall / big, f)
+                val less = rest * (1f - aside).coerceIn(0f, 1f) * (1f - f); val whole = lerp(lerp(1f, SmallCover / big, aside), tall / big, f)
+                val scale = whole * (1f - less); val inwards = big.toPx() * whole * less / 2
                 alpha = 1f - (moving * f * 2 - 1).coerceIn(0f, 1f)
                 scaleX = scale; scaleY = scale
-                translationX = lerp(lerp(left.toPx(), side.toPx(), aside), (across - tall).toPx() / 2, f) + swipe.offset(place)
-                translationY = lerp(lerp(top.toPx(), 0f, aside), -above, f)
+                translationX = lerp(lerp(left.toPx(), side.toPx(), aside), (across - tall).toPx() / 2, f) + swipe.offset(place) + inwards
+                translationY = lerp(lerp(top.toPx(), 0f, aside), -above, f) + inwards
                 // The corners are scaled down with it, so they start out larger.
                 shape = Middle((tall - across).toPx() / 2 * f / scale, lerp(lerp(style.corner.value, style.smallCorner.value, aside).coerceAtLeast(0f), 0f, f).dp.toPx() / scale)
                 this.clip = true
@@ -331,7 +334,7 @@ private fun Stage(
             }.drawWithContent { drawContent(); fadeOut(1f) }.size(across, tall),
             if (!style.mirrors) null else { picture -> page()?.takeIf { it.isAttached }?.size?.let { p -> glow.take(clip, picture, with(density) { tall.toPx() } / p.height, p.height / p.width.toFloat()) } },
         ) { if (it) started = true else broken = true }
-    } }
+    } } }
     }
 }
 

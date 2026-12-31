@@ -10,7 +10,10 @@ import app.materialbox.music.data.PlayerStyle
 internal val Soft = Color.White.copy(alpha = 0.7f)
 
 /** The cover fills the top of the page and melts into it. */
-internal val PlayerStyle.fills get() = this == PlayerStyle.MB || this == PlayerStyle.APPLE
+internal val PlayerStyle.fills get() = this == PlayerStyle.MB
+
+/** Whether the player's buttons are glass. The Apple Music style only has bare icons. */
+internal val glassPlayer: Boolean @Composable get() = LocalLiquidGlass.current && LocalPlayerStyle.current != PlayerStyle.APPLE
 
 /** The player is always dark, with the colours of the cover. */
 @Composable

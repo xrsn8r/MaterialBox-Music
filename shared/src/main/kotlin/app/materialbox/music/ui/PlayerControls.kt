@@ -236,7 +236,7 @@ private fun SoundBadge(sound: FileSound) {
     val light = accent(); val paper = Night
     val shape = when { sound.hiRes -> MaterialShapes.SoftBurst; sound.lossless -> MaterialShapes.Cookie9Sided; sound.level == 2 -> MaterialShapes.Cookie4Sided; else -> MaterialShapes.Circle }.toShape()
     Row(
-        Modifier.height(26.dp).background(Tint, CircleShape).clearAndSetSemantics { contentDescription = "Sound quality: ${sound.label}" }.padding(start = 4.dp, end = 11.dp),
+        Modifier.height(26.dp).background(if (LocalPlayerStyle.current == PlayerStyle.APPLE) Color.Transparent else Tint, CircleShape).clearAndSetSemantics { contentDescription = "Sound quality: ${sound.label}" }.padding(start = 4.dp, end = 11.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Canvas(Modifier.size(19.dp).background(if (sound.lossless) light else light.copy(alpha = 0.3f), shape)) {

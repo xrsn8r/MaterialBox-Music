@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.core.Animatable
@@ -53,6 +54,9 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 private val Edge = 4.dp
+
+/** How far from the start the middle of a tab is, in a bar this [wide]. */
+internal fun tabMiddle(index: Int, of: Int, wide: Dp): Dp = Edge + (wide - Edge * 2) / of * (index + 0.5f)
 
 /**
  * The tabs, with a drop of glass on the open one. Under a finger the drop swells out of the bar, follows, and
