@@ -88,4 +88,10 @@ class HistoryTest {
         assertEquals(listOf("Ivy Lane" to 3, "Saltwind" to 1), l.artists.map { it.what to it.plays }); assertEquals(listOf(album.id to 3, "a:Glass Hours" to 1), l.albums.map { it.what.id to it.plays })
         assertEquals(listOf(31L, 30L, 21L, 20L), l.latest.map { it.at }); assertEquals(6, Listening.since(0, listOf(HistoryPage("1", List(6) { play(it.toLong(), rain) })), library).plays)
     }
+
+    @Test fun tellsOtherAppsOnlyWhoIsPlayed() {
+        val day = 86_400_000L; val now = 1000 * day
+        val plays = listOf(Play(now - day, song("a")), Play(now - 2 * day, song("b")), Play(now - 3 * day, song("c", artist = "Saltwind")), Play(now - 300 * day, song("d", artist = "Long Ago")))
+        assertEquals(listOf("Listens to: Ivy Lane", "Listens to: Saltwind"), Listening.taste(listOf(HistoryPage("p", plays)), LibraryState(), now))
+    }
 }

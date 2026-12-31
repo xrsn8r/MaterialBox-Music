@@ -30,6 +30,7 @@ import app.materialbox.common.FamilyMember
 import app.materialbox.common.attempt
 import app.materialbox.music.connect.Connect
 import app.materialbox.music.data.Addition
+import app.materialbox.music.data.Listening
 import app.materialbox.music.data.MovingCovers
 import app.materialbox.music.data.Quality
 import app.materialbox.music.data.ReadTags
@@ -76,6 +77,11 @@ open class MusicApp : Application(), FamilyMember {
         return code.server to code.code
     }
     override suspend fun aiKey(): String? = container.settings.prefs.filterNotNull().first().aiKey
+    override suspend fun taste(): List<String> {
+        // Read from storage first, as above.
+        val pages = withTimeoutOrNull(3_000) { container.history.pages.first { it.isNotEmpty() } } ?: return emptyList()
+        return Listening.taste(pages, container.library.state.value, System.currentTimeMillis())
+    }
 }
 
 private val Context.store by preferencesDataStore("settings")

@@ -33,7 +33,7 @@ fun GlassSheet(
     sheetState: SheetState = rememberModalBottomSheetState(),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (LocalLiquidGlass.current) return GlassSheetFrame(onDismissRequest, modifier, sheetState, Color.Transparent, blurs = false, Modifier.windowGlass(BottomSheetDefaults.ExpandedShape, inside = true), content)
+    if (LocalLiquidGlass.current) return GlassSheetFrame(onDismissRequest, modifier, sheetState, Color.Transparent, blurs = false, { Modifier.windowGlass(it, inside = true) }, content = content)
     GlassSheetFrame(onDismissRequest, modifier, sheetState, glassTint(), canBlur && !LocalPowerSave.current, content = content)
 }
 

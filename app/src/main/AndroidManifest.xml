@@ -18,7 +18,10 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- My other app, for changing between them and signing in once. -->
-    <queries><package android:name="app.materialbox" /></queries>
+    <queries>
+        <package android:name="app.materialbox" />
+        <package android:name="app.materialbox.books" />
+    </queries>
 
     <!-- No backup: it would copy the TorBox sign-in off the phone. -->
     <application

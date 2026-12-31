@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.snapshots.Snapshot
 import java.util.WeakHashMap
@@ -96,7 +97,19 @@ internal class LiquidSource(val layer: GraphicsLayer) : Backdrop {
     /** How many need it, for a source that isn't always kept. */
     var wanted by mutableIntStateOf(0)
 
-    override fun DrawScope.drawBackdrop(density: Density, coordinates: LayoutCoordinates?, layerBlock: (GraphicsLayerScope.() -> Unit)?) {
+    override fun DrawScope.drawBackdrop(density: Density, coordinates: LayoutCoordinates?, layerBlock: (GraphicsLayerScope.() -> Unit)?) = show(coordinates) { drawLayer(layer) }
+
+    /** For a sheet, which reaches past the edges of the page. The page goes on there as in a mirror, or its glass would fade out towards them. */
+    internal val mirrored = object : Backdrop {
+        override val isCoordinatesDependent = true
+        override fun DrawScope.drawBackdrop(density: Density, coordinates: LayoutCoordinates?, layerBlock: (GraphicsLayerScope.() -> Unit)?) = show(coordinates) {
+            val w = layer.size.width.toFloat(); val h = layer.size.height.toFloat()
+            fun across() { drawLayer(layer); scale(-1f, 1f, Offset.Zero) { drawLayer(layer) }; scale(-1f, 1f, Offset(w, 0f)) { drawLayer(layer) } }
+            across(); scale(1f, -1f, Offset(0f, h)) { across() }; scale(1f, -1f, Offset.Zero) { across() }
+        }
+    }
+
+    private fun DrawScope.show(coordinates: LayoutCoordinates?, page: DrawScope.() -> Unit) {
         pulse?.beat
         val here = coordinates?.takeIf { it.isAttached } ?: return
         val there = place?.takeIf { it.isAttached } ?: return
@@ -107,7 +120,7 @@ internal class LiquidSource(val layer: GraphicsLayer) : Backdrop {
         val middle = Offset(here.size.width / 2f, here.size.height / 2f); val m = at(middle)
         val wide = ((at(middle + Offset(100f, 0f)) - m).x / 100f).takeIf { it > 0.01f } ?: 1f
         val tall = ((at(middle + Offset(0f, 100f)) - m).y / 100f).takeIf { it > 0.01f } ?: 1f
-        withTransform({ scale(1f / wide, 1f / tall, middle); translate(middle.x - m.x, middle.y - m.y) }) { drawLayer(layer) }
+        withTransform({ scale(1f / wide, 1f / tall, middle); translate(middle.x - m.x, middle.y - m.y) }) { page() }
     }
 }
 
@@ -268,7 +281,7 @@ internal val LocalLiquidApp = staticCompositionLocalOf<LiquidSource?> { null }
 internal fun Modifier.windowGlass(shape: Shape, /** Clipped by what it's in. */ inside: Boolean = false): Modifier {
     val app = LocalLiquidApp.current
     if (app != null) DisposableEffect(app) { app.wanted++; onDispose { app.wanted-- } }
-    return liquid(app, Cut.Sheet, shape, shadow = !inside)
+    return liquid(app?.mirrored, Cut.Sheet, shape, shadow = !inside)
 }
 
 /** The knob turns to glass while it's on its way, and shows the track bent below it. */

@@ -137,6 +137,10 @@ class Listening(val plays: Int, val ms: Long, val songs: List<Top<Song>>, val ar
 
     companion object {
         const val MOST = 50
+        private const val LATELY_MS = 180 * 86_400_000L
+
+        /** Who was played most in the last half year, for my other apps. Neither songs nor times. */
+        fun taste(pages: List<HistoryPage>, library: LibraryState, now: Long): List<String> = since(now - LATELY_MS, pages, library).artists.take(25).map { "Listens to: ${it.what}" }
 
         /** [plays] since [from]. What's in the [library] is shown as it's known there, with its album. */
         fun since(from: Long, pages: List<HistoryPage>, library: LibraryState, until: Long = Long.MAX_VALUE): Listening {
