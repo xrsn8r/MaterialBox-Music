@@ -1,9 +1,9 @@
 package app.materialbox.music.player
 
 import app.materialbox.common.attempt
+import app.materialbox.common.writeWhole
 import app.materialbox.music.data.FileRef
 import app.materialbox.music.data.Song
-import app.materialbox.common.writeWhole
 import java.io.File
 import java.io.IOException
 import java.util.Locale
@@ -13,6 +13,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cbrt
 import kotlin.math.cos
+import kotlin.math.log10
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlinx.coroutines.CompletableDeferred
@@ -354,22 +355,22 @@ class PlayerConnection(
         deck.open(item, play, from)
         save()
     }
-    private fun Deck.open(item: Item, play: Boolean, from: Long = 0) {
+    private fun Deck.open(item: Item, play: Boolean, from: Long = 0, bass: Boolean = false) {
         val number = CompletableDeferred<Int?>(); current = number
-        val entry = entry(item, "replace", from)
+        val entry = entry(item, "replace", from, bass)
         tell(after = { number.complete(null) }) { m ->
             m.set("pause", !play)
             number.complete(remember(m.command("loadfile", entry), item))
         }
     }
 
-    private fun entry(item: Item, how: String, from: Long = 0): Map<String, Any> {
+    private fun entry(item: Item, how: String, from: Long = 0, /** Its bass is to be turned up later. */ bass: Boolean = false): Map<String, Any> {
         val s = song(item.id)
         return mapOf("url" to address(item.id), "flags" to how, "options" to buildMap {
             put("start", if (from > 0) (from / 1000.0).toString() else "none")
             if (s != null) put("force-media-title", s.title)
             val tune = Tune(sound.level(item.id), sound.filters()); item.tune = tune
-            put("af", tune.chain()); put("replaygain-fallback", tune.outside.toString())
+            put("af", listOf(tune.chain(), if (bass) "@low:$LOW" else "").filter { it.isNotEmpty() }.joinToString(",")); put("replaygain-fallback", tune.outside.toString())
         })
     }
     private fun Deck.remember(answer: JsonElement?, item: Item): Int? = ((answer as? JsonObject)?.get("playlist_entry_id")?.jsonPrimitive?.intOrNull)?.also { entries[it] = item }
@@ -507,7 +508,7 @@ class PlayerConnection(
 
     // ---- Blending. Shortly before the current song ends, a second mpv gets the next one ready. Then the two change places.
 
-    private class Plan(val song: Item, val next: Item, val ms: Long)
+    private class Plan(val song: Item, val next: Item, val ms: Long, val mix: Mix?)
     private var plan: Plan? = null
     private var ahead: Job? = null
     /** Holds the next song, ready to begin. */
@@ -518,27 +519,46 @@ class PlayerConnection(
 
     /** Only the current song from here on, as loud as it's meant to be. */
     private fun alone() { forget(); blending?.cancel(); leaving?.close(); leaving = null; if (deck.share != 1f) { deck.share = 1f; loudness() } }
-    private fun forget() { ahead?.cancel(); plan = null; standby?.close(); standby = null }
+    private fun forget() {
+        ahead?.cancel(); plan = null; standby?.close(); standby = null
+        if (bending) { bending = false; engineIfRunning { it.set("speed", 1.0); it.command("af", "remove", "@low") } }
+    }
+    /** The current song is getting to the tempo of the next one. */
+    private var bending = false
+    /** How long it takes from telling mpv to play until it's heard, as it was the last time. */
+    private var startsAfterMs = 60.0
+    /** For tests: how far the two are from being on the beat together, in milliseconds. */
+    @Volatile internal var offBeatMs: Double? = null
+        private set
 
     private fun lookAhead() {
         val song = queue.getOrNull(index); val next = if (repeat == Repeat.ONE) null else neighbour(1, repeat == Repeat.ALL)?.let(queue::get)
         val ms = crossfade.between(song?.id, durationMs, next?.id)
-        plan.let { p -> if (p != null && ahead?.isActive == true && p.song === song && p.next === next && p.ms == ms) return }
+        // Not when it's already past where they'd meet.
+        val mix = (if (ms > 0) crossfade.mix(song?.id, durationMs, next?.id) else null)?.takeIf { it.atMs - positionMs > SOON_MS }
+        plan.let { p -> if (p != null && ahead?.isActive == true && p.song === song && p.next === next && p.ms == ms && (p.mix == mix || bending)) return }
         forget()
         if (song == null || next == null || ms == 0L) return
-        val p = Plan(song, next, ms); plan = p
+        val p = Plan(song, next, ms, mix); plan = p
         ahead = scope.launch {
             while (true) {
                 if (!moving) { now.first { it.playing }; continue }
-                val left = durationMs - TAIL_MS - positionMs; val early = left - ms - AHEAD_MS
+                // Until its end, or until it has to be over because of the mix.
+                val left = if (mix != null) mix.atMs + ms - startsAfterMs.toLong() - positionMs else durationMs - TAIL_MS - positionMs
+                val early = left - ms - if (mix != null) BEND_MS + 2_000 else AHEAD_MS
                 if (early > 0) { standby?.close(); standby = null; delay(early.coerceAtMost(1_000)); continue }
                 // Too late, so this time they follow each other as usual.
                 if (left < Crossfade.SHORTEST) return@launch
                 // Two at once are enough.
                 if (leaving != null) { delay(100); continue }
-                val d = standby ?: Deck(share = 0f).also { standby = it; it.open(next, play = false) }
+                val d = standby ?: Deck(share = 0f).also { standby = it; it.open(next, play = false, bass = mix?.onTheBeat == true) }
                 if (d.failed) return@launch
-                if (d.ready && left <= ms + 15) { if (d.has(ms + 1_000)) { blend(p, d); return@launch } else delay(100) } else delay((left - ms).coerceIn(10, 200))
+                if (mix != null && mix.onTheBeat && d.ready && left - ms < BEND_MS) {
+                    if (!bending) { bending = true; engine { it.command("af", "add", "@low:" + LOW) } }
+                    val speed = 1 + (mix.speed - 1) * (1 - (left - ms).toDouble() / BEND_MS).coerceIn(0.0, 1.0)
+                    if (left > ms + 100) { if (mix.speed != 1.0) engine { it.set("speed", speed) }; delay(100); continue }
+                }
+                if (d.ready && left <= ms + 15) { if (d.has(ms + 1_000)) { blend(p, d); return@launch } else delay(100) } else delay((left - ms).coerceIn(5, 200))
             }
         }
     }
@@ -546,10 +566,10 @@ class PlayerConnection(
     private suspend fun Deck.has(ms: Long) = ask { m -> m.get("demuxer-cache-idle")?.jsonPrimitiveOrNull()?.booleanOrNull == true || (m.get("demuxer-cache-duration")?.jsonPrimitiveOrNull()?.doubleOrNull ?: 0.0) * 1000 >= ms } == true
 
     private fun blend(p: Plan, d: Deck) {
-        val to = queue.indexOf(p.next); val ms = minOf(p.ms, durationMs - TAIL_MS - positionMs)
+        val mix = p.mix; val to = queue.indexOf(p.next); val ms = if (mix != null) mix.overMs else minOf(p.ms, durationMs - TAIL_MS - positionMs)
         if (to < 0 || ms <= 0) return
         measured()
-        val before = deck; leaving?.close(); leaving = before; deck = d; standby = null; plan = null
+        val before = deck; leaving?.close(); leaving = before; deck = d; standby = null; plan = null; bending = false; offBeatMs = null
         // The one before is only to play to its end.
         before.tell { it.command("playlist-clear") }
         d.tell { it.set("pause", false) }
@@ -558,18 +578,45 @@ class PlayerConnection(
         surround(); show(); save()
         onLoaded(p.next.id); measure(p.next); listen(p.next)
         blending?.cancel(); blending = scope.launch {
-            var done = 0.0; var last = System.nanoTime()
+            var done = 0.0; var last = System.nanoTime(); var ticks = 0; var bass = Double.NaN to Double.NaN
             while (done < ms) {
                 delay(20)
                 val t = System.nanoTime(); if (moving) done += (t - last) / 1e6; last = t
+                if (mix != null) {
+                    d.share = mix.into(done); before.share = mix.out(done); loudness()
+                    if (mix.onTheBeat) {
+                        // What the bass needs on top of how loud the whole song is.
+                        fun db(low: Float, all: Float) = (20 * log10((low + 1e-4) / (all + 1e-4))).toDouble().coerceIn(-40.0, 6.0)
+                        val now = db(mix.bassInto(done), d.share) to db(mix.bassOut(done), before.share)
+                        if (!(abs(now.first - bass.first) < 0.2)) d.tell { it.bass(now.first) }
+                        if (!(abs(now.second - bass.second) < 0.2)) before.tell { it.bass(now.second) }
+                        bass = Pair(if (abs(now.first - bass.first) < 0.2) bass.first else now.first, if (abs(now.second - bass.second) < 0.2) bass.second else now.second)
+                        if (++ticks % 6 == 0 && moving) together(mix, before, d)
+                    }
+                    continue
+                }
                 // The two together stay as loud as each of them.
                 val turn = (done / ms).coerceAtMost(1.0) * PI / 2
                 d.share = sin(turn).toFloat(); before.share = cos(turn).toFloat().coerceAtLeast(0f)
                 loudness()
             }
             d.share = 1f; leaving = null; loudness(); before.close()
+            if (mix?.onTheBeat == true) d.tell { it.bass(0.0) }
         }
         lookAhead()
+    }
+    private fun Mpv.bass(db: Double) { command("af-command", "low", "g", String.format(Locale.ROOT, "%.2f", db), "lowshelf@low") }
+
+    /** Sees to it that the song before is where it should be for both to be on the beat, by playing it a little faster or slower. */
+    private suspend fun together(mix: Mix, before: Deck, d: Deck) {
+        suspend fun Deck.place() = ask { m -> val asked = System.nanoTime(); m.get("audio-pts")?.jsonPrimitiveOrNull()?.doubleOrNull?.let { it * 1000 to (asked + System.nanoTime()) / 2 } }
+        val new = d.place() ?: return; val old = before.place() ?: return
+        if (new.first <= 0) return
+        val should = mix.atMs + (new.first + (old.second - new.second) / 1e6) * mix.speed; val off = should - old.first
+        // It was told to begin this much too late or too early, which is good to know for the next time.
+        if (offBeatMs == null) startsAfterMs = (startsAfterMs - off / 2).coerceIn(0.0, 400.0)
+        offBeatMs = off
+        before.tell { it.set("speed", mix.speed * (1 + (off / 1000).coerceIn(-0.05, 0.05))) }
     }
 
     /** A media key can reach the one that's leaving. Unless it was told to pause and has heard otherwise since, it's meant for both. */
@@ -704,6 +751,11 @@ class PlayerConnection(
         const val MISSING = "The player is missing. Install MB Music again."
         /** How long before it's needed the next song is made ready. */
         private const val AHEAD_MS = 6_000L
+        /** How long it takes to get to another tempo. */
+        private const val BEND_MS = 7_000L
+        private const val SOON_MS = 1_500L
+        /** The bass, on its own control. */
+        private const val LOW = "lavfi=[lowshelf@low=f=160:t=q:w=0.7:g=0]"
         /** At the very end of a song mpv has passed on everything it has, and its volume can't be changed any more. */
         private const val TAIL_MS = 400L
     }

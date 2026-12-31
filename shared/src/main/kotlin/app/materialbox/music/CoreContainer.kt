@@ -53,10 +53,12 @@ import app.materialbox.music.data.Unison
 import app.materialbox.music.data.mainArtist
 import app.materialbox.music.data.nameKey
 import app.materialbox.music.data.sameTitle
+import app.materialbox.music.player.Automix
 import app.materialbox.music.player.Crossfade
 import app.materialbox.music.player.Links
 import app.materialbox.music.player.MusicPlayer
 import app.materialbox.music.player.Offline
+import app.materialbox.music.player.Piece
 import app.materialbox.music.player.PlayerConnection
 import app.materialbox.music.player.Repeat
 import app.materialbox.music.player.SleepTimer
@@ -179,7 +181,10 @@ abstract class CoreContainer(protected val files: File, deviceName: String, serv
     /** How loud songs are played, and the equalizer. */
     val sound: Sound by lazy { Sound(File(files, "loudness.json"), scope, settings, ::song) { own.now.value } }
     private val timer by lazy { SleepTimer(own, scope) }
-    val crossfade: Crossfade by lazy { Crossfade(settings.prefs, { timer.at }, ::song) { library.state.value.album(it)?.songs.orEmpty() } }
+    val automix: Automix by lazy { Automix(settings.prefs, scope, hear = ::hear) }
+    /** Decodes a piece of a song, without playing it. */
+    internal abstract suspend fun hear(piece: Piece): FloatArray?
+    val crossfade: Crossfade by lazy { Crossfade(settings.prefs, { timer.at }, ::song, automix) { library.state.value.album(it)?.songs.orEmpty() } }
     val history = History(File(files, "history"), scope, { settings.prefs.value?.history == true })
     /** What the listening history is made into: playlists that fill themselves, and the [year] to look back on now, if any. */
     class Made(val lists: Map<Smart, List<SmartSong>>, val year: Int?)

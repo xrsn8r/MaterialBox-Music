@@ -1,16 +1,5 @@
 package app.materialbox.music
 
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.launch
-import app.materialbox.common.attempt
-import app.materialbox.common.FamilyMember
-import app.materialbox.common.FamilyApp
-import app.materialbox.common.FamilyAccount
-import app.materialbox.common.Family
-import app.materialbox.music.data.MovingCovers
-import app.materialbox.music.connect.Connect
-import app.materialbox.music.player.MediaVolume
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
@@ -34,28 +23,41 @@ import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.inspector.MetadataRetriever
+import app.materialbox.common.Family
+import app.materialbox.common.FamilyAccount
+import app.materialbox.common.FamilyApp
+import app.materialbox.common.FamilyMember
+import app.materialbox.common.attempt
+import app.materialbox.music.connect.Connect
 import app.materialbox.music.data.Addition
+import app.materialbox.music.data.MovingCovers
+import app.materialbox.music.data.Quality
 import app.materialbox.music.data.ReadTags
 import app.materialbox.music.data.Settings
 import app.materialbox.music.data.Song
-import app.materialbox.music.data.Quality
 import app.materialbox.music.player.AddonSource
+import app.materialbox.music.player.MediaVolume
 import app.materialbox.music.player.Offline
+import app.materialbox.music.player.Piece
 import app.materialbox.music.player.PlayerConnection
-import app.materialbox.music.player.UsbSound
 import app.materialbox.music.player.TorBoxSource
+import app.materialbox.music.player.UsbSound
+import app.materialbox.music.player.hear
 import app.materialbox.music.player.lastingUri
 import app.materialbox.music.player.readTags
 import app.materialbox.music.player.songUri
 import app.materialbox.music.update.Updates
 import app.materialbox.music.widget.WidgetUpdater
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.runInterruptible
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
+import kotlinx.coroutines.withTimeoutOrNull
 
 open class MusicApp : Application(), FamilyMember {
     open val container by lazy { AppContainer(this) }
@@ -127,6 +129,8 @@ class AppContainer(private val app: Application, services: Services = Services()
                 .setArtworkUri(cover?.toUri() ?: song?.coverUrl?.toUri()).setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).setIsPlayable(true).setIsBrowsable(false).build(),
         ).build()
     }
+
+    override suspend fun hear(piece: Piece): FloatArray? = mediaItem(piece.song)?.let { hear(app, audio, it, piece) }
 
     override suspend fun tagsOf(song: Song): ReadTags? = runInterruptible(Dispatchers.IO) {
         MetadataRetriever.Builder(app, MediaItem.fromUri(songUri(song.id))).setMediaSourceFactory(DefaultMediaSourceFactory(audio)).build().use { r ->

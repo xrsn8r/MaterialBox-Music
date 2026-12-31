@@ -166,15 +166,17 @@ class PlaybackService : MediaLibraryService() {
             blend.on = container.crossfade.on
             val id = player.currentMediaItem?.mediaId; val length = player.duration
             val next = if (player.repeatMode == Player.REPEAT_MODE_ONE) null else player.nextMediaItemIndex.takeIf { it != C.INDEX_UNSET }?.let { player.getMediaItemAt(it).mediaId }
-            val ms = container.crossfade.between(id, length, next)
-            val plan = if (ms > 0) BlendProcessor.Plan(id!!, next!!, ms, length) else null
+            val ms = container.crossfade.between(id, length, next); val mix = if (ms > 0) container.crossfade.mix(id, length, next) else null
+            val plan = if (ms > 0) BlendProcessor.Plan(id!!, next!!, mix?.holdMs ?: ms, length, mix) else null
             if (plan == blend.plan) return
+            // Once it has begun to hold back, it stays with what it began with.
+            blend.plan?.let { if (plan != null && it.song == plan.song && it.next == plan.next && it.lengthMs == plan.lengthMs && length - player.currentPosition < it.ms * 2 + AHEAD_MS) return }
             blend.plan = null; waiting?.cancel()
             if (plan == null || !player.isPlaying) return
             waiting = container.scope.launch {
                 while (true) {
                     // The sound is worked out a moment before it's heard.
-                    val left = length - player.currentPosition; val early = left - ms * 2 - AHEAD_MS
+                    val ms = plan.ms; val left = length - player.currentPosition; val early = left - ms * 2 - AHEAD_MS
                     if (early > 0) { delay(early); continue }
                     if (left < ms) return@launch
                     // Only once enough of the next song is here, or it would get stuck in between.

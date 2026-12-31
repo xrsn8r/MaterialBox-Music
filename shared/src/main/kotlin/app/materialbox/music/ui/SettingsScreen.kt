@@ -118,7 +118,7 @@ fun SettingsScreen(padding: PaddingValues, scroll: ScrollState = rememberScrollS
                 addons.none { it.on } -> "Off"
                 else -> addons.filter { it.on }.joinToString { it.name }
             }) { AddonSettings() },
-            Group("Playback", Icons.Rounded.GraphicEq, "Quality, even volume, crossfade, equalizer") { PlaybackSettings() },
+            Group("Playback", Icons.Rounded.GraphicEq, "Quality, Automix, even volume, equalizer") { PlaybackSettings() },
             Group("Covers and lyrics", Icons.Rounded.Lyrics, "Where they come from, artist signatures") { DetailSettings() },
             Group("AI", Icons.Rounded.AutoAwesome, if (prefs?.aiKey == null) "Not set up" else prefs?.aiModel?.name ?: "No model yet") { AiSetup() },
             Group("Downloads and storage", Icons.Rounded.Download, saved.values.count { it.done }.let { if (it == 0) "Nothing downloaded yet" else "${songCount(it)} on this $thisDevice" }) { StorageSettings() },
@@ -235,7 +235,8 @@ private fun PlaybackSettings() {
     Note("With Lossless, your other addons are asked too when one only has a smaller file. If none has it, the closest one plays. A change starts with the next song.")
     Part("Sound")
     Setting("Even volume", "Plays quiet and loud songs about equally loud. An album keeps its own quiet and loud songs", prefs?.evenVolume == true) { container.settings.setEvenVolume(it) }
-    CrossfadeSetting(prefs?.crossfade)
+    Setting("Automix", "Mixes songs like a DJ: on the beat, with their tempo and bass matched. Songs that don't go together just blend. It listens ahead on your $thisDevice, without any AI service", prefs?.beatMix == true) { container.settings.setBeatMix(it) }
+    CrossfadeSetting(prefs?.crossfade, prefs?.beatMix == true)
     UsbSetting(prefs?.bitPerfect == true)
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { shaping = true }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) { Text("Equalizer", style = MaterialTheme.typography.bodyLarge); Note("${equalizer.label()} on this $thisDevice") }
@@ -277,7 +278,7 @@ private fun QualityPicker(title: String, now: Quality?, set: suspend (Quality) -
 }
 
 @Composable
-private fun CrossfadeSetting(seconds: Int?) {
+private fun CrossfadeSetting(seconds: Int?, automix: Boolean) {
     val container = LocalAppContainer.current
     var pulled by remember { mutableStateOf<Int?>(null) }
     val now = pulled ?: seconds ?: 0
@@ -285,12 +286,12 @@ private fun CrossfadeSetting(seconds: Int?) {
     LaunchedEffect(seconds) { pulled = null }
     Column(Modifier.padding(vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            Column(Modifier.weight(1f)) { Text("Crossfade", style = MaterialTheme.typography.bodyLarge); Note("Songs blend into each other. An album played in order stays as it was made") }
-            Text(if (now == 0) "Off" else "$now s", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+            Column(Modifier.weight(1f)) { Text("Crossfade", style = MaterialTheme.typography.bodyLarge); Note(if (automix) "For songs that Automix can't match. An album played in order stays as it was made" else "Songs blend into each other. An album played in order stays as it was made") }
+            Text(if (now == 0) (if (automix) "Automatic" else "Off") else "$now s", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
         }
         Slider(
             now.toFloat(), { pulled = it.roundToInt() },
-            Modifier.fillMaxWidth().semantics { contentDescription = "Crossfade"; stateDescription = when (now) { 0 -> "Off"; 1 -> "1 second"; else -> "$now seconds" } },
+            Modifier.fillMaxWidth().semantics { contentDescription = "Crossfade"; stateDescription = when (now) { 0 -> if (automix) "Automatic" else "Off"; 1 -> "1 second"; else -> "$now seconds" } },
             onValueChangeFinished = { pulled?.let { container.scope.launch { container.settings.setCrossfade(it) }; if (it == seconds) pulled = null } },
             valueRange = 0f..Crossfade.MOST.toFloat(), steps = Crossfade.MOST - 1,
             colors = SliderDefaults.colors(activeTickColor = Color.Transparent, inactiveTickColor = Color.Transparent),

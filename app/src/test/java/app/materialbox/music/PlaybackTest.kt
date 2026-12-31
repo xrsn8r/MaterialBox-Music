@@ -1,8 +1,5 @@
 package app.materialbox.music
 
-import app.materialbox.music.data.AiException
-import app.materialbox.music.data.AiModel
-import app.materialbox.music.data.Quality
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Intent
@@ -27,14 +24,19 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.media3.session.MediaSessionService
 import androidx.media3.test.utils.robolectric.ShadowMediaCodecConfig
+import app.materialbox.music.data.AiException
+import app.materialbox.music.data.AiModel
+import app.materialbox.music.data.Quality
 import app.materialbox.music.data.ThemeMode
 import app.materialbox.music.player.NowPlaying
+import app.materialbox.music.player.Piece
 import app.materialbox.music.player.PlaybackService
 import app.materialbox.music.player.Repeat
+import app.materialbox.music.player.Rhythm
 import app.materialbox.music.player.SavedQueue
 import app.materialbox.music.player.SleepTimer
-import app.materialbox.music.ui.LocalAppContainer
 import app.materialbox.music.ui.DockPlayer
+import app.materialbox.music.ui.LocalAppContainer
 import app.materialbox.music.ui.MusicTheme
 import app.materialbox.music.ui.rememberPlayerSheet
 import app.materialbox.music.widget.PlayerWidget
@@ -278,6 +280,35 @@ class PlaybackTest {
 
     /** Through the real player: how much reaches the speaker, and what the app shows meanwhile. */
     @Config(shadows = [RealTimeSpeaker::class])
+    /** From listening ahead to the mix itself, through the real player. */
+    @Test fun songsAreMixedOnTheBeat() {
+        fun song(bpm: Double, key: Int, noise: Boolean = false): ByteArray {
+            val x = if (noise) java.util.Random(7).let { r -> FloatArray(64 * 44_100) { (r.nextGaussian() * 0.1).toFloat() } } else Beats.track(bpm, 64.0, 0.4, key, rate = 44_100); val b = ByteBuffer.allocate(44 + x.size * 4).order(ByteOrder.LITTLE_ENDIAN)
+            b.put("RIFF".toByteArray()).putInt(36 + x.size * 4).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(2).putInt(44_100).putInt(44_100 * 4).putShort(4).putShort(16).put("data".toByteArray()).putInt(x.size * 4)
+            for (v in x) { val s = (v * 32767).toInt().coerceIn(-32768, 32767).toShort(); b.putShort(s); b.putShort(s) }
+            return b.array()
+        }
+        container.scope.launch { container.settings.setEvenVolume(false); container.settings.setCrossfade(0); container.settings.setBeatMix(true) }; until("set") { container.settings.prefs.value?.let { it.beatMix && !it.evenVolume && it.crossfade == 0 } == true }
+        try {
+            loadTones(song(124.0, 0), song(120.0, 0), song(0.0, 0, noise = true)); val (a, b, c) = listOf("torrent:5:0", "torrent:6:0", "torrent:7:0")
+            // What it hears is the very piece it asked for.
+            var piece: FloatArray? = null; container.scope.launch { piece = container.hear(Piece(a, 24_000, 45)) }; until("heard") { piece != null }
+            assertEquals(40.0, piece!!.size / Rhythm.RATE.toDouble(), 0.01); val r = Rhythm.listen(piece!!); assertEquals(60_000 / 124.0, r.beatMs!!, 0.05)
+            val bar = 240_000 / 124.0; val off = ((24_000 + r.barAtMs - 400) % bar + bar) % bar; assertTrue("$off of $bar", minOf(off, bar - off) < 15)
+
+            var bytes = 0L; var width = 0; ShadowAudioTrack.addAudioDataListener { _, data, format -> bytes += data.size; width = format.channelCount * if (format.encoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2 }
+            for (next in listOf(b, c)) {
+                container.player.play(listOf(a, next)); until("plays") { container.player.now.value.let { it.playing && it.durationMs > 0 && it.index == 0 } }
+                until("it knows how") { container.crossfade.mix(a, 64_000, next) != null || container.automix.news.value > 1 && next == c }
+                val mix = container.crossfade.mix(a, 64_000, next)!!; assertEquals("$mix", next == b, mix.onTheBeat); assertEquals("$mix", if (next == b) 120 / 124.0 else 1.0, mix.speed, 0.001)
+                val from = if (next == b) 20_000L else 42_000L; container.player.seekTo(from); until("there") { container.player.positionMs in from..from + 8_000 }; var last = 0L; val before = bytes
+                until("the next one", 8) { container.player.now.value.let { n -> if (n.index == 0) last = container.player.positionMs; n.index == 1 } }
+                assertTrue("$last, not ${mix.atMs} of $mix", last in mix.atMs - 1_200..mix.atMs + 500); assertNull(container.playbackError.value); assertTrue(bytes > before)
+                until("goes on") { container.player.positionMs > 3_000 }; assertTrue(container.player.now.value.playing)
+            }
+        } finally { container.own.stop(); container.scope.launch { container.settings.setBeatMix(false) }; until("off") { container.settings.prefs.value?.beatMix == false } }
+    }
+
     @Test fun songsBlendIntoEachOther() {
         container.scope.launch { container.settings.setEvenVolume(false); container.settings.setCrossfade(1) }; until("set") { container.settings.prefs.value?.let { it.crossfade == 1 && !it.evenVolume } == true }
         loadTones(tone(-14.0), tone(-14.0), tone(-14.0))

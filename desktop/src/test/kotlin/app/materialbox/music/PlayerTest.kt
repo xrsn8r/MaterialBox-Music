@@ -1,21 +1,25 @@
 package app.materialbox.music
 
-import app.materialbox.music.ui.ClipPictures
 import app.materialbox.music.data.Quality
 import app.materialbox.music.player.NowPlaying
 import app.materialbox.music.player.Offline
+import app.materialbox.music.player.Piece
 import app.materialbox.music.player.Repeat
+import app.materialbox.music.player.Rhythm
 import app.materialbox.music.player.SleepTimer
 import app.materialbox.music.player.findMpv
 import app.materialbox.music.player.isWindows
+import app.materialbox.music.ui.ClipPictures
+import java.io.File
 import java.net.StandardProtocolFamily
 import java.net.UnixDomainSocketAddress
 import java.nio.channels.Channels
 import java.nio.channels.SocketChannel
+import java.nio.file.Files
 import kotlin.math.pow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.After
@@ -27,12 +31,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.File
-import java.nio.file.Files
 
 /** The whole path of a song on a PC, with the real mpv: the link, the song server, playing, tags and downloads. */
 class PlayerTest {
     private val flac = javaClass.getResource("/tagged.flac")!!.readBytes()
+    /** Songs with a beat instead, by the number of their file. */
+    @Volatile private var beats: List<ByteArray>? = null
     private val dir = Files.createTempDirectory("mbm").toFile()
     @Volatile private var linksGiven = 0
     @Volatile private var closedUpTo = 0
@@ -55,6 +59,7 @@ class PlayerTest {
                 path.endsWith("/mylist") -> ok("""[{"id":1,"name":"Ivy Lane - Night Bus","download_type":"torrent","created_at":"2026","cached":true,"files":[${(0..2).joinToString(",") { """{"id":$it,"name":"Ivy Lane - Night Bus/0${it + 1} - ${"abc"[it]}.flac","size":${flac.size}}""" }}]}]""")
                 path.endsWith("/requestdl") -> if (limit) no(429, "DAILY_BANDWIDTH_LIMIT_EXCEEDED") else ok("\"${box.url}/cdn/${++linksGiven}/${q["file_id"]}\"")
                 path.startsWith("/cdn/") -> {
+                    val flac = beats?.get(path.last().digitToInt()) ?: flac
                     val from = ex.requestHeaders.getFirst("Range")?.substringAfter("bytes=")?.substringBefore('-')?.toInt() ?: 0
                     when {
                         path.substringAfterLast('/') in missing -> 404 to "gone"
@@ -251,6 +256,30 @@ class PlayerTest {
             }
         }.getOrNull()
     }.toMap()
+
+    @Test fun songsAreMixedOnTheBeat() = runBlocking {
+        fun song(bpm: Double): ByteArray {
+            val x = Beats.track(bpm, 64.0, 0.4, rate = 44_100); val b = java.nio.ByteBuffer.allocate(44 + x.size * 2).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+            b.put("RIFF".toByteArray()).putInt(36 + x.size * 2).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(44_100).putInt(44_100 * 2).putShort(2).putShort(16).put("data".toByteArray()).putInt(x.size * 2)
+            for (v in x) b.putShort((v * 32767).toInt().coerceIn(-32768, 32767).toShort())
+            return b.array()
+        }
+        beats = listOf(song(124.0), song(100.0), song(120.0)); main { app.settings.setBeatMix(true); player.setVolume(100) }; until("set") { app.crossfade.on }
+        val piece = app.hear(Piece(ids[0], 24_000, 45))!!; assertEquals(40.0, piece.size / 11_025.0, 0.02)
+        val r = Rhythm.listen(piece); assertEquals(60_000 / 124.0, r.beatMs!!, 0.05); val bar = 240_000 / 124.0; val o = ((24_000 + r.barAtMs - 400) % bar + bar) % bar; assertTrue("$o", minOf(o, bar - o) < 15)
+        main { player.play(listOf(ids[0], ids[2])) }; until("playing") { now.playing && player.positionMs > 100 }
+        until("it knows how") { app.crossfade.mix(ids[0], now.durationMs, ids[2]) != null }
+        val mix = main { app.crossfade.mix(ids[0], now.durationMs, ids[2])!! }; assertTrue("$mix", mix.onTheBeat); assertEquals(120 / 124.0, mix.speed, 0.001)
+        main { player.seekTo(mix.atMs - 13_000) }; var last = 0L; val gave = System.nanoTime() + 25_000_000_000
+        while (main { now.index } == 0) { last = main { player.positionMs }; assertTrue("$last of $mix", System.nanoTime() < gave); delay(20) }
+        assertTrue("$last, not ${mix.atMs}", last in mix.atMs - 450..mix.atMs + 100)
+        // On the beat well before they've changed places.
+        val off = ArrayList<Double>(); val end = System.nanoTime() + (mix.overMs - 1_000) * 1_000_000; while (System.nanoTime() < end) { player.offBeatMs?.let { if (off.lastOrNull() != it) off += it }; delay(50) }
+        println("OFF $mix ${off.map { it.toInt() }}"); assertTrue("$off", off.size > 20 && off.drop(off.size / 2).all { kotlin.math.abs(it) < 15 })
+        delay(1_800); if (!isWindows) voices().values.filterNotNull().let { v -> assertEquals("One is left", 1, v.size); assertEquals("as loud as before", 1.0, v.single().loud, 0.001) }
+        assertTrue(now.playing); assertNull(app.playbackError.value)
+        main { app.settings.setBeatMix(false) }; until("off") { !app.crossfade.on }
+    }
 
     @Test fun songsBlendIntoEachOther() = runBlocking {
         main { app.settings.setCrossfade(1); player.setVolume(100) }; until("set") { app.crossfade.on }
