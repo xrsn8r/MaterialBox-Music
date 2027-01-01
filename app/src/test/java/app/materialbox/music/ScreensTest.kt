@@ -1551,7 +1551,7 @@ class ScreensTest {
         show {
             val sheet = rememberPlayerSheet(); LaunchedEffect(Unit) { sheet.open.snapTo(1f) }
             val now by container.player.now.collectAsState()
-            androidx.compose.runtime.CompositionLocalProvider(app.materialbox.music.ui.LocalFrames provides { f -> androidx.compose.runtime.withFrameNanos(f) }) { Box { NowPlayingPage(now, container.library.state.collectAsState().value.songs.getValue(now.queue[now.index]), sheet, 2673f, Actions({}, {}, { _, _, _ -> })) } }
+            androidx.compose.runtime.CompositionLocalProvider(app.materialbox.common.LocalFrames provides { f -> androidx.compose.runtime.withFrameNanos(f) }) { Box { NowPlayingPage(now, container.library.state.collectAsState().value.songs.getValue(now.queue[now.index]), sheet, 2673f, Actions({}, {}, { _, _, _ -> })) } }
         }
         fun look(ms: Int) = repeat(ms / 100) { compose.mainClock.advanceTimeBy(100); Thread.sleep(8); shadowOf(Looper.getMainLooper()).idle() }
         until { compose.mainClock.advanceTimeBy(100); container.library.coverFile(album.id).exists() }

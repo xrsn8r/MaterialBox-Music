@@ -1,5 +1,6 @@
 package app.materialbox.music.ui
 
+import app.materialbox.common.rememberDrift
 import kotlin.math.roundToInt
 import kotlin.math.hypot
 import kotlin.math.PI
@@ -12,22 +13,15 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
-import app.materialbox.common.LocalPowerSave
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -43,38 +37,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-
-/** What draws the next picture of an endless movement. Compose's own way stands still in tests. */
-internal val LocalFrames = staticCompositionLocalOf<suspend ((Long) -> Unit) -> Unit> { { onFrame -> withInfiniteAnimationFrameNanos(onFrame) } }
-
-/**
- * A clock that gets going and comes to rest slowly, in seconds, and starts over at [wrap]. It stands still in battery
- * saver, and for someone who turned animations off. It ticks about 15 times a second, which is enough for something
- * soft that moves by a pixel or so each time. Read it only while drawing.
- */
-@Composable
-private fun rememberDrift(on: Boolean, wrap: Float): State<Float> {
-    val at = remember { mutableFloatStateOf(0f) }; val speed = remember { mutableFloatStateOf(0f) }
-    val runs = on && !LocalPowerSave.current; val frame = LocalFrames.current
-    LaunchedEffect(runs, wrap) {
-        if (coroutineContext[MotionDurationScale]?.scaleFactor == 0f) return@LaunchedEffect
-        var before = 0L
-        while (runs || speed.floatValue > 0f) {
-            frame { t ->
-                val seconds = if (before == 0L) 0f else ((t - before) / 1e9f).coerceAtMost(0.1f); before = t
-                speed.floatValue = eased(speed.floatValue, runs, seconds)
-                at.floatValue = (at.floatValue + speed.floatValue * seconds) % wrap
-            }
-            delay(55)
-        }
-    }
-    return at
-}
-
-/** Pure: how fast it goes [seconds] later. 1 is full speed. */
-internal fun eased(speed: Float, on: Boolean, seconds: Float) = if (on) (speed + seconds / 0.9f).coerceAtMost(1f) else (speed - seconds / 1.4f).coerceAtLeast(0f)
 
 /** The colours of a cover that stand out, as dark as white text on them needs. */
 internal object BlobColors {
@@ -177,9 +140,11 @@ internal fun DriftingArt(art: ImageBitmap, playing: Boolean, modifier: Modifier,
             val from = center - Offset(side / 2, side / 2); val box = Size(side, side)
             if (brush == null) drawImage(art, dstOffset = IntOffset(from.x.roundToInt(), from.y.roundToInt()), dstSize = IntSize(side.roundToInt(), side.roundToInt()), colorFilter = filter)
             else drawContext.canvas.run {
-                saveLayer(Rect(from, box), Paint())
+                // The fade reaches past the picture. Turned, its edge falls between pixels, and would stay as a hairline.
+                val past = Rect(from, box).inflate(2f)
+                saveLayer(past, Paint())
                 drawImage(art, dstOffset = IntOffset(from.x.roundToInt(), from.y.roundToInt()), dstSize = IntSize(side.roundToInt(), side.roundToInt()), colorFilter = filter)
-                drawRect(brush, from, box, blendMode = BlendMode.DstIn); restore()
+                drawRect(brush, past.topLeft, past.size, blendMode = BlendMode.DstIn); restore()
             }
         }
         // Behind it all one that covers the page at any angle.
